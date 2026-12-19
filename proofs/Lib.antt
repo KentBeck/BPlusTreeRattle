@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use elements, lengths
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+
+pub ruleset default_tactic = (auto, elements, lengths, at_front, at_back, at_take, at_set_same, at_set_other)

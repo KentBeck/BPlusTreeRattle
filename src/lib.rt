@@ -1,0 +1,111 @@
+//! A B+ tree map from `u64` keys to `u64` values.
+//!
+//! Step 1: the whole map is one leaf, whose keys ascend. Internal nodes and splitting come next.
+
+#![targets("x86_64-linux")]
+
+use core::marker::Model;
+
+#[derive(Drop)]
+pub struct BPlusTreeMap {
+    keys: Vec<u64>,
+    values: Vec<u64>,
+    ghost same_length: { length keys ≡ length values },
+    ghost ascending: { specs.Ascending keys },
+}
+
+impl Model for BPlusTreeMap {
+    ghost Value = { specs.Map };
+    ghost BPlusTreeMap = { λ keys values. specs.entries keys values };
+}
+
+impl BPlusTreeMap {
+    #[total]
+    pub fn new() -> BPlusTreeMap
+        ensures { result ≡ specs.empty }
+    {
+        BPlusTreeMap { keys: Vec::new(), values: Vec::new() }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ self.now.size }
+    {
+        self.keys.len()
+    }
+
+    #[total]
+    pub fn get(&self, key: u64) -> Option<u64>
+        ensures { result ≡ self.now.get key }
+    {
+        let mut i = 0;
+        while i < self.keys.len() {
+            if self.keys[i] == key {
+                return Some(self.values[i]);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// Returns the value that `key` had.
+    pub fn insert(&mut self, key: u64, value: u64) -> Option<u64>
+        ensures was { result ≡ self.old.get key }
+        ensures puts { specs.Puts key value self.old self.new }
+    {
+        let mut i = 0;
+        while i < self.keys.len() && self.keys[i] < key {
+            i += 1;
+        }
+        if i < self.keys.len() && self.keys[i] == key {
+            let old = self.values[i];
+            self.values[i] = value;
+            return Some(old);
+        }
+        self.keys.insert(i, key);
+        self.values.insert(i, value);
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BPlusTreeMap;
+
+    #[test]
+    fn empty_has_nothing() {
+        let map = BPlusTreeMap::new();
+        assert!(map.len() == 0);
+        assert!(map.get(7).is_none());
+    }
+
+    #[test]
+    fn insert_then_get() {
+        let mut map = BPlusTreeMap::new();
+        assert!(map.insert(7, 70).is_none());
+        assert!(map.get(7) == Some(70));
+        assert!(map.len() == 1);
+    }
+
+    #[test]
+    fn insert_replaces() {
+        let mut map = BPlusTreeMap::new();
+        map.insert(7, 70);
+        assert!(map.insert(7, 71) == Some(70));
+        assert!(map.get(7) == Some(71));
+        assert!(map.len() == 1);
+    }
+
+    #[test]
+    fn keys_stay_apart() {
+        let mut map = BPlusTreeMap::new();
+        map.insert(3, 30);
+        map.insert(1, 10);
+        map.insert(2, 20);
+        assert!(map.get(1) == Some(10));
+        assert!(map.get(2) == Some(20));
+        assert!(map.get(3) == Some(30));
+        assert!(map.get(4).is_none());
+        assert!(map.len() == 3);
+    }
+}

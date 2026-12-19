@@ -1,0 +1,7 @@
+"""A B+ tree map, written and proved in Rattle."""
+
+module(name = "bplustree")
+
+# Rattle has no registry yet. Point at your checkout of anthropics/rattle in user.bazelrc:
+#   common --override_module=rattle=/path/to/rattle/rattle
+bazel_dep(name = "rattle")

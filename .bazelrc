@@ -1,0 +1,3 @@
+# Machine-specific options, such as where Rattle is checked out:
+#   common --override_module=rattle=/path/to/rattle/rattle
+try-import %workspace%/user.bazelrc

@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bplustree.crate.given use impl-BPlusTreeMap-get-given, impl-BPlusTreeMap-insert-given
+from Rattle.bplustree.specs use Ascending, lookup
+from RattleGenerated.Prelude use None, Some, length, take, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+
+-- Not yet checked: written before the compiler was built.
+abbrev pub impl-BPlusTreeMap-get {𝓁} : impl-BPlusTreeMap-get-given {𝓁, _}
+impl-BPlusTreeMap-get = record {
+  loop-i = λ now. (now.i ≤ length now.self.now.keys)
+    × ((j k : ℕ) → j < now.i → get_elem? now.self.now.keys j ≡ Some k → k ≢ now.key);
+  loop-i-measure = λ now. length now.self.keys - now.i;
+}
+
+abbrev pub impl-BPlusTreeMap-insert {𝓁} : impl-BPlusTreeMap-insert-given {𝓁, _}
+impl-BPlusTreeMap-insert = record {
+  loop-i = λ now. (now.i ≤ length now.self.old.keys)
+    × ((j k : ℕ) → j < now.i → get_elem? now.self.old.keys j ≡ Some k → k < now.key);
+  loop-i-measure = λ now. length now.self.keys - now.i;
+}

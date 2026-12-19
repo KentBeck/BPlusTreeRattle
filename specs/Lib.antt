@@ -1,0 +1,31 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_elem?
+
+-- What a map means: the value at each key, and how many keys it has.
+pub record Map : Type 0 where
+  pub get : ℕ → Option ℕ
+  pub size : ℕ
+
+abbrev pub empty : Map
+empty = record { get = λ _. None; size = 0 }
+
+-- The value of `key` in parallel lists of keys and values.
+abbrev pub lookup : List ℕ → List ℕ → ℕ → Option ℕ
+lookup [] _ _ = None
+lookup (_ ∷ _) [] _ = None
+lookup (k ∷ ks) (v ∷ vs) key = cond (eqb k key) (Some v) (lookup ks vs key)
+
+abbrev pub entries : List ℕ → List ℕ → Map
+entries keys values = record { get = lookup keys values; size = length keys }
+
+-- Each key is smaller than every key after it.
+abbrev pub Ascending : List ℕ → Type 0
+Ascending xs = (i j a b : ℕ) → i < j → get_elem? xs i ≡ Some a → get_elem? xs j ≡ Some b → a < b
+
+-- `after` is `before` with `key` set to `value`.
+abbrev pub Puts : ℕ → ℕ → (before after : Map) → Type 0
+Puts key value before after = (k : ℕ) → after.get k ≡ cond (eqb k key) (Some value) (before.get k)
