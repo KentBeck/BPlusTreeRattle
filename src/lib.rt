@@ -1,6 +1,6 @@
 //! A B+ tree map from `u64` keys to `u64` values.
 //!
-//! For now the whole map is one leaf, whose keys ascend. Branches and splitting come next.
+//! For now the map is one branch over leaves. A leaf splits when it is too full; the branch doesn't split yet.
 
 #![targets("x86_64-linux")]
 
@@ -100,12 +100,104 @@ impl Leaf {
         }
         found
     }
+
+    /// Keeps the smaller half of the entries, and returns the larger half with its first key.
+    fn split(&mut self) -> (u64, Leaf)
+        requires { 2 ≤ length self.old }
+        ensures parts { self.new ++ result.1 ≡ self.old }
+        ensures below { specs.Below result.0 (specs.keys_of self.new) }
+        ensures above { specs.AtLeast result.0 (specs.keys_of result.1) }
+        ensures first { specs.Leads result.0 (specs.keys_of result.1) }
+    {
+        let half = self.keys.len() / 2;
+        let keys = self.keys.split_off(half);
+        let values = self.values.split_off(half);
+        let first = keys[0];
+        (first, Leaf { keys, values })
+    }
+}
+
+/// A leaf splits when it has more entries than this.
+const MOST: usize = 8;
+
+/// Leaves and the separators between them. Separator `i` is above every key in leaf `i`, and at most every key
+/// in the leaves after it.
+#[derive(Drop)]
+struct Branch {
+    seps: Vec<u64>,
+    leaves: Vec<Leaf>,
+    ghost fenced: { specs.Fenced 0 seps leaves },
+}
+
+/// Contracts see a branch as its leaves' entries, in order.
+impl Model for Branch {
+    ghost Value = { List (ℕ × ℕ) };
+    ghost Branch = { λ seps leaves. specs.concat leaves };
+}
+
+impl Branch {
+    #[total]
+    fn new() -> Branch
+        ensures { result ≡ [] }
+    {
+        let mut leaves = Vec::new();
+        leaves.push(Leaf::new());
+        Branch { seps: Vec::new(), leaves }
+    }
+
+    #[total]
+    fn get(&self, key: u64) -> Option<u64>
+        ensures { result ≡ specs.find self.now key }
+    {
+        let j = route(&self.seps, key);
+        self.leaves[j].get(key)
+    }
+
+    /// Returns the value that `key` had.
+    fn insert(&mut self, key: u64, value: u64) -> Option<u64>
+        ensures was { result ≡ specs.find self.old key }
+        ensures puts { self.new ≡ specs.put key value self.old }
+        ensures grows { length self.new ≡ specs.grown result (length self.old) }
+    {
+        let j = route(&self.seps, key);
+        let was = self.leaves[j].insert(key, value);
+        if self.leaves[j].len() > MOST {
+            let (sep, right) = self.leaves[j].split();
+            self.leaves.insert(j + 1, right);
+            self.seps.insert(j, sep);
+        }
+        was
+    }
+
+    /// Returns the value that `key` had.
+    fn remove(&mut self, key: u64) -> Option<u64>
+        ensures was { result ≡ specs.find self.old key }
+        ensures takes { self.new ≡ specs.without key self.old }
+        ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
+    {
+        let j = route(&self.seps, key);
+        self.leaves[j].remove(key)
+    }
+
+    /// The entries whose keys are at least `lo` and below `hi`, in key order. For now it asks every leaf.
+    fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
+        ensures { result ≡ specs.between lo hi self.now }
+    {
+        let mut found = Vec::new();
+        let mut i = 0;
+        while i < self.leaves.len() {
+            let mut part = self.leaves[i].range(lo, hi);
+            found.append(&mut part);
+            i += 1;
+        }
+        found
+    }
 }
 
 /// A map from `u64` keys to `u64` values, kept in key order.
 #[derive(Drop)]
 pub struct BPlusTreeMap {
-    root: Leaf,
+    root: Branch,
     count: usize,
     ghost counts: { count ≡ length root },
 }
@@ -121,7 +213,7 @@ impl BPlusTreeMap {
     pub fn new() -> BPlusTreeMap
         ensures { result ≡ [] }
     {
-        BPlusTreeMap { root: Leaf::new(), count: 0 }
+        BPlusTreeMap { root: Branch::new(), count: 0 }
     }
 
     #[total]
@@ -187,6 +279,18 @@ fn one_more(count: usize) -> usize
         std::alloc::out_of_memory();
     }
     count + 1
+}
+
+/// The leaf where `key` goes.
+#[total]
+fn route(seps: &Vec<u64>, key: u64) -> usize
+    ensures { specs.RoutesTo key seps.now result }
+{
+    let mut i = 0;
+    while i < seps.len() && seps[i] <= key {
+        i += 1;
+    }
+    i
 }
 
 /// Where `key` belongs in `keys`.
@@ -298,5 +402,65 @@ mod tests {
         assert!(map.range(2, 5).len() == 0);
         assert!(map.range(6, 9).len() == 0);
         assert!(map.range(5, 1).len() == 0);
+    }
+
+    /// Puts keys 0 to 99 in, in a scrambled order, so leaves split.
+    fn hundred() -> BPlusTreeMap {
+        let mut map = BPlusTreeMap::new();
+        let mut n: u64 = 0;
+        while n < 100 {
+            let key = (n * 37) % 100;
+            assert!(map.insert(key, key * 10).is_none());
+            n += 1;
+            assert!(map.len() == n as usize);
+        }
+        map
+    }
+
+    #[test]
+    fn many_keys_all_found() {
+        let map = hundred();
+        let mut key: u64 = 0;
+        while key < 100 {
+            assert!(map.get(key) == Some(key * 10));
+            key += 1;
+        }
+        assert!(map.get(100).is_none());
+    }
+
+    #[test]
+    fn many_keys_replace() {
+        let mut map = hundred();
+        assert!(map.insert(42, 1) == Some(420));
+        assert!(map.get(42) == Some(1));
+        assert!(map.len() == 100);
+    }
+
+    #[test]
+    fn many_keys_range_crosses_leaves() {
+        let map = hundred();
+        let found = map.range(5, 45);
+        assert!(found.len() == 40);
+        let mut i: usize = 0;
+        while i < 40 {
+            let key = 5 + i as u64;
+            assert!(found[i] == (key, key * 10));
+            i += 1;
+        }
+        assert!(map.range(0, 1000).len() == 100);
+    }
+
+    #[test]
+    fn many_keys_remove() {
+        let mut map = hundred();
+        let mut key: u64 = 0;
+        while key < 100 {
+            assert!(map.remove(key) == Some(key * 10));
+            key += 2;
+        }
+        assert!(map.len() == 50);
+        assert!(map.get(10).is_none());
+        assert!(map.get(11) == Some(110));
+        assert!(map.range(0, 10).len() == 5);
     }
 }

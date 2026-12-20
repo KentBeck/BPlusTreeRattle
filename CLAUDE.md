@@ -10,9 +10,10 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 
 ## Layout of the proofs
 
-- `specs/Lib.antt`: the model (`zip`, `find`, `put`, `grown`, `without`, `shrunk`, `between`), `lookup` on parallel lists, and the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`).
+- `specs/Lib.antt`: the model (`zip`, `find`, `put`, `grown`, `without`, `shrunk`, `between`), `lookup` on parallel lists, the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and the branch's (`keys_of`, `concat`, `Fenced`, `RoutesTo`).
 - `proofs/Invariants.antt`: loop invariants and measures.
 - `proofs/Lookups.antt`, `Entries.antt`, `Sorted.antt`, `Leaf.antt`, `Ranges.antt`: lemmas on plain lists, by induction. `Leaf.antt` states each case of `insert` and `remove` as one theorem about the entries.
+- `proofs/Branch.antt`: lemmas on fenced leaves. `fenced-find`, `fenced-put` and `fenced-without` say the leaf that `route` picks answers for the whole branch; `fenced-set` and `fenced-split` say changing or splitting that leaf keeps the fences.
 - `proofs/Lib.antt`: answers to the goals that the default tactic leaves, mostly by citing those theorems.
 
 ## Plan
@@ -46,10 +47,10 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 | 0 | One leaf, modeled as sorted entries: `new`, `len`, `is_empty`, `get`, `insert` | Done |
 | 1 | `remove` on one leaf, with its `len` promise | Done |
 | 2 | `range` on one leaf | Done |
-| 3 | A branch over leaves: `get` descends, `insert` splits a full leaf; `len` becomes a stored count | |
+| 3 | A branch over leaves: `get` descends, `insert` splits a full leaf; `len` becomes a stored count | Done: `remove` also goes to one leaf, and `range` asks every leaf |
 | 4 | Any depth: recursion with a size measure, splits move up, a new root | |
 | 5 | `remove` on the tree, without rebalancing | |
-| 6 | `range` on the tree | |
+| 6 | `range` on the tree: start at `lo`'s leaf and stop past `hi` | |
 | 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | |
 | 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | |
 | 9 | Generic `K: Ord` and `V`; a cursor or iterator for `range` | |

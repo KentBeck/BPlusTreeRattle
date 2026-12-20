@@ -1,0 +1,373 @@
+-- Facts about leaves and the separators that fence them.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, eqb, inl, inr, length, leb, ltb, refl, take, ℕ, ⊤,
+    ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.bplustree.specs use
+    Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, RoutesTo, StartsAbove, between, concat, find, keys_of,
+    put, without, zip, grown, shrunk
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.bplustree.crate.proofs.Entries use without-absent
+
+-- ---- Keys
+
+pub keys-append : (a b : List (ℕ × ℕ)) → keys_of (a ++ b) ≡ keys_of a ++ keys_of b
+keys-append [] _ = refl
+keys-append (e ∷ a) b = ap (λ r. e.0 ∷ r) (keys-append a b)
+
+pub below-front : (k : ℕ) (xs ys : List ℕ) → Below k (xs ++ ys) → Below k xs
+below-front _ [] _ _ = tt
+below-front k (x ∷ xs) ys below = (below.0, below-front k xs ys below.1)
+
+pub below-back : (k : ℕ) (xs ys : List ℕ) → Below k (xs ++ ys) → Below k ys
+below-back _ [] _ below = below
+below-back k (x ∷ xs) ys below = below-back k xs ys below.1
+
+pub below-join : (k : ℕ) (xs ys : List ℕ) → Below k xs → Below k ys → Below k (xs ++ ys)
+below-join _ [] _ _ back = back
+below-join k (x ∷ xs) ys front back = (front.0, below-join k xs ys front.1 back)
+
+pub below-raise : (s k : ℕ) (xs : List ℕ) → Below s xs → s ≤ k → Below k xs
+below-raise _ _ [] _ _ = tt
+below-raise s k (x ∷ xs) below le = (omega only (below.0, le), below-raise s k xs below.1 le)
+
+pub atleast-front : (k : ℕ) (xs ys : List ℕ) → AtLeast k (xs ++ ys) → AtLeast k xs
+atleast-front _ [] _ _ = tt
+atleast-front k (x ∷ xs) ys at = (at.0, atleast-front k xs ys at.1)
+
+pub atleast-back : (k : ℕ) (xs ys : List ℕ) → AtLeast k (xs ++ ys) → AtLeast k ys
+atleast-back _ [] _ at = at
+atleast-back k (x ∷ xs) ys at = atleast-back k xs ys at.1
+
+pub atleast-join : (k : ℕ) (xs ys : List ℕ) → AtLeast k xs → AtLeast k ys → AtLeast k (xs ++ ys)
+atleast-join _ [] _ _ back = back
+atleast-join k (x ∷ xs) ys front back = (front.0, atleast-join k xs ys front.1 back)
+
+pub atleast-lower : (s b : ℕ) (xs : List ℕ) → AtLeast s xs → b ≤ s → AtLeast b xs
+atleast-lower _ _ [] _ _ = tt
+atleast-lower s b (x ∷ xs) at le = (omega only (at.0, le), atleast-lower s b xs at.1 le)
+
+pub above-from-atleast : (s k : ℕ) (xs : List ℕ) → AtLeast s xs → k < s → Above k xs
+above-from-atleast _ _ [] _ _ = tt
+above-from-atleast s k (x ∷ xs) at lt = (omega only (at.0, lt), above-from-atleast s k xs at.1 lt)
+
+pub atleast-leads : (k x : ℕ) (xs : List ℕ) → AtLeast k xs → Leads x xs → k ≤ x
+atleast-leads _ _ [] _ leads = absurd leads
+atleast-leads k x (y ∷ ys) at leads = omega only (at.0, leads)
+
+pub below-leads : (k x : ℕ) (xs : List ℕ) → Below k xs → Leads x xs → x < k
+below-leads _ _ [] _ leads = absurd leads
+below-leads k x (y ∷ ys) below leads = omega only (below.0, leads)
+
+pub keys-zip : (ks vs : List ℕ) → length ks ≡ length vs → keys_of (zip ks vs) ≡ ks
+keys-zip [] _ _ = refl
+keys-zip (_ ∷ _) [] lens = absurd (omega only lens)
+keys-zip (k ∷ ks) (v ∷ vs) lens = ap (λ r. k ∷ r) (keys-zip ks vs (omega only lens))
+
+pub above-take : (k i : ℕ) (xs : List ℕ) → Above k xs → Above k (take i xs)
+above-take _ zero _ _ = tt
+above-take _ (suc _) [] _ = tt
+above-take k (suc i) (x ∷ xs) above = (above.0, above-take k i xs above.1)
+
+pub ascending-take : (i : ℕ) (xs : List ℕ) → Ascending xs → Ascending (take i xs)
+ascending-take zero _ _ = tt
+ascending-take (suc _) [] _ = tt
+ascending-take (suc i) (x ∷ xs) asc = (above-take x i xs asc.0, ascending-take i xs asc.1)
+
+pub above-at : (k i x : ℕ) (xs : List ℕ) → Above k xs → get_elem? xs i ≡ Some x → k < x
+above-at _ _ _ [] _ found = absurd (grind only found)
+above-at k zero x (y ∷ ys) above found = grind (above.0, found)
+above-at k (suc i) x (y ∷ ys) above found = above-at k i x ys above.1 found
+
+-- In keys that ascend, the keys before position `i` are below the key at it.
+pub ascending-below-at : (i x : ℕ) (xs : List ℕ) → Ascending xs → get_elem? xs i ≡ Some x → Below x (take i xs)
+ascending-below-at zero _ _ _ _ = tt
+ascending-below-at (suc _) _ [] _ found = absurd (grind only found)
+ascending-below-at (suc i) x (y ∷ ys) asc found =
+  (above-at y i x ys asc.0 found, ascending-below-at i x ys asc.1 found)
+
+-- ---- Routing
+
+pub atmost-snoc : (k x : ℕ) (xs : List ℕ) → AtMost k xs → x ≤ k → AtMost k (xs ++ [ x ])
+atmost-snoc k x [] _ le = (le, tt)
+atmost-snoc k x (y ∷ ys) at le = (at.0, atmost-snoc k x ys at.1 le)
+
+pub startsabove-end : (k i : ℕ) (xs : List ℕ) → length xs ≤ i → StartsAbove k (drop i xs)
+startsabove-end _ zero [] _ = tt
+startsabove-end _ zero (_ ∷ _) le = absurd (omega only le)
+startsabove-end _ (suc _) [] _ = tt
+startsabove-end k (suc i) (_ ∷ xs) le = startsabove-end k i xs (omega only le)
+
+pub startsabove-at : (k i x : ℕ) (xs : List ℕ) → get_elem? xs i ≡ Some x → k < x → StartsAbove k (drop i xs)
+startsabove-at _ _ _ [] found _ = absurd (grind only found)
+startsabove-at _ zero _ (_ ∷ _) found lt = grind (found, lt)
+startsabove-at k (suc i) x (_ ∷ xs) found lt = startsabove-at k i x xs found lt
+
+-- ---- Entries on either side of a key
+
+pub find-past : (key : ℕ) (a x : List (ℕ × ℕ)) → Below key (keys_of a) → find (a ++ x) key ≡ find x key
+find-past _ [] _ _ = refl
+find-past key (e ∷ a) x below = grind (find-past key a x below.1, below.0)
+
+pub find-above : (key : ℕ) (b : List (ℕ × ℕ)) → Above key (keys_of b) → find b key ≡ None
+find-above _ [] _ = refl
+find-above key (e ∷ b) above = grind (find-above key b above.1, above.0)
+
+pub find-before : (key : ℕ) (c b : List (ℕ × ℕ)) → Above key (keys_of b) → find (c ++ b) key ≡ find c key
+find-before key [] b above = find-above key b above
+find-before key (e ∷ c) b above = grind (find-before key c b above)
+
+pub put-past : (key v : ℕ) (a x : List (ℕ × ℕ)) → Below key (keys_of a) → put key v (a ++ x) ≡ a ++ put key v x
+put-past _ _ [] _ _ = refl
+put-past key v (e ∷ a) x below = grind (put-past key v a x below.1, below.0)
+
+pub put-before : (key v : ℕ) (c b : List (ℕ × ℕ)) → Above key (keys_of b) → put key v (c ++ b) ≡ put key v c ++ b
+put-before _ _ [] [] _ = refl
+put-before key v [] (e ∷ b) above = grind above.0
+put-before key v (e ∷ c) b above = grind (put-before key v c b above)
+
+pub without-past : (key : ℕ) (a x : List (ℕ × ℕ)) → Below key (keys_of a)
+    → without key (a ++ x) ≡ a ++ without key x
+without-past _ [] _ _ = refl
+without-past key (e ∷ a) x below = grind (without-past key a x below.1, below.0)
+
+pub without-before : (key : ℕ) (c b : List (ℕ × ℕ)) → Above key (keys_of b)
+    → without key (c ++ b) ≡ without key c ++ b
+without-before key [] b above = without-absent key b (find-above key b above)
+without-before key (e ∷ c) b above = grind (without-before key c b above)
+
+pub between-append : (lo hi : ℕ) (a b : List (ℕ × ℕ)) → between lo hi (a ++ b) ≡ between lo hi a ++ between lo hi b
+between-append _ _ [] _ = refl
+between-append lo hi (e ∷ a) b = grind (between-append lo hi a b)
+
+-- ---- A changed leaf stays inside its fences
+
+-- `x`, in place of the leaf `l` where `key` goes, stays between the fences that held `l`.
+abbrev pub Stays : ℕ → List (ℕ × ℕ) → List (ℕ × ℕ) → Type 0
+Stays key l x = ((b : ℕ) → b ≤ key → AtLeast b (keys_of l) → AtLeast b (keys_of x))
+  × ((s : ℕ) → key < s → Below s (keys_of l) → Below s (keys_of x))
+
+pub atleast-put : (b key v : ℕ) (l : List (ℕ × ℕ)) → b ≤ key → AtLeast b (keys_of l) → AtLeast b (keys_of (put key v l))
+atleast-put b key v [] le _ = (le, tt)
+atleast-put b key v (e ∷ rest) le at =
+  let cases : (key < e.0) ⊎ ((key ≡ e.0) ⊎ (e.0 < key)) = omega in
+  elim cases [
+    | inl lt ↦
+        let is : put key v (e ∷ rest) ≡ (key, v) ∷ e ∷ rest = grind lt in
+        subst⁻¹ (λ r. AtLeast b (keys_of r)) is (le, at)
+    | inr more ↦ elim more [
+        | inl same ↦
+            let is : put key v (e ∷ rest) ≡ (key, v) ∷ rest = grind same in
+            subst⁻¹ (λ r. AtLeast b (keys_of r)) is (le, at.1)
+        | inr gt ↦
+            let is : put key v (e ∷ rest) ≡ e ∷ put key v rest = grind gt in
+            subst⁻¹ (λ r. AtLeast b (keys_of r)) is (at.0, atleast-put b key v rest le at.1)
+      ]
+  ]
+
+pub below-put : (s key v : ℕ) (l : List (ℕ × ℕ)) → key < s → Below s (keys_of l) → Below s (keys_of (put key v l))
+below-put s key v [] lt _ = (lt, tt)
+below-put s key v (e ∷ rest) lt below =
+  let cases : (key < e.0) ⊎ ((key ≡ e.0) ⊎ (e.0 < key)) = omega in
+  elim cases [
+    | inl less ↦
+        let is : put key v (e ∷ rest) ≡ (key, v) ∷ e ∷ rest = grind less in
+        subst⁻¹ (λ r. Below s (keys_of r)) is (lt, below)
+    | inr more ↦ elim more [
+        | inl same ↦
+            let is : put key v (e ∷ rest) ≡ (key, v) ∷ rest = grind same in
+            subst⁻¹ (λ r. Below s (keys_of r)) is (lt, below.1)
+        | inr gt ↦
+            let is : put key v (e ∷ rest) ≡ e ∷ put key v rest = grind gt in
+            subst⁻¹ (λ r. Below s (keys_of r)) is (below.0, below-put s key v rest lt below.1)
+      ]
+  ]
+
+pub atleast-without : (b key : ℕ) (l : List (ℕ × ℕ)) → AtLeast b (keys_of l) → AtLeast b (keys_of (without key l))
+atleast-without _ _ [] _ = tt
+atleast-without b key (e ∷ rest) at =
+  let cases : (e.0 ≡ key) ⊎ (e.0 ≢ key) = omega in
+  elim cases [
+    | inl same ↦
+        let is : without key (e ∷ rest) ≡ rest = grind same in
+        subst⁻¹ (λ r. AtLeast b (keys_of r)) is at.1
+    | inr other ↦
+        let is : without key (e ∷ rest) ≡ e ∷ without key rest = grind other in
+        subst⁻¹ (λ r. AtLeast b (keys_of r)) is (at.0, atleast-without b key rest at.1)
+  ]
+
+pub below-without : (s key : ℕ) (l : List (ℕ × ℕ)) → Below s (keys_of l) → Below s (keys_of (without key l))
+below-without _ _ [] _ = tt
+below-without s key (e ∷ rest) below =
+  let cases : (e.0 ≡ key) ⊎ (e.0 ≢ key) = omega in
+  elim cases [
+    | inl same ↦
+        let is : without key (e ∷ rest) ≡ rest = grind same in
+        subst⁻¹ (λ r. Below s (keys_of r)) is below.1
+    | inr other ↦
+        let is : without key (e ∷ rest) ≡ e ∷ without key rest = grind other in
+        subst⁻¹ (λ r. Below s (keys_of r)) is (below.0, below-without s key rest below.1)
+  ]
+
+pub stays-put : (key v : ℕ) (l : List (ℕ × ℕ)) → Stays key l (put key v l)
+stays-put key v l = (λ b le at. atleast-put b key v l le at, λ s lt below. below-put s key v l lt below)
+
+pub stays-without : (key : ℕ) (l : List (ℕ × ℕ)) → Stays key l (without key l)
+stays-without key l = (λ b _ at. atleast-without b key l at, λ s _ below. below-without s key l below)
+
+-- ---- Leaves read in order
+
+pub concat-append : (xs ys : List (List (ℕ × ℕ))) → concat (xs ++ ys) ≡ concat xs ++ concat ys
+concat-append [] _ = refl
+concat-append (x ∷ xs) ys = grind (concat-append xs ys, append_assoc)
+
+pub concat-snoc : (xs : List (List (ℕ × ℕ))) (l : List (ℕ × ℕ)) → concat (xs ++ [ l ]) ≡ concat xs ++ l
+concat-snoc xs l = grind (concat-append xs [ l ], append-nil)
+
+pub concat-at : (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ)) → get_elem? ls j ≡ Some l
+    → concat ls ≡ concat (take j ls) ++ (l ++ concat (drop (suc j) ls))
+concat-at [] _ _ found = absurd (grind only found)
+concat-at (y ∷ ys) zero l found = grind found
+concat-at (y ∷ ys) (suc j) l found = grind (concat-at ys j l found, append_assoc)
+
+pub concat-set : (ls : List (List (ℕ × ℕ))) (j : ℕ) (x : List (ℕ × ℕ)) → j < length ls
+    → concat (set ls j x) ≡ concat (take j ls) ++ (x ++ concat (drop (suc j) ls))
+concat-set [] _ _ below = absurd (omega only below)
+concat-set (y ∷ ys) zero x _ = refl
+concat-set (y ∷ ys) (suc j) x below = grind (concat-set ys j x (omega only below), append_assoc)
+
+-- ---- Fences
+
+pub fenced-length : (lo : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) → Fenced lo seps ls
+    → length ls ≡ suc (length seps)
+fenced-length _ _ [] f = absurd f
+fenced-length _ [] (l ∷ ls) f = ap (λ r. suc (length r)) f.1
+fenced-length _ (s ∷ ss) (l ∷ ls) f = ap suc (fenced-length s ss ls f.3)
+
+pub fenced-atleast : (lo : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) → Fenced lo seps ls
+    → AtLeast lo (keys_of (concat ls))
+fenced-atleast _ _ [] f = absurd f
+fenced-atleast lo [] (l ∷ ls) f =
+  subst⁻¹ (λ r. AtLeast lo (keys_of (l ++ concat r))) f.1 (subst⁻¹ (λ r. AtLeast lo (keys_of r)) (append-nil l) f.0)
+fenced-atleast lo (s ∷ ss) (l ∷ ls) f =
+  subst⁻¹ (AtLeast lo) (keys-append l (concat ls))
+    (atleast-join lo (keys_of l) (keys_of (concat ls)) f.1
+      (atleast-lower s lo (keys_of (concat ls)) (fenced-atleast s ss ls f.3) f.0))
+
+-- The leaves before the one where `key` goes have smaller keys, and the ones after it larger keys.
+pub fenced-view : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) → Fenced lo seps ls
+    → RoutesTo key seps j
+    → Below key (keys_of (concat (take j ls))) × Above key (keys_of (concat (drop (suc j) ls)))
+fenced-view _ _ _ [] _ f _ = absurd f
+fenced-view _ key [] (l ∷ ls) zero f _ = (tt, subst⁻¹ (λ r. Above key (keys_of (concat r))) f.1 tt)
+fenced-view _ key (s ∷ ss) (l ∷ ls) zero f route =
+  (tt, above-from-atleast s key (keys_of (concat ls)) (fenced-atleast s ss ls f.3) route.2)
+fenced-view _ _ [] (_ ∷ _) (suc _) _ route = absurd (omega only route.0)
+fenced-view lo key (s ∷ ss) (l ∷ ls) (suc j) f route =
+  let rest = fenced-view s key ss ls j f.3 (omega only route.0, route.1.1, route.2) in
+  (subst⁻¹ (Below key) (keys-append l (concat (take j ls)))
+     (below-join key (keys_of l) (keys_of (concat (take j ls))) (below-raise s key (keys_of l) f.2 route.1.0) rest.0),
+   rest.1)
+
+-- Putting `x` where the leaf `l` was keeps the fences, if `x` stays inside them.
+pub fenced-set : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l x : List (ℕ × ℕ))
+    → Fenced lo seps ls → RoutesTo key seps j → lo ≤ key → get_elem? ls j ≡ Some l → Stays key l x
+    → Fenced lo seps (set ls j x)
+fenced-set _ _ _ [] _ _ _ f _ _ _ _ = absurd f
+fenced-set lo key [] (y ∷ ys) zero l x f _ le found stays =
+  let same : y ≡ l = grind found in
+  (stays.0 lo le (subst (λ r. AtLeast lo (keys_of r)) same f.0), f.1)
+fenced-set lo key (s ∷ ss) (y ∷ ys) zero l x f route le found stays =
+  let same : y ≡ l = grind found in
+  (f.0, stays.0 lo le (subst (λ r. AtLeast lo (keys_of r)) same f.1),
+   stays.1 s route.2 (subst (λ r. Below s (keys_of r)) same f.2), f.3)
+fenced-set _ _ [] (_ ∷ _) (suc _) _ _ _ route _ _ _ = absurd (omega only route.0)
+fenced-set lo key (s ∷ ss) (y ∷ ys) (suc j) l x f route le found stays =
+  (f.0, f.1, f.2, fenced-set s key ss ys j l x f.3 (omega only route.0, route.1.1, route.2) route.1.0 found stays)
+
+-- Splitting the leaf `l` into `a` and `b`, with `sep` between them, keeps the fences.
+pub fenced-split : (lo : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l a b : List (ℕ × ℕ)) (sep : ℕ)
+    → Fenced lo seps ls → get_elem? ls j ≡ Some l → l ≡ a ++ b
+    → Below sep (keys_of a) → AtLeast sep (keys_of b) → Leads sep (keys_of b)
+    → Fenced lo (take j seps ++ sep ∷ drop j seps) (take (suc j) (set ls j a) ++ b ∷ drop (suc j) (set ls j a))
+fenced-split _ _ [] _ _ _ _ _ f _ _ _ _ _ = absurd f
+fenced-split lo [] (y ∷ ys) zero l a b sep f found parts below above leads =
+  let keys : keys_of y ≡ keys_of a ++ keys_of b = grind (found, parts, keys-append a b) in
+  let at : AtLeast lo (keys_of a ++ keys_of b) = subst (AtLeast lo) keys f.0 in
+  (atleast-leads lo sep (keys_of b) (atleast-back lo (keys_of a) (keys_of b) at) leads,
+   atleast-front lo (keys_of a) (keys_of b) at, below, (above, f.1))
+fenced-split lo (s ∷ ss) (y ∷ ys) zero l a b sep f found parts below above leads =
+  let keys : keys_of y ≡ keys_of a ++ keys_of b = grind (found, parts, keys-append a b) in
+  let at : AtLeast lo (keys_of a ++ keys_of b) = subst (AtLeast lo) keys f.1 in
+  let under : Below s (keys_of b) = below-back s (keys_of a) (keys_of b) (subst (Below s) keys f.2) in
+  (atleast-leads lo sep (keys_of b) (atleast-back lo (keys_of a) (keys_of b) at) leads,
+   atleast-front lo (keys_of a) (keys_of b) at, below,
+   (omega only (below-leads s sep (keys_of b) under leads), above, under, f.3))
+fenced-split _ [] (_ ∷ ys) (suc j) l _ _ _ f found _ _ _ _ =
+  let gone : get_elem? ys j ≡ Some l = found in
+  absurd (grind only (subst (λ r. get_elem? r j ≡ Some l) f.1 gone))
+fenced-split lo (s ∷ ss) (y ∷ ys) (suc j) l a b sep f found parts below above leads =
+  (f.0, f.1, f.2, fenced-split s ss ys j l a b sep f.3 found parts below above leads)
+
+-- Splitting a leaf keeps the entries.
+pub concat-split : (ls : List (List (ℕ × ℕ))) (j : ℕ) (l a b : List (ℕ × ℕ)) → get_elem? ls j ≡ Some l → l ≡ a ++ b
+    → concat (take (suc j) (set ls j a) ++ b ∷ drop (suc j) (set ls j a)) ≡ concat ls
+concat-split [] _ _ _ _ found _ = absurd (grind only found)
+concat-split (y ∷ ys) zero l a b found parts = grind (found, parts, append_assoc)
+concat-split (y ∷ ys) (suc j) l a b found parts = ap (λ r. y ++ r) (concat-split ys j l a b found parts)
+
+-- ---- The leaf where a key goes answers for the whole branch
+
+pub fenced-find : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ))
+    → Fenced lo seps ls → RoutesTo key seps j → get_elem? ls j ≡ Some l → find (concat ls) key ≡ find l key
+fenced-find lo key seps ls j l f route found =
+  let view = fenced-view lo key seps ls j f route in
+  ap (λ r. find r key) (concat-at ls j l found)
+  ∙ find-past key (concat (take j ls)) (l ++ concat (drop (suc j) ls)) view.0
+  ∙ find-before key l (concat (drop (suc j) ls)) view.1
+
+pub fenced-put : (lo key v : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ))
+    → Fenced lo seps ls → RoutesTo key seps j → get_elem? ls j ≡ Some l
+    → put key v (concat ls) ≡ concat (set ls j (put key v l))
+fenced-put lo key v seps ls j l f route found =
+  let view = fenced-view lo key seps ls j f route in
+  ap (put key v) (concat-at ls j l found)
+  ∙ put-past key v (concat (take j ls)) (l ++ concat (drop (suc j) ls)) view.0
+  ∙ ap (λ r. concat (take j ls) ++ r) (put-before key v l (concat (drop (suc j) ls)) view.1)
+  ∙ sym (concat-set ls j (put key v l) (at_bound ls j found))
+
+pub fenced-without : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ))
+    → Fenced lo seps ls → RoutesTo key seps j → get_elem? ls j ≡ Some l
+    → without key (concat ls) ≡ concat (set ls j (without key l))
+fenced-without lo key seps ls j l f route found =
+  let view = fenced-view lo key seps ls j f route in
+  ap (without key) (concat-at ls j l found)
+  ∙ without-past key (concat (take j ls)) (l ++ concat (drop (suc j) ls)) view.0
+  ∙ ap (λ r. concat (take j ls) ++ r) (without-before key l (concat (drop (suc j) ls)) view.1)
+  ∙ sym (concat-set ls j (without key l) (at_bound ls j found))
+
+-- ---- Lengths
+
+pub concat-set-length : (ls : List (List (ℕ × ℕ))) (j : ℕ) (l x : List (ℕ × ℕ)) → get_elem? ls j ≡ Some l
+    → length (concat (set ls j x)) + length l ≡ length (concat ls) + length x
+concat-set-length ls j l x found =
+  let before = ap length (concat-at ls j l found) in
+  let after = ap length (concat-set ls j x (at_bound ls j found)) in
+  grind (before, after, lengths)
+
+pub grown-swap : (was : Option ℕ) (a b c d : ℕ) → a + b ≡ c + d → d ≡ grown was b → a ≡ grown was c
+grown-swap None _ _ _ _ sum is = omega only (sum, is)
+grown-swap (Some _) _ _ _ _ sum is = omega only (sum, is)
+
+pub shrunk-swap : (was : Option ℕ) (a b c d : ℕ) → a + b ≡ c + d → d ≡ shrunk was b
+    → ((n : ℕ) → was ≡ Some n → 0 < b) → a ≡ shrunk was c
+shrunk-swap None _ _ _ _ sum is _ = omega only (sum, is)
+shrunk-swap (Some n) _ _ _ _ sum is some = omega only (sum, is, some n refl)
+
+pub find-some-length : (l : List (ℕ × ℕ)) (key n : ℕ) → find l key ≡ Some n → 0 < length l
+find-some-length [] _ _ found = absurd (grind only found)
+find-some-length (_ ∷ _) _ _ _ = omega

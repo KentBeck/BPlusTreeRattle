@@ -78,3 +78,39 @@ Ascending (x ∷ xs) = Above x xs × Ascending xs
 -- `i` is where `key` belongs in `keys`: the keys before it are smaller, and the one at it isn't.
 abbrev pub BelongsAt : ℕ → List ℕ → ℕ → Type 0
 BelongsAt key keys i = (i ≤ length keys) × Below key (take i keys) × StartsAtLeast key (drop i keys)
+
+-- The keys of entries, in order.
+abbrev pub keys_of : List (ℕ × ℕ) → List ℕ
+keys_of [] = []
+keys_of (e ∷ rest) = e.0 ∷ keys_of rest
+
+-- The entries of the leaves, one leaf after another.
+abbrev pub concat : List (List (ℕ × ℕ)) → List (ℕ × ℕ)
+concat [] = []
+concat (l ∷ ls) = l ++ concat ls
+
+-- Separators fence leaves. Each leaf's keys are at least the fence before it (`lo` for the first) and below
+-- the separator after it, and the fences don't go down. There is one more leaf than separators.
+abbrev pub Fenced : ℕ → List ℕ → List (List (ℕ × ℕ)) → Type 0
+Fenced _ _ [] = ⊥
+Fenced lo [] (l ∷ ls) = AtLeast lo (keys_of l) × (ls ≡ [])
+Fenced lo (s ∷ ss) (l ∷ ls) = (lo ≤ s) × AtLeast lo (keys_of l) × Below s (keys_of l) × Fenced s ss ls
+
+-- No item of the list is larger than `k`.
+abbrev pub AtMost : ℕ → List ℕ → Type 0
+AtMost _ [] = ⊤
+AtMost k (x ∷ xs) = (x ≤ k) × AtMost k xs
+
+-- The list doesn't start with an item that is `k` or smaller.
+abbrev pub StartsAbove : ℕ → List ℕ → Type 0
+StartsAbove _ [] = ⊤
+StartsAbove k (x ∷ _) = k < x
+
+-- Leaf `j` is where `key` goes: the separators before it are at most `key`, and the one after it is larger.
+abbrev pub RoutesTo : ℕ → List ℕ → ℕ → Type 0
+RoutesTo key seps j = (j ≤ length seps) × AtMost key (take j seps) × StartsAbove key (drop j seps)
+
+-- The list starts with `k`.
+abbrev pub Leads : ℕ → List ℕ → Type 0
+Leads _ [] = ⊥
+Leads k (x ∷ _) = x ≡ k

@@ -1,8 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.bplustree.crate.given use impl-Leaf-get-given, impl-Leaf-range-given, search-given
-from Rattle.bplustree.specs use AtLeast, Below, between, lookup, zip
+from Rattle.bplustree.crate.given use
+    impl-Branch-range-given, impl-Leaf-get-given, impl-Leaf-range-given, route-given, search-given
+from Rattle.bplustree.specs use AtLeast, AtMost, Below, between, concat, lookup, zip
 from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
 
@@ -29,4 +30,18 @@ impl-Leaf-range = record {
     × AtLeast now.lo (drop now.i now.fields_of-self.keys)
     × (now.found ++ between now.lo now.hi (zip (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values))
         ≡ between now.lo now.hi (zip now.fields_of-self.keys now.fields_of-self.values));
+}
+
+-- Every separator before position `i` is at most `key`.
+abbrev pub route {𝓁} : route-given {𝓁, _}
+route = record {
+  loop-i = λ now. (now.i ≤ length now.seps.now) × AtMost now.key (take now.i now.seps.now);
+  loop-i-measure = λ now. length now.seps - now.i;
+}
+
+-- What is found so far is what is in range in the leaves before `i`.
+abbrev pub impl-Branch-range {𝓁} : impl-Branch-range-given {𝓁, _}
+impl-Branch-range = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.leaves)
+    × (now.found ≡ between now.lo now.hi (concat (take now.i now.fields_of-self.leaves)));
 }
