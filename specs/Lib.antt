@@ -24,6 +24,16 @@ put key v [] = [ (key, v) ]
 put key v (e ∷ rest) =
   cond (ltb key e.0) ((key, v) ∷ e ∷ rest) (cond (eqb key e.0) ((key, v) ∷ rest) (e ∷ put key v rest))
 
+-- The entries without the one whose key is `key`, if there is one.
+abbrev pub without : ℕ → List (ℕ × ℕ) → List (ℕ × ℕ)
+without _ [] = []
+without key (e ∷ rest) = cond (eqb e.0 key) rest (e ∷ without key rest)
+
+-- How long a map of length `n` is after removing a key whose value was `was`.
+abbrev pub shrunk : Option ℕ → ℕ → ℕ
+shrunk None n = n
+shrunk (Some _) n = n - 1
+
 -- How long a map of length `n` is after a put whose key had the value `was`.
 abbrev pub grown : Option ℕ → ℕ → ℕ
 grown None n = suc n

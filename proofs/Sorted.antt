@@ -38,3 +38,11 @@ pub starts-at : (k i x : ℕ) (xs : List ℕ) → get_elem? xs i ≡ Some x → 
 starts-at _ _ _ [] found _ = absurd (grind only found)
 starts-at _ zero _ (_ ∷ _) found le = grind (found, le)
 starts-at k (suc i) x (_ ∷ xs) found le = starts-at k i x xs found le
+
+pub above-remove : (a x : ℕ) (xs ys : List ℕ) → Above a (xs ++ x ∷ ys) → Above a (xs ++ ys)
+above-remove _ _ [] _ above = above.1
+above-remove a x (y ∷ xs) ys above = (above.0, above-remove a x xs ys above.1)
+
+pub ascending-remove : (x : ℕ) (xs ys : List ℕ) → Ascending (xs ++ x ∷ ys) → Ascending (xs ++ ys)
+ascending-remove _ [] _ asc = asc.1
+ascending-remove x (y ∷ xs) ys asc = (above-remove y x xs ys asc.0, ascending-remove x xs ys asc.1)

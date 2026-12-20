@@ -72,6 +72,20 @@ impl BPlusTreeMap {
         self.values.insert(i, value);
         None
     }
+
+    /// Returns the value that `key` had.
+    pub fn remove(&mut self, key: u64) -> Option<u64>
+        ensures was { result ≡ specs.find self.old key }
+        ensures takes { self.new ≡ specs.without key self.old }
+        ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
+    {
+        let i = search(&self.keys, key);
+        if i < self.keys.len() && self.keys[i] == key {
+            self.keys.remove(i);
+            return Some(self.values.remove(i));
+        }
+        None
+    }
 }
 
 /// Where `key` belongs in `keys`.
@@ -129,5 +143,36 @@ mod tests {
         assert!(map.get(3) == Some(30));
         assert!(map.get(4).is_none());
         assert!(map.len() == 3);
+    }
+
+    #[test]
+    fn remove_takes_it_out() {
+        let mut map = BPlusTreeMap::new();
+        map.insert(1, 10);
+        map.insert(2, 20);
+        map.insert(3, 30);
+        assert!(map.remove(2) == Some(20));
+        assert!(map.len() == 2);
+        assert!(map.get(2).is_none());
+        assert!(map.get(1) == Some(10));
+        assert!(map.get(3) == Some(30));
+    }
+
+    #[test]
+    fn remove_missing_changes_nothing() {
+        let mut map = BPlusTreeMap::new();
+        map.insert(1, 10);
+        assert!(map.remove(2).is_none());
+        assert!(map.len() == 1);
+        assert!(map.get(1) == Some(10));
+    }
+
+    #[test]
+    fn remove_last_leaves_empty() {
+        let mut map = BPlusTreeMap::new();
+        map.insert(1, 10);
+        assert!(map.remove(1) == Some(10));
+        assert!(map.is_empty());
+        assert!(map.remove(1).is_none());
     }
 }
