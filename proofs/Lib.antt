@@ -1,10 +1,34 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Lookups
+
 from Rattle.core.specs.Lemmas.Auto use auto
-from native.List use elements, lengths
-from Rattle.core.specs.Lemmas.Unsafe.Elements use
-    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
-    swap_permutes, take_next
+from native.List use elements, get_elem?, lengths
+from RattleGenerated.Prelude use Some, ◌≡◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, at_set_other, at_set_same, at_take
+from Rattle.bplustree.crate.needs use
+    impl-BPlusTreeMap-get-returns-then-deref-key-goal, impl-BPlusTreeMap-get-loop-i-preserved-goal
+from Rattle.bplustree.crate.proofs.Lookups use lookup-hit, lookup-miss
 
 pub ruleset default_tactic = (auto, elements, lengths, at_front, at_back, at_take, at_set_same, at_set_other)
+
+pub impl-BPlusTreeMap-get-returns-then-deref-key {𝓁} : impl-BPlusTreeMap-get-returns-then-deref-key-goal {𝓁}
+impl-BPlusTreeMap-get-returns-then-deref-key known =
+  let it = known.fields_of-self in
+  let at_k : get_elem? it.keys known.loop-i.i ≡ Some known.element-value.value =
+        grind (known.deref.ensures.value, known.element-value.is) in
+  let at_v : get_elem? it.values known.loop-i.i ≡ Some known.element-value-2.value =
+        grind (known.deref-then-deref-key.ensures.value, known.element-value-2.is) in
+  let hit = lookup-hit it.keys it.values known.loop-i.i known.element-value.value known.element-value-2.value
+        known.args.key at_k at_v known.if-deref-key.is in
+  grind (hit, known.loop-i.invariant.1, it.is)
+
+pub impl-BPlusTreeMap-get-loop-i-preserved {𝓁} : impl-BPlusTreeMap-get-loop-i-preserved-goal {𝓁}
+impl-BPlusTreeMap-get-loop-i-preserved known =
+  let it = known.fields_of-self in
+  let at_k : get_elem? it.keys known.loop-i.i ≡ Some known.element-value.value =
+        grind (known.deref.ensures.value, known.element-value.is) in
+  let miss = lookup-miss it.keys it.values known.loop-i.i known.element-value.value known.args.key
+        known.invariant_of-self.same_length at_k known.if-deref-key.is in
+  (omega, grind (miss, known.loop-i.invariant.1, known.i.is))

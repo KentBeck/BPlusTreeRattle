@@ -6,8 +6,6 @@ from Rattle.bplustree.specs use lookup
 from RattleGenerated.Prelude use Some, drop, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
 
--- Not yet checked: written while the compiler was still building.
-
 -- Looking `key` up from position `i` on gives the same answer as looking it up in the whole leaf.
 abbrev pub impl-BPlusTreeMap-get {𝓁} : impl-BPlusTreeMap-get-given {𝓁, _}
 impl-BPlusTreeMap-get = record {
@@ -22,5 +20,4 @@ abbrev pub impl-BPlusTreeMap-insert {𝓁} : impl-BPlusTreeMap-insert-given {�
 impl-BPlusTreeMap-insert = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.keys)
     × ((j k : ℕ) → j < now.i → get_elem? now.fields_of-self.keys j ≡ Some k → k < now.key);
-  loop-i-measure = λ now. length now.fields_of-self.keys - now.i;
 }

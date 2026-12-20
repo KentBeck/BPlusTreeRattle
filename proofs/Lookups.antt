@@ -1,0 +1,26 @@
+-- One step of `lookup`, at a position whose key does or doesn't match.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, true, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use get_elem?
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at, has_some
+from Rattle.bplustree.specs use lookup
+
+pub lookup-hit : (ks vs : List ℕ) (i k v key : ℕ)
+    → get_elem? ks i ≡ Some k → get_elem? vs i ≡ Some v → k ≡ key
+    → lookup (drop i ks) (drop i vs) key ≡ Some v
+lookup-hit ks vs i k v key at_k at_v same =
+  let dk = drop_at ks i at_k in
+  let dv = drop_at vs i at_v in
+  grind (dk, dv, same)
+
+pub lookup-miss : (ks vs : List ℕ) (i k key : ℕ)
+    → length ks ≡ length vs → get_elem? ks i ≡ Some k → k ≢ key
+    → lookup (drop i ks) (drop i vs) key ≡ lookup (drop (i + 1) ks) (drop (i + 1) vs) key
+lookup-miss ks vs i k key lengths at_k differ =
+  let below = at_bound ks i at_k in
+  let found = has_some vs i (omega only (below, lengths)) in
+  let dk = drop_at ks i at_k in
+  let dv = drop_at vs i found.1 in
+  grind (dk, dv, differ)
