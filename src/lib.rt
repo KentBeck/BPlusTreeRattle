@@ -1,49 +1,50 @@
 //! A B+ tree map from `u64` keys to `u64` values.
 //!
-//! Step 1: the whole map is one leaf, whose keys ascend. Internal nodes and splitting come next.
+//! For now the whole map is one leaf, whose keys ascend. Branches and splitting come next.
 
 #![targets("x86_64-linux")]
 
 use core::marker::Model;
 
+/// A leaf: parallel lists of keys and values, whose keys ascend.
 #[derive(Drop)]
-pub struct BPlusTreeMap {
+struct Leaf {
     keys: Vec<u64>,
     values: Vec<u64>,
     ghost same_length: { length keys ≡ length values },
     ghost ascending: { specs.Ascending keys },
 }
 
-/// Contracts see a map as the list of its entries, (key, value), whose keys ascend.
-impl Model for BPlusTreeMap {
+/// Contracts see a leaf as the list of its entries, (key, value).
+impl Model for Leaf {
     ghost Value = { List (ℕ × ℕ) };
-    ghost BPlusTreeMap = { λ keys values. specs.zip keys values };
+    ghost Leaf = { λ keys values. specs.zip keys values };
 }
 
-impl BPlusTreeMap {
+impl Leaf {
     #[total]
-    pub fn new() -> BPlusTreeMap
+    fn new() -> Leaf
         ensures { result ≡ [] }
     {
-        BPlusTreeMap { keys: Vec::new(), values: Vec::new() }
+        Leaf { keys: Vec::new(), values: Vec::new() }
     }
 
     #[total]
-    pub fn len(&self) -> usize
+    fn len(&self) -> usize
         ensures { result ≡ length self.now }
     {
         self.keys.len()
     }
 
     #[total]
-    pub fn is_empty(&self) -> bool
+    fn is_empty(&self) -> bool
         ensures { result ≡ eqb (length self.now) 0 }
     {
         self.keys.len() == 0
     }
 
     #[total]
-    pub fn get(&self, key: u64) -> Option<u64>
+    fn get(&self, key: u64) -> Option<u64>
         ensures { result ≡ specs.find self.now key }
     {
         let mut i = 0;
@@ -57,7 +58,7 @@ impl BPlusTreeMap {
     }
 
     /// Returns the value that `key` had.
-    pub fn insert(&mut self, key: u64, value: u64) -> Option<u64>
+    fn insert(&mut self, key: u64, value: u64) -> Option<u64>
         ensures was { result ≡ specs.find self.old key }
         ensures puts { self.new ≡ specs.put key value self.old }
         ensures grows { length self.new ≡ specs.grown result (length self.old) }
@@ -74,7 +75,7 @@ impl BPlusTreeMap {
     }
 
     /// Returns the value that `key` had.
-    pub fn remove(&mut self, key: u64) -> Option<u64>
+    fn remove(&mut self, key: u64) -> Option<u64>
         ensures was { result ≡ specs.find self.old key }
         ensures takes { self.new ≡ specs.without key self.old }
         ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
@@ -88,7 +89,7 @@ impl BPlusTreeMap {
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order.
-    pub fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
+    fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
         ensures { result ≡ specs.between lo hi self.now }
     {
         let mut found = Vec::new();
@@ -99,6 +100,93 @@ impl BPlusTreeMap {
         }
         found
     }
+}
+
+/// A map from `u64` keys to `u64` values, kept in key order.
+#[derive(Drop)]
+pub struct BPlusTreeMap {
+    root: Leaf,
+    count: usize,
+    ghost counts: { count ≡ length root },
+}
+
+/// Contracts see a map as the list of its entries, (key, value), whose keys ascend.
+impl Model for BPlusTreeMap {
+    ghost Value = { List (ℕ × ℕ) };
+    ghost BPlusTreeMap = { λ root count. root };
+}
+
+impl BPlusTreeMap {
+    #[total]
+    pub fn new() -> BPlusTreeMap
+        ensures { result ≡ [] }
+    {
+        BPlusTreeMap { root: Leaf::new(), count: 0 }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.count
+    }
+
+    #[total]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.count == 0
+    }
+
+    #[total]
+    pub fn get(&self, key: u64) -> Option<u64>
+        ensures { result ≡ specs.find self.now key }
+    {
+        self.root.get(key)
+    }
+
+    /// Returns the value that `key` had.
+    pub fn insert(&mut self, key: u64, value: u64) -> Option<u64>
+        ensures was { result ≡ specs.find self.old key }
+        ensures puts { self.new ≡ specs.put key value self.old }
+        ensures grows { length self.new ≡ specs.grown result (length self.old) }
+    {
+        let was = self.root.insert(key, value);
+        if was.is_none() {
+            self.count = one_more(self.count);
+        }
+        was
+    }
+
+    /// Returns the value that `key` had.
+    pub fn remove(&mut self, key: u64) -> Option<u64>
+        ensures was { result ≡ specs.find self.old key }
+        ensures takes { self.new ≡ specs.without key self.old }
+        ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
+    {
+        let was = self.root.remove(key);
+        if was.is_some() {
+            self.count -= 1;
+        }
+        was
+    }
+
+    /// The entries whose keys are at least `lo` and below `hi`, in key order.
+    pub fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
+        ensures { result ≡ specs.between lo hi self.now }
+    {
+        self.root.range(lo, hi)
+    }
+}
+
+/// One more than `count`. No map can have that many entries, so reaching the limit means memory ran out.
+fn one_more(count: usize) -> usize
+    ensures { result ≡ count + 1 }
+{
+    if count == usize::MAX {
+        std::alloc::out_of_memory();
+    }
+    count + 1
 }
 
 /// Where `key` belongs in `keys`.

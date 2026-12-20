@@ -13,24 +13,24 @@ from RattleGenerated.Prelude use Some, ◌≡◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, at_set_other, at_set_same, at_take
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.bplustree.crate.needs use
-    impl-BPlusTreeMap-get-returns-then-deref-key-goal, impl-BPlusTreeMap-get-loop-i-preserved-goal,
+    impl-Leaf-get-returns-then-deref-key-goal, impl-Leaf-get-loop-i-preserved-goal,
     search-loop-i-preserved-goal, search-returns-goal,
-    impl-BPlusTreeMap-insert-invariant_of-self-2-goal,
-    impl-BPlusTreeMap-get-returns-goal, impl-BPlusTreeMap-len-returns-goal,
-    impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was-goal,
-    impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts-goal,
-    impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows-goal,
-    impl-BPlusTreeMap-insert-returns-clause-was-goal,
-    impl-BPlusTreeMap-insert-returns-clause-puts-goal,
-    impl-BPlusTreeMap-insert-returns-clause-grows-goal,
-    impl-BPlusTreeMap-remove-invariant_of-self-goal,
-    impl-BPlusTreeMap-remove-returns-then-deref-key-clause-was-goal,
-    impl-BPlusTreeMap-remove-returns-then-deref-key-clause-takes-goal,
-    impl-BPlusTreeMap-remove-returns-then-deref-key-clause-shrinks-goal,
-    impl-BPlusTreeMap-remove-returns-clause-was-goal,
-    impl-BPlusTreeMap-remove-returns-clause-takes-goal,
-    impl-BPlusTreeMap-range-loop-i-init-goal, impl-BPlusTreeMap-range-loop-i-preserved-goal,
-    impl-BPlusTreeMap-range-returns-goal
+    impl-Leaf-insert-invariant_of-self-2-goal,
+    impl-Leaf-get-returns-goal, impl-Leaf-len-returns-goal,
+    impl-Leaf-insert-returns-then-deref-key-clause-was-goal,
+    impl-Leaf-insert-returns-then-deref-key-clause-puts-goal,
+    impl-Leaf-insert-returns-then-deref-key-clause-grows-goal,
+    impl-Leaf-insert-returns-clause-was-goal,
+    impl-Leaf-insert-returns-clause-puts-goal,
+    impl-Leaf-insert-returns-clause-grows-goal,
+    impl-Leaf-remove-invariant_of-self-goal,
+    impl-Leaf-remove-returns-then-deref-key-clause-was-goal,
+    impl-Leaf-remove-returns-then-deref-key-clause-takes-goal,
+    impl-Leaf-remove-returns-then-deref-key-clause-shrinks-goal,
+    impl-Leaf-remove-returns-clause-was-goal,
+    impl-Leaf-remove-returns-clause-takes-goal,
+    impl-Leaf-range-loop-i-init-goal, impl-Leaf-range-loop-i-preserved-goal,
+    impl-Leaf-range-returns-goal
 from Rattle.bplustree.crate.proofs.Ranges use
     atleast-from, between-from, between-none-above, zip-drop-end, zip-drop-next
 from Rattle.bplustree.crate.proofs.Leaf use same-take-length
@@ -50,8 +50,8 @@ from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, elements, lengths, at_front, at_back, at_take, at_set_same, at_set_other)
 
-pub impl-BPlusTreeMap-get-returns-then-deref-key {𝓁} : impl-BPlusTreeMap-get-returns-then-deref-key-goal {𝓁}
-impl-BPlusTreeMap-get-returns-then-deref-key known =
+pub impl-Leaf-get-returns-then-deref-key {𝓁} : impl-Leaf-get-returns-then-deref-key-goal {𝓁}
+impl-Leaf-get-returns-then-deref-key known =
   let it = known.fields_of-self in
   let at_k : get_elem? it.keys known.loop-i.i ≡ Some known.element-value.value =
         grind (known.deref.ensures.value, known.element-value.is) in
@@ -61,8 +61,8 @@ impl-BPlusTreeMap-get-returns-then-deref-key known =
         known.args.key at_k at_v known.if-deref-key.is in
   grind (hit, find-zip it.keys it.values known.args.key, known.loop-i.invariant.1, it.is)
 
-pub impl-BPlusTreeMap-get-loop-i-preserved {𝓁} : impl-BPlusTreeMap-get-loop-i-preserved-goal {𝓁}
-impl-BPlusTreeMap-get-loop-i-preserved known =
+pub impl-Leaf-get-loop-i-preserved {𝓁} : impl-Leaf-get-loop-i-preserved-goal {𝓁}
+impl-Leaf-get-loop-i-preserved known =
   let it = known.fields_of-self in
   let at_k : get_elem? it.keys known.loop-i.i ≡ Some known.element-value.value =
         grind (known.deref.ensures.value, known.element-value.is) in
@@ -94,8 +94,8 @@ search-returns known =
 
 -- insert, when the key is new.
 
-pub impl-BPlusTreeMap-insert-invariant_of-self-2 {𝓁} : impl-BPlusTreeMap-insert-invariant_of-self-2-goal {𝓁}
-impl-BPlusTreeMap-insert-invariant_of-self-2 known =
+pub impl-Leaf-insert-invariant_of-self-2 {𝓁} : impl-Leaf-insert-invariant_of-self-2-goal {𝓁}
+impl-Leaf-insert-invariant_of-self-2 known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let key = known.args.key in
@@ -112,8 +112,8 @@ impl-BPlusTreeMap-insert-invariant_of-self-2 known =
         (miss-ascending key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.1 above);
   }
 
-pub impl-BPlusTreeMap-insert-returns-clause-was {𝓁} : impl-BPlusTreeMap-insert-returns-clause-was-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-clause-was known =
+pub impl-Leaf-insert-returns-clause-was {𝓁} : impl-Leaf-insert-returns-clause-was-goal {𝓁}
+impl-Leaf-insert-returns-clause-was known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let key = known.args.key in
@@ -126,8 +126,8 @@ impl-BPlusTreeMap-insert-returns-clause-was known =
   grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above,
     find-zip it.keys it.values key, it.is)
 
-pub impl-BPlusTreeMap-insert-returns-clause-puts {𝓁} : impl-BPlusTreeMap-insert-returns-clause-puts-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-clause-puts known =
+pub impl-Leaf-insert-returns-clause-puts {𝓁} : impl-Leaf-insert-returns-clause-puts-goal {𝓁}
+impl-Leaf-insert-returns-clause-puts known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let key = known.args.key in
@@ -141,8 +141,8 @@ impl-BPlusTreeMap-insert-returns-clause-puts known =
         known.search-i.ensures.value.1 above in
   grind (put, it.is, known.end-self, known.insert.ensures.value, known.insert-2.ensures.value)
 
-pub impl-BPlusTreeMap-insert-returns-clause-grows {𝓁} : impl-BPlusTreeMap-insert-returns-clause-grows-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-clause-grows known =
+pub impl-Leaf-insert-returns-clause-grows {𝓁} : impl-Leaf-insert-returns-clause-grows-goal {𝓁}
+impl-Leaf-insert-returns-clause-grows known =
   let it = known.fields_of-self in
   let same = known.invariant_of-self.same_length in
   let new_same : length known.borrow-insert.new ≡ length known.borrow-insert-2.new =
@@ -153,9 +153,9 @@ impl-BPlusTreeMap-insert-returns-clause-grows known =
 
 -- insert, when the key is there already.
 
-pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was {𝓁}
-    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was known =
+pub impl-Leaf-insert-returns-then-deref-key-clause-was {𝓁}
+    : impl-Leaf-insert-returns-then-deref-key-clause-was-goal {𝓁}
+impl-Leaf-insert-returns-then-deref-key-clause-was known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
@@ -166,9 +166,9 @@ impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was known =
         known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
   grind (was, find-zip it.keys it.values known.args.key, it.is)
 
-pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts {𝓁}
-    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts known =
+pub impl-Leaf-insert-returns-then-deref-key-clause-puts {𝓁}
+    : impl-Leaf-insert-returns-then-deref-key-clause-puts-goal {𝓁}
+impl-Leaf-insert-returns-then-deref-key-clause-puts known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
@@ -181,9 +181,9 @@ impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts known =
         known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
   grind (put, values, it.is, known.end-self)
 
-pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows {𝓁}
-    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows known =
+pub impl-Leaf-insert-returns-then-deref-key-clause-grows {𝓁}
+    : impl-Leaf-insert-returns-then-deref-key-clause-grows-goal {𝓁}
+impl-Leaf-insert-returns-then-deref-key-clause-grows known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let same = known.invariant_of-self.same_length in
@@ -195,22 +195,22 @@ impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows known =
 
 -- get, after the loop, and len.
 
-pub impl-BPlusTreeMap-get-returns {𝓁} : impl-BPlusTreeMap-get-returns-goal {𝓁}
-impl-BPlusTreeMap-get-returns known =
+pub impl-Leaf-get-returns {𝓁} : impl-Leaf-get-returns-goal {𝓁}
+impl-Leaf-get-returns known =
   let it = known.fields_of-self in
   let gone = lookup-past-end known.args.key known.loop-i.i it.keys it.values
         (grind (known.loop-i-test.is, known.len.ensures.value)) in
   grind (gone, find-zip it.keys it.values known.args.key, known.loop-i.invariant.1, it.is)
 
-pub impl-BPlusTreeMap-len-returns {𝓁} : impl-BPlusTreeMap-len-returns-goal {𝓁}
-impl-BPlusTreeMap-len-returns known =
+pub impl-Leaf-len-returns {𝓁} : impl-Leaf-len-returns-goal {𝓁}
+impl-Leaf-len-returns known =
   let it = known.fields_of-self in
   grind (zip-length it.keys it.values known.invariant_of-self.same_length, it.is, known.len.ensures.value)
 
 -- remove, when the key is there.
 
-pub impl-BPlusTreeMap-remove-invariant_of-self {𝓁} : impl-BPlusTreeMap-remove-invariant_of-self-goal {𝓁}
-impl-BPlusTreeMap-remove-invariant_of-self known =
+pub impl-Leaf-remove-invariant_of-self {𝓁} : impl-Leaf-remove-invariant_of-self-goal {𝓁}
+impl-Leaf-remove-invariant_of-self known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
@@ -222,9 +222,9 @@ impl-BPlusTreeMap-remove-invariant_of-self known =
         (hit-ascending known.args.key i it.keys known.invariant_of-self.ascending at_k);
   }
 
-pub impl-BPlusTreeMap-remove-returns-then-deref-key-clause-was {𝓁}
-    : impl-BPlusTreeMap-remove-returns-then-deref-key-clause-was-goal {𝓁}
-impl-BPlusTreeMap-remove-returns-then-deref-key-clause-was known =
+pub impl-Leaf-remove-returns-then-deref-key-clause-was {𝓁}
+    : impl-Leaf-remove-returns-then-deref-key-clause-was-goal {𝓁}
+impl-Leaf-remove-returns-then-deref-key-clause-was known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
@@ -234,9 +234,9 @@ impl-BPlusTreeMap-remove-returns-then-deref-key-clause-was known =
         known.remove-then-deref-key.ensures.value in
   grind (was, find-zip it.keys it.values known.args.key, it.is)
 
-pub impl-BPlusTreeMap-remove-returns-then-deref-key-clause-takes {𝓁}
-    : impl-BPlusTreeMap-remove-returns-then-deref-key-clause-takes-goal {𝓁}
-impl-BPlusTreeMap-remove-returns-then-deref-key-clause-takes known =
+pub impl-Leaf-remove-returns-then-deref-key-clause-takes {𝓁}
+    : impl-Leaf-remove-returns-then-deref-key-clause-takes-goal {𝓁}
+impl-Leaf-remove-returns-then-deref-key-clause-takes known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
@@ -246,9 +246,9 @@ impl-BPlusTreeMap-remove-returns-then-deref-key-clause-takes known =
         known.remove-then-deref-key.ensures.value in
   grind (taken, known.remove.ensures.rest, known.remove-then-deref-key.ensures.rest, it.is, known.end-self)
 
-pub impl-BPlusTreeMap-remove-returns-then-deref-key-clause-shrinks {𝓁}
-    : impl-BPlusTreeMap-remove-returns-then-deref-key-clause-shrinks-goal {𝓁}
-impl-BPlusTreeMap-remove-returns-then-deref-key-clause-shrinks known =
+pub impl-Leaf-remove-returns-then-deref-key-clause-shrinks {𝓁}
+    : impl-Leaf-remove-returns-then-deref-key-clause-shrinks-goal {𝓁}
+impl-Leaf-remove-returns-then-deref-key-clause-shrinks known =
   let it = known.fields_of-self in
   let same = known.invariant_of-self.same_length in
   let new_same : length known.borrow-remove.new ≡ length known.borrow-remove-then-deref-key.new =
@@ -258,8 +258,8 @@ impl-BPlusTreeMap-remove-returns-then-deref-key-clause-shrinks known =
 
 -- remove, when the key isn't there.
 
-pub impl-BPlusTreeMap-remove-returns-clause-was {𝓁} : impl-BPlusTreeMap-remove-returns-clause-was-goal {𝓁}
-impl-BPlusTreeMap-remove-returns-clause-was known =
+pub impl-Leaf-remove-returns-clause-was {𝓁} : impl-Leaf-remove-returns-clause-was-goal {𝓁}
+impl-Leaf-remove-returns-clause-was known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let key = known.args.key in
@@ -272,8 +272,8 @@ impl-BPlusTreeMap-remove-returns-clause-was known =
   grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above,
     find-zip it.keys it.values key, it.is)
 
-pub impl-BPlusTreeMap-remove-returns-clause-takes {𝓁} : impl-BPlusTreeMap-remove-returns-clause-takes-goal {𝓁}
-impl-BPlusTreeMap-remove-returns-clause-takes known =
+pub impl-Leaf-remove-returns-clause-takes {𝓁} : impl-Leaf-remove-returns-clause-takes-goal {𝓁}
+impl-Leaf-remove-returns-clause-takes known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
   let key = known.args.key in
@@ -289,8 +289,8 @@ impl-BPlusTreeMap-remove-returns-clause-takes known =
 
 -- range.
 
-pub impl-BPlusTreeMap-range-loop-i-init {𝓁} : impl-BPlusTreeMap-range-loop-i-init-goal {𝓁}
-impl-BPlusTreeMap-range-loop-i-init known =
+pub impl-Leaf-range-loop-i-init {𝓁} : impl-Leaf-range-loop-i-init-goal {𝓁}
+impl-Leaf-range-loop-i-init known =
   let it = known.fields_of-self in
   let s = known.search-i.result in
   let belongs = known.search-i.ensures.value in
@@ -300,8 +300,8 @@ impl-BPlusTreeMap-range-loop-i-init known =
    atleast-from known.args.lo (drop s it.keys) (ascending-drop s it.keys known.invariant_of-self.ascending) belongs.2,
    grind (from, known.new-found.ensures.value))
 
-pub impl-BPlusTreeMap-range-loop-i-preserved {𝓁} : impl-BPlusTreeMap-range-loop-i-preserved-goal {𝓁}
-impl-BPlusTreeMap-range-loop-i-preserved known =
+pub impl-Leaf-range-loop-i-preserved {𝓁} : impl-Leaf-range-loop-i-preserved-goal {𝓁}
+impl-Leaf-range-loop-i-preserved known =
   let it = known.fields_of-self in
   let i = known.loop-i.i in
   let inv = known.loop-i.invariant in
@@ -322,8 +322,8 @@ impl-BPlusTreeMap-range-loop-i-preserved known =
    subst (λ n. AtLeast known.args.lo (drop n it.keys)) (sym known.i.is) at_least.1,
    grind (inv.2, step, known.push.ensures.value, append_assoc, known.i.is))
 
-pub impl-BPlusTreeMap-range-returns {𝓁} : impl-BPlusTreeMap-range-returns-goal {𝓁}
-impl-BPlusTreeMap-range-returns known =
+pub impl-Leaf-range-returns {𝓁} : impl-Leaf-range-returns-goal {𝓁}
+impl-Leaf-range-returns known =
   let it = known.fields_of-self in
   let i = known.loop-i.i in
   let lo = known.args.lo in
