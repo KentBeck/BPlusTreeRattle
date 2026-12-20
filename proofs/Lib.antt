@@ -5,6 +5,7 @@ pub mod Lookups
 pub mod Entries
 pub mod Sorted
 pub mod Leaf
+pub mod Ranges
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use elements, get_elem?, lengths, set
@@ -27,7 +28,16 @@ from Rattle.bplustree.crate.needs use
     impl-BPlusTreeMap-remove-returns-then-deref-key-clause-takes-goal,
     impl-BPlusTreeMap-remove-returns-then-deref-key-clause-shrinks-goal,
     impl-BPlusTreeMap-remove-returns-clause-was-goal,
-    impl-BPlusTreeMap-remove-returns-clause-takes-goal
+    impl-BPlusTreeMap-remove-returns-clause-takes-goal,
+    impl-BPlusTreeMap-range-loop-i-init-goal, impl-BPlusTreeMap-range-loop-i-preserved-goal,
+    impl-BPlusTreeMap-range-returns-goal
+from Rattle.bplustree.crate.proofs.Ranges use
+    atleast-from, between-from, between-none-above, zip-drop-end, zip-drop-next
+from Rattle.bplustree.crate.proofs.Leaf use same-take-length
+from Rattle.bplustree.crate.proofs.Sorted use ascending-drop
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.bplustree.specs use AtLeast, between
+from std.List use append-nil, append_assoc
 from Rattle.bplustree.crate.proofs.Entries use find-zip, without-absent, zip-length
 from Rattle.bplustree.crate.proofs.Leaf use
     above-from, hit-ascending, hit-put, hit-was, hit-without, miss-ascending, miss-put, miss-was
@@ -35,8 +45,8 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.bplustree.crate.proofs.Lookups use lookup-hit, lookup-miss, lookup-past-end
 from Rattle.bplustree.crate.proofs.Sorted use below-snoc, starts-at, starts-at-end
 from Rattle.bplustree.specs use Above, Ascending, Below, zip
-from RattleGenerated.Prelude use drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌≢◌
-from std.Path use subst, subst⁻¹, sym, ◌∙◌
+from RattleGenerated.Prelude use [], drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≢◌
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, elements, lengths, at_front, at_back, at_take, at_set_same, at_set_other)
 
@@ -276,3 +286,55 @@ impl-BPlusTreeMap-remove-returns-clause-takes known =
   let none = miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above in
   let absent = without-absent key (zip it.keys it.values) (find-zip it.keys it.values key ∙ none) in
   grind (absent, it.is, known.end-self)
+
+-- range.
+
+pub impl-BPlusTreeMap-range-loop-i-init {𝓁} : impl-BPlusTreeMap-range-loop-i-init-goal {𝓁}
+impl-BPlusTreeMap-range-loop-i-init known =
+  let it = known.fields_of-self in
+  let s = known.search-i.result in
+  let belongs = known.search-i.ensures.value in
+  let from = between-from known.args.lo known.args.hi s it.keys it.values belongs.1
+        (same-take-length it.keys it.values s known.invariant_of-self.same_length) in
+  (belongs.0,
+   atleast-from known.args.lo (drop s it.keys) (ascending-drop s it.keys known.invariant_of-self.ascending) belongs.2,
+   grind (from, known.new-found.ensures.value))
+
+pub impl-BPlusTreeMap-range-loop-i-preserved {𝓁} : impl-BPlusTreeMap-range-loop-i-preserved-goal {𝓁}
+impl-BPlusTreeMap-range-loop-i-preserved known =
+  let it = known.fields_of-self in
+  let i = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let k = known.element-value-2.value in
+  let v = known.element-value-3.value in
+  let at_k : get_elem? it.keys i ≡ Some k =
+        grind (known.deref-then-deref-hi.ensures.value, known.element-value-2.is) in
+  let at_v : get_elem? it.values i ≡ Some v =
+        grind (known.deref-then-deref-hi-2.ensures.value, known.element-value-3.is) in
+  let same_k : known.element-value.value ≡ k =
+        grind (known.deref.ensures.value, known.element-value.is, at_k) in
+  let at_least : AtLeast known.args.lo (k ∷ drop (i + 1) it.keys) = subst (AtLeast known.args.lo) (drop_next it.keys i at_k) inv.1 in
+  let step : between known.args.lo known.args.hi (zip (drop i it.keys) (drop i it.values))
+        ≡ (k, v) ∷ between known.args.lo known.args.hi (zip (drop (i + 1) it.keys) (drop (i + 1) it.values)) =
+        ap (between known.args.lo known.args.hi) (zip-drop-next i k v it.keys it.values at_k at_v)
+        ∙ grind (at_least.0, known.if-deref-hi.is, same_k) in
+  (grind (known.i.is, known.if-i-len.is, known.len.ensures.value),
+   subst (λ n. AtLeast known.args.lo (drop n it.keys)) (sym known.i.is) at_least.1,
+   grind (inv.2, step, known.push.ensures.value, append_assoc, known.i.is))
+
+pub impl-BPlusTreeMap-range-returns {𝓁} : impl-BPlusTreeMap-range-returns-goal {𝓁}
+impl-BPlusTreeMap-range-returns known =
+  let it = known.fields_of-self in
+  let i = known.loop-i.i in
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let none : between lo hi (zip (drop i it.keys) (drop i it.values)) ≡ [] = elim known.not-then-i-len.branch [
+    | inl way ↦ ap (between lo hi) (zip-drop-end i it.keys it.values (grind (way.if-i-len.is, known.len.ensures.value)))
+    | inr way ↦
+        let at_x : get_elem? it.keys i ≡ Some way.element-value.value =
+              grind (way.deref.ensures.value, way.element-value.is) in
+        between-none-above lo hi (drop i it.keys) (drop i it.values)
+          (atleast-from hi (drop i it.keys) (ascending-drop i it.keys known.invariant_of-self.ascending)
+            (starts-at hi i way.element-value.value it.keys at_x way.if-deref-hi.is))
+  ] in
+  grind (known.loop-i.invariant.2, none, append-nil, it.is)

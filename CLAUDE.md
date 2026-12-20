@@ -10,9 +10,9 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 
 ## Layout of the proofs
 
-- `specs/Lib.antt`: the model (`zip`, `find`, `put`, `grown`, `without`, `shrunk`), `lookup` on parallel lists, and the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`).
+- `specs/Lib.antt`: the model (`zip`, `find`, `put`, `grown`, `without`, `shrunk`, `between`), `lookup` on parallel lists, and the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`).
 - `proofs/Invariants.antt`: loop invariants and measures.
-- `proofs/Lookups.antt`, `Entries.antt`, `Sorted.antt`, `Leaf.antt`: lemmas on plain lists, by induction. `Leaf.antt` states each case of `insert` and `remove` as one theorem about the entries.
+- `proofs/Lookups.antt`, `Entries.antt`, `Sorted.antt`, `Leaf.antt`, `Ranges.antt`: lemmas on plain lists, by induction. `Leaf.antt` states each case of `insert` and `remove` as one theorem about the entries.
 - `proofs/Lib.antt`: answers to the goals that the default tactic leaves, mostly by citing those theorems.
 
 ## Plan
@@ -45,7 +45,7 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 |---|---|---|
 | 0 | One leaf, modeled as sorted entries: `new`, `len`, `is_empty`, `get`, `insert` | Done |
 | 1 | `remove` on one leaf, with its `len` promise | Done |
-| 2 | `range` on one leaf | |
+| 2 | `range` on one leaf | Done |
 | 3 | A branch over leaves: `get` descends, `insert` splits a full leaf; `len` becomes a stored count | |
 | 4 | Any depth: recursion with a size measure, splits move up, a new root | |
 | 5 | `remove` on the tree, without rebalancing | |

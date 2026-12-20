@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.bplustree.crate.given use impl-BPlusTreeMap-get-given, search-given
-from Rattle.bplustree.specs use Below, lookup
-from RattleGenerated.Prelude use Some, drop, length, take, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.bplustree.crate.given use impl-BPlusTreeMap-get-given, impl-BPlusTreeMap-range-given, search-given
+from Rattle.bplustree.specs use AtLeast, Below, between, lookup, zip
+from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
 
 -- Looking `key` up from position `i` on gives the same answer as looking it up in the whole leaf.
@@ -20,4 +20,13 @@ abbrev pub search {𝓁} : search-given {𝓁, _}
 search = record {
   loop-i = λ now. (now.i ≤ length now.keys.now) × Below now.key (take now.i now.keys.now);
   loop-i-measure = λ now. length now.keys - now.i;
+}
+
+-- What is found so far, then the entries from `i` on that are in range, are all the entries in range.
+abbrev pub impl-BPlusTreeMap-range {𝓁} : impl-BPlusTreeMap-range-given {𝓁, _}
+impl-BPlusTreeMap-range = record {
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.keys)
+    × AtLeast now.lo (drop now.i now.fields_of-self.keys)
+    × (now.found ++ between now.lo now.hi (zip (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values))
+        ≡ between now.lo now.hi (zip now.fields_of-self.keys now.fields_of-self.values));
 }

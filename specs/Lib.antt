@@ -34,6 +34,11 @@ abbrev pub shrunk : Option ℕ → ℕ → ℕ
 shrunk None n = n
 shrunk (Some _) n = n - 1
 
+-- The entries whose keys are at least `lo` and below `hi`, in order.
+abbrev pub between : ℕ → ℕ → List (ℕ × ℕ) → List (ℕ × ℕ)
+between _ _ [] = []
+between lo hi (e ∷ rest) = cond (leb lo e.0 && ltb e.0 hi) (e ∷ between lo hi rest) (between lo hi rest)
+
 -- How long a map of length `n` is after a put whose key had the value `was`.
 abbrev pub grown : Option ℕ → ℕ → ℕ
 grown None n = suc n
@@ -54,6 +59,11 @@ Above k (x ∷ xs) = (k < x) × Above k xs
 abbrev pub Below : ℕ → List ℕ → Type 0
 Below _ [] = ⊤
 Below k (x ∷ xs) = (x < k) × Below k xs
+
+-- No item of the list is smaller than `k`.
+abbrev pub AtLeast : ℕ → List ℕ → Type 0
+AtLeast _ [] = ⊤
+AtLeast k (x ∷ xs) = (k ≤ x) × AtLeast k xs
 
 -- The list doesn't start with an item smaller than `k`.
 abbrev pub StartsAtLeast : ℕ → List ℕ → Type 0
