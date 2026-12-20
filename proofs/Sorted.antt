@@ -1,0 +1,40 @@
+-- Facts about keys in order.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, Some, [], drop, length, take, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from Rattle.bplustree.specs use Above, Ascending, Below, StartsAtLeast
+
+pub above-lower : (k x : ℕ) (xs : List ℕ) → k < x → Above x xs → Above k xs
+above-lower _ _ [] _ _ = tt
+above-lower k x (y ∷ ys) lt above = (omega only (lt, above.0), above-lower k x ys lt above.1)
+
+pub above-put : (x key : ℕ) (front back : List ℕ) → x < key → Above x (front ++ back) → Above x (front ++ key ∷ back)
+above-put x key [] back lt above = (lt, above)
+above-put x key (a ∷ front) back lt above = (above.0, above-put x key front back lt above.1)
+
+pub ascending-put : (key : ℕ) (xs ys : List ℕ)
+    → Ascending (xs ++ ys) → Below key xs → Above key ys → Ascending (xs ++ key ∷ ys)
+ascending-put key [] ys asc below above = (above, asc)
+ascending-put key (x ∷ xs) ys asc below above =
+  (above-put x key xs ys below.0 asc.0, ascending-put key xs ys asc.1 below.1 above)
+
+pub ascending-drop : (i : ℕ) (xs : List ℕ) → Ascending xs → Ascending (drop i xs)
+ascending-drop zero xs asc = asc
+ascending-drop (suc i) [] asc = tt
+ascending-drop (suc i) (x ∷ xs) asc = ascending-drop i xs asc.1
+
+pub below-snoc : (k x : ℕ) (xs : List ℕ) → Below k xs → x < k → Below k (xs ++ [ x ])
+below-snoc k x [] _ lt = (lt, tt)
+below-snoc k x (y ∷ ys) below lt = (below.0, below-snoc k x ys below.1 lt)
+
+pub starts-at-end : (k i : ℕ) (xs : List ℕ) → length xs ≤ i → StartsAtLeast k (drop i xs)
+starts-at-end _ zero [] _ = tt
+starts-at-end _ zero (_ ∷ _) le = absurd (omega only le)
+starts-at-end _ (suc _) [] _ = tt
+starts-at-end k (suc i) (_ ∷ xs) le = starts-at-end k i xs (omega only le)
+
+pub starts-at : (k i x : ℕ) (xs : List ℕ) → get_elem? xs i ≡ Some x → k ≤ x → StartsAtLeast k (drop i xs)
+starts-at _ _ _ [] found _ = absurd (grind only found)
+starts-at _ zero _ (_ ∷ _) found le = grind (found, le)
+starts-at k (suc i) x (_ ∷ xs) found le = starts-at k i x xs found le

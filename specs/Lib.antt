@@ -22,9 +22,29 @@ lookup (k ∷ ks) (v ∷ vs) key = cond (eqb k key) (Some v) (lookup ks vs key)
 abbrev pub entries : List ℕ → List ℕ → Map
 entries keys values = record { get = lookup keys values; size = length keys }
 
+-- Every item of the list is larger than `k`.
+abbrev pub Above : ℕ → List ℕ → Type 0
+Above _ [] = ⊤
+Above k (x ∷ xs) = (k < x) × Above k xs
+
+-- Every item of the list is smaller than `k`.
+abbrev pub Below : ℕ → List ℕ → Type 0
+Below _ [] = ⊤
+Below k (x ∷ xs) = (x < k) × Below k xs
+
+-- The list doesn't start with an item smaller than `k`.
+abbrev pub StartsAtLeast : ℕ → List ℕ → Type 0
+StartsAtLeast _ [] = ⊤
+StartsAtLeast k (x ∷ _) = k ≤ x
+
 -- Each key is smaller than every key after it.
 abbrev pub Ascending : List ℕ → Type 0
-Ascending xs = (i j a b : ℕ) → i < j → get_elem? xs i ≡ Some a → get_elem? xs j ≡ Some b → a < b
+Ascending [] = ⊤
+Ascending (x ∷ xs) = Above x xs × Ascending xs
+
+-- `i` is where `key` belongs in `keys`: the keys before it are smaller, and the one at it isn't.
+abbrev pub BelongsAt : ℕ → List ℕ → ℕ → Type 0
+BelongsAt key keys i = (i ≤ length keys) × Below key (take i keys) × StartsAtLeast key (drop i keys)
 
 -- `after` is `before` with `key` set to `value`.
 abbrev pub Puts : ℕ → ℕ → (before after : Map) → Type 0

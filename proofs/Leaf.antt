@@ -1,0 +1,98 @@
+-- What insert does to one leaf's parallel lists of keys and values.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ℕ,
+    ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, lengths, set, take-append-drop
+from std.Path use ap, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at
+from Rattle.bplustree.specs use Above, Ascending, Below, StartsAtLeast, lookup
+from Rattle.bplustree.crate.proofs.Lookups use lookup-above, lookup-past-below, lookup-put-other, lookup-put-same
+from Rattle.bplustree.crate.proofs.Sorted use above-lower, ascending-put
+
+pub split : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ Some x → xs ≡ take i xs ++ x ∷ drop (suc i) xs
+split xs i x found = sym (take-append-drop i xs) ∙ ap (λ rest. take i xs ++ rest) (drop_at xs i found)
+
+pub set-split : (vs : List ℕ) (i v w : ℕ) → get_elem? vs i ≡ Some v
+    → set vs i w ≡ take i vs ++ w ∷ drop (suc i) vs
+set-split [] _ _ _ found = absurd (grind only found)
+set-split (u ∷ us) zero _ _ _ = refl
+set-split (u ∷ us) (suc i) v w found = ap (λ l. u ∷ l) (set-split us i v w found)
+
+pub same-take-length : (ks vs : List ℕ) (i : ℕ) → length ks ≡ length vs → length (take i ks) ≡ length (take i vs)
+same-take-length ks vs i lengths_equal = grind (lengths, lengths_equal)
+
+pub above-from : (key i : ℕ) (ks : List ℕ) → Ascending ks → StartsAtLeast key (drop i ks)
+    → ((x : ℕ) → get_elem? ks i ≡ Some x → x ≢ key) → Above key (drop i ks)
+above-from _ zero [] _ _ _ = tt
+above-from key zero (y ∷ ys) asc starts differs =
+  let lt : key < y = omega only (starts, differs y refl) in
+  (lt, above-lower key y ys lt asc.0)
+above-from _ (suc _) [] _ _ _ = tt
+above-from key (suc i) (_ ∷ ys) asc starts differs = above-from key i ys asc.1 starts differs
+
+-- The key was there, at `i`, with value `v`.
+pub hit-was : (key v i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
+    → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v → lookup ks vs key ≡ Some v
+hit-was key v i ks vs same below at_k at_v =
+  ap (λ l. lookup l vs key) (split ks i key at_k)
+  ∙ ap (λ l. lookup (take i ks ++ key ∷ drop (suc i) ks) l key) (split vs i v at_v)
+  ∙ lookup-put-same key v (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs) below
+      (same-take-length ks vs i same)
+
+pub hit-puts : (key v w i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
+    → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v
+    → (k : ℕ) → lookup ks (set vs i w) k ≡ cond (eqb k key) (Some w) (lookup ks vs k)
+hit-puts key v w i ks vs same below at_k at_v k =
+  let lengths_equal = same-take-length ks vs i same in
+  let at_w : lookup ks (set vs i w) k
+        ≡ lookup (take i ks ++ key ∷ drop (suc i) ks) (take i vs ++ w ∷ drop (suc i) vs) k =
+        ap (λ l. lookup l (set vs i w) k) (split ks i key at_k)
+        ∙ ap (λ l. lookup (take i ks ++ key ∷ drop (suc i) ks) l k) (set-split vs i v w at_v) in
+  let at_v' : lookup ks vs k
+        ≡ lookup (take i ks ++ key ∷ drop (suc i) ks) (take i vs ++ v ∷ drop (suc i) vs) k =
+        ap (λ l. lookup l vs k) (split ks i key at_k)
+        ∙ ap (λ l. lookup (take i ks ++ key ∷ drop (suc i) ks) l k) (split vs i v at_v) in
+  let cases : (k ≡ key) ⊎ (k ≢ key) = omega in
+  elim cases [
+    | inl same_key ↦
+        let found = lookup-put-same key w (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs)
+              below lengths_equal in
+        grind (at_w, found, same_key)
+    | inr other ↦
+        let new = lookup-put-other key w k (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs)
+              lengths_equal other in
+        let old = lookup-put-other key v k (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs)
+              lengths_equal other in
+        grind (at_w, at_v', new, old, other)
+  ]
+
+-- The key wasn't there: every key before `i` is smaller, and every key from `i` on is larger.
+pub miss-was : (key i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
+    → Above key (drop i ks) → lookup ks vs key ≡ None
+miss-was key i ks vs same below above =
+  ap (λ l. lookup l vs key) (sym (take-append-drop i ks))
+  ∙ ap (λ l. lookup (take i ks ++ drop i ks) l key) (sym (take-append-drop i vs))
+  ∙ lookup-past-below key (take i ks) (take i vs) (drop i ks) (drop i vs) below (same-take-length ks vs i same)
+  ∙ lookup-above key (drop i ks) (drop i vs) above
+
+pub miss-puts : (key w i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
+    → (k : ℕ) → lookup (take i ks ++ key ∷ drop i ks) (take i vs ++ w ∷ drop i vs) k
+        ≡ cond (eqb k key) (Some w) (lookup ks vs k)
+miss-puts key w i ks vs same below k =
+  let lengths_equal = same-take-length ks vs i same in
+  let cases : (k ≡ key) ⊎ (k ≢ key) = omega in
+  elim cases [
+    | inl same_key ↦
+        grind (lookup-put-same key w (take i ks) (take i vs) (drop i ks) (drop i vs) below lengths_equal,
+          same_key)
+    | inr other ↦
+        grind (lookup-put-other key w k (take i ks) (take i vs) (drop i ks) (drop i vs) lengths_equal other,
+          take-append-drop i ks, take-append-drop i vs, other)
+  ]
+
+pub miss-ascending : (key i : ℕ) (ks : List ℕ) → Ascending ks → Below key (take i ks)
+    → Above key (drop i ks) → Ascending (take i ks ++ key ∷ drop i ks)
+miss-ascending key i ks asc below above =
+  ascending-put key (take i ks) (drop i ks) (subst⁻¹ Ascending (take-append-drop i ks) asc) below above

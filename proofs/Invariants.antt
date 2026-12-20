@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.bplustree.crate.given use impl-BPlusTreeMap-get-given, impl-BPlusTreeMap-insert-given
-from Rattle.bplustree.specs use lookup
-from RattleGenerated.Prelude use Some, drop, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.bplustree.crate.given use impl-BPlusTreeMap-get-given, search-given
+from Rattle.bplustree.specs use Below, lookup
+from RattleGenerated.Prelude use Some, drop, length, take, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
 
 -- Looking `key` up from position `i` on gives the same answer as looking it up in the whole leaf.
@@ -16,8 +16,8 @@ impl-BPlusTreeMap-get = record {
 }
 
 -- Every key before position `i` is smaller than `key`.
-abbrev pub impl-BPlusTreeMap-insert {𝓁} : impl-BPlusTreeMap-insert-given {𝓁, _}
-impl-BPlusTreeMap-insert = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.keys)
-    × ((j k : ℕ) → j < now.i → get_elem? now.fields_of-self.keys j ≡ Some k → k < now.key);
+abbrev pub search {𝓁} : search-given {𝓁, _}
+search = record {
+  loop-i = λ now. (now.i ≤ length now.keys.now) × Below now.key (take now.i now.keys.now);
+  loop-i-measure = λ now. length now.keys - now.i;
 }
