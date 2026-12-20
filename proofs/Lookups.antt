@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, refl, true, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌,
-    ◌≡◌, ◌≢◌
+    ◌≡◌, ◌≢◌, ◌≤◌
 from native.List use get_elem?
 from Rattle.bplustree.specs use Above, Below
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at, has_some
@@ -48,11 +48,10 @@ pub lookup-put-same : (key v : ℕ) (xs us ys ws : List ℕ) → Below key xs �
 lookup-put-same key v xs us ys ws below lengths =
   grind (lookup-past-below key xs us (key ∷ ys) (v ∷ ws) below lengths)
 
--- Putting a key changes nothing for the other keys.
-pub lookup-put-other : (key v k : ℕ) (xs us ys ws : List ℕ) → length xs ≡ length us → k ≢ key
-    → lookup (xs ++ key ∷ ys) (us ++ v ∷ ws) k ≡ lookup (xs ++ ys) (us ++ ws) k
-lookup-put-other key v k [] [] ys ws _ differ = grind differ
-lookup-put-other _ _ _ [] (_ ∷ _) _ _ lengths _ = absurd (omega only lengths)
-lookup-put-other _ _ _ (_ ∷ _) [] _ _ lengths _ = absurd (omega only lengths)
-lookup-put-other key v k (x ∷ xs) (u ∷ us) ys ws lengths differ =
-  grind (lookup-put-other key v k xs us ys ws (omega only lengths) differ)
+-- Nothing is found past the end.
+pub lookup-past-end : (key i : ℕ) (ks vs : List ℕ) → length ks ≤ i → lookup (drop i ks) (drop i vs) key ≡ None
+lookup-past-end _ zero [] _ _ = refl
+lookup-past-end _ zero (_ ∷ _) _ le = absurd (omega only le)
+lookup-past-end _ (suc _) [] _ _ = refl
+lookup-past-end _ (suc _) (_ ∷ _) [] _ = grind
+lookup-past-end key (suc i) (_ ∷ ks) (_ ∷ vs) le = lookup-past-end key i ks vs (omega only le)

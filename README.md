@@ -4,9 +4,13 @@ A B+ tree map written in [Rattle](https://github.com/anthropics/rattle), with co
 
 ## Status
 
-Step 1 is proved: the map is a single leaf (sorted `Vec`s of `u64` keys and values), with `new`, `len`, `get` and `insert`. Their contracts say what each does to the map's model, a function from keys to values, and `bazel build //:bplustree` proves them all, with no axioms. The leaf's invariant, that its keys ascend and that it has as many values as keys, is proved to hold after every operation.
+The map is a single leaf (sorted `Vec`s of `u64` keys and values), with `new`, `len`, `is_empty`, `get` and `insert`, all proved with no axioms. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
 
-Not yet promised: what `insert` does to `len`.
+- `get(k)` is the value at `k` in that list.
+- `insert(k, v)` returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
+- `len()` is the list's length, and `is_empty()` says whether it's zero.
+
+The leaf's invariant, that its keys ascend and that it has as many values as keys, holds after every operation. See `CLAUDE.md` for the plan.
 
 ## Building
 

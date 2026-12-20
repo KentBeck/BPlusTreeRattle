@@ -14,29 +14,37 @@ pub struct BPlusTreeMap {
     ghost ascending: { specs.Ascending keys },
 }
 
+/// Contracts see a map as the list of its entries, (key, value), whose keys ascend.
 impl Model for BPlusTreeMap {
-    ghost Value = { specs.Map };
-    ghost BPlusTreeMap = { λ keys values. specs.entries keys values };
+    ghost Value = { List (ℕ × ℕ) };
+    ghost BPlusTreeMap = { λ keys values. specs.zip keys values };
 }
 
 impl BPlusTreeMap {
     #[total]
     pub fn new() -> BPlusTreeMap
-        ensures { result ≡ specs.empty }
+        ensures { result ≡ [] }
     {
         BPlusTreeMap { keys: Vec::new(), values: Vec::new() }
     }
 
     #[total]
     pub fn len(&self) -> usize
-        ensures { result ≡ self.now.size }
+        ensures { result ≡ length self.now }
     {
         self.keys.len()
     }
 
     #[total]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.keys.len() == 0
+    }
+
+    #[total]
     pub fn get(&self, key: u64) -> Option<u64>
-        ensures { result ≡ self.now.get key }
+        ensures { result ≡ specs.find self.now key }
     {
         let mut i = 0;
         while i < self.keys.len() {
@@ -50,8 +58,9 @@ impl BPlusTreeMap {
 
     /// Returns the value that `key` had.
     pub fn insert(&mut self, key: u64, value: u64) -> Option<u64>
-        ensures was { result ≡ self.old.get key }
-        ensures puts { specs.Puts key value self.old self.new }
+        ensures was { result ≡ specs.find self.old key }
+        ensures puts { self.new ≡ specs.put key value self.old }
+        ensures grows { length self.new ≡ specs.grown result (length self.old) }
     {
         let i = search(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
@@ -85,6 +94,7 @@ mod tests {
     fn empty_has_nothing() {
         let map = BPlusTreeMap::new();
         assert!(map.len() == 0);
+        assert!(map.is_empty());
         assert!(map.get(7).is_none());
     }
 
@@ -94,6 +104,7 @@ mod tests {
         assert!(map.insert(7, 70).is_none());
         assert!(map.get(7) == Some(70));
         assert!(map.len() == 1);
+        assert!(!map.is_empty());
     }
 
     #[test]
@@ -109,7 +120,9 @@ mod tests {
     fn keys_stay_apart() {
         let mut map = BPlusTreeMap::new();
         map.insert(3, 30);
+        assert!(map.len() == 1);
         map.insert(1, 10);
+        assert!(map.len() == 2);
         map.insert(2, 20);
         assert!(map.get(1) == Some(10));
         assert!(map.get(2) == Some(20));

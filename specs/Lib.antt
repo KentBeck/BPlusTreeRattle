@@ -5,22 +5,35 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from native.List use get_elem?
 
--- What a map means: the value at each key, and how many keys it has.
-pub record Map : Type 0 where
-  pub get : ℕ → Option ℕ
-  pub size : ℕ
+-- A map is the list of its entries, (key, value), whose keys ascend.
 
-abbrev pub empty : Map
-empty = record { get = λ _. None; size = 0 }
+-- The entries of parallel lists of keys and values.
+abbrev pub zip : List ℕ → List ℕ → List (ℕ × ℕ)
+zip [] _ = []
+zip (_ ∷ _) [] = []
+zip (k ∷ ks) (v ∷ vs) = (k, v) ∷ zip ks vs
+
+-- The value of `key`.
+abbrev pub find : List (ℕ × ℕ) → ℕ → Option ℕ
+find [] _ = None
+find (e ∷ rest) key = cond (eqb e.0 key) (Some e.1) (find rest key)
+
+-- The entries with `key` set to `v`: it replaces an entry with that key, or goes before the first larger key.
+abbrev pub put : ℕ → ℕ → List (ℕ × ℕ) → List (ℕ × ℕ)
+put key v [] = [ (key, v) ]
+put key v (e ∷ rest) =
+  cond (ltb key e.0) ((key, v) ∷ e ∷ rest) (cond (eqb key e.0) ((key, v) ∷ rest) (e ∷ put key v rest))
+
+-- How long a map of length `n` is after a put whose key had the value `was`.
+abbrev pub grown : Option ℕ → ℕ → ℕ
+grown None n = suc n
+grown (Some _) n = n
 
 -- The value of `key` in parallel lists of keys and values.
 abbrev pub lookup : List ℕ → List ℕ → ℕ → Option ℕ
 lookup [] _ _ = None
 lookup (_ ∷ _) [] _ = None
 lookup (k ∷ ks) (v ∷ vs) key = cond (eqb k key) (Some v) (lookup ks vs key)
-
-abbrev pub entries : List ℕ → List ℕ → Map
-entries keys values = record { get = lookup keys values; size = length keys }
 
 -- Every item of the list is larger than `k`.
 abbrev pub Above : ℕ → List ℕ → Type 0
@@ -45,7 +58,3 @@ Ascending (x ∷ xs) = Above x xs × Ascending xs
 -- `i` is where `key` belongs in `keys`: the keys before it are smaller, and the one at it isn't.
 abbrev pub BelongsAt : ℕ → List ℕ → ℕ → Type 0
 BelongsAt key keys i = (i ≤ length keys) × Below key (take i keys) × StartsAtLeast key (drop i keys)
-
--- `after` is `before` with `key` set to `value`.
-abbrev pub Puts : ℕ → ℕ → (before after : Map) → Type 0
-Puts key value before after = (k : ℕ) → after.get k ≡ cond (eqb k key) (Some value) (before.get k)

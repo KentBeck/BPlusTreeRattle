@@ -1,0 +1,42 @@
+-- Facts about a map's entries: zip, find and put.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, eqb, length, ltb, refl, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌
+from std.Path use ap, ◌∙◌
+from Rattle.bplustree.specs use Above, Below, find, lookup, put, zip
+
+pub find-zip : (ks vs : List ℕ) (key : ℕ) → find (zip ks vs) key ≡ lookup ks vs key
+find-zip [] _ _ = refl
+find-zip (_ ∷ _) [] _ = refl
+find-zip (k ∷ ks) (v ∷ vs) key = ap (λ r. cond (eqb k key) (Some v) r) (find-zip ks vs key)
+
+pub zip-length : (ks vs : List ℕ) → length ks ≡ length vs → length (zip ks vs) ≡ length ks
+zip-length [] _ _ = refl
+zip-length (_ ∷ _) [] lengths = absurd (omega only lengths)
+zip-length (k ∷ ks) (v ∷ vs) lengths = grind (zip-length ks vs (omega only lengths))
+
+pub zip-append : (xs us ys ws : List ℕ) → length xs ≡ length us → zip (xs ++ ys) (us ++ ws) ≡ zip xs us ++ zip ys ws
+zip-append [] [] _ _ _ = refl
+zip-append [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
+zip-append (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
+zip-append (x ∷ xs) (u ∷ us) ys ws lengths = ap (λ r. (x, u) ∷ r) (zip-append xs us ys ws (omega only lengths))
+
+-- A put passes over smaller keys.
+pub put-past-below : (key w : ℕ) (xs us : List ℕ) (rest : List (ℕ × ℕ)) → Below key xs → length xs ≡ length us
+    → put key w (zip xs us ++ rest) ≡ zip xs us ++ put key w rest
+put-past-below _ _ [] [] _ _ _ = refl
+put-past-below _ _ [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
+put-past-below _ _ (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
+put-past-below key w (x ∷ xs) (u ∷ us) rest below lengths =
+  grind (put-past-below key w xs us rest below.1 (omega only lengths), below.0)
+
+-- A put before larger keys goes first.
+pub put-above : (key w : ℕ) (ys ws : List ℕ) → Above key ys → put key w (zip ys ws) ≡ (key, w) ∷ zip ys ws
+put-above _ _ [] _ _ = refl
+put-above _ _ (_ ∷ _) [] _ = refl
+put-above key w (y ∷ ys) (u ∷ ws) above = grind above.0
+
+-- A put on the same key replaces its value.
+pub put-same-head : (key v w : ℕ) (rest : List (ℕ × ℕ)) → put key w ((key, v) ∷ rest) ≡ (key, w) ∷ rest
+put-same-head key v w rest = grind

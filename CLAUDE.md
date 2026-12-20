@@ -6,13 +6,13 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 
 - Small steps, test first. Each step leaves the build green: `bazel build //:bplustree` exits 0.
 - Never weaken a contract, add `proved = False`, `unproved` or axioms to get a pass. Say which goal is open instead.
-- The model is `specs.Map` (key → value, and size). Every public operation states what it does to it.
+- The model is the list of entries, `List (ℕ × ℕ)`, keys ascending. Every public operation states what it does to it.
 
 ## Layout of the proofs
 
-- `specs/Lib.antt`: the model (`Map`, `lookup`) and the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`).
+- `specs/Lib.antt`: the model (`zip`, `find`, `put`, `grown`), `lookup` on parallel lists, and the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`).
 - `proofs/Invariants.antt`: loop invariants and measures.
-- `proofs/Lookups.antt`, `Sorted.antt`, `Leaf.antt`: lemmas on plain lists, by induction. `Leaf.antt` states each of `insert`'s cases as one theorem.
+- `proofs/Lookups.antt`, `Entries.antt`, `Sorted.antt`, `Leaf.antt`: lemmas on plain lists, by induction. `Leaf.antt` states each of `insert`'s cases as one theorem about the entries.
 - `proofs/Lib.antt`: answers to the goals that the default tactic leaves, mostly by citing those theorems.
 
 ## Plan
@@ -43,8 +43,7 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 
 | # | Step | Status |
 |---|---|---|
-| — | One leaf: `new`, `len`, `get`, `insert` on a key-to-value function model | Done; `insert` doesn't promise `len` |
-| 0 | Switch the model to sorted entries; restate the leaf; `insert` promises `len`; add `is_empty` | |
+| 0 | One leaf, modeled as sorted entries: `new`, `len`, `is_empty`, `get`, `insert` | Done |
 | 1 | `remove` on one leaf, with its `len` promise | |
 | 2 | `range` on one leaf | |
 | 3 | A branch over leaves: `get` descends, `insert` splits a full leaf; `len` becomes a stored count | |

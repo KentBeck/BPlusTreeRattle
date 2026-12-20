@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Lookups
+pub mod Entries
 pub mod Sorted
 pub mod Leaf
 
@@ -13,14 +14,18 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.bplustree.crate.needs use
     impl-BPlusTreeMap-get-returns-then-deref-key-goal, impl-BPlusTreeMap-get-loop-i-preserved-goal,
     search-loop-i-preserved-goal, search-returns-goal,
+    impl-BPlusTreeMap-insert-invariant_of-self-2-goal,
+    impl-BPlusTreeMap-get-returns-goal, impl-BPlusTreeMap-len-returns-goal,
     impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was-goal,
     impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts-goal,
-    impl-BPlusTreeMap-insert-invariant_of-self-2-goal,
+    impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows-goal,
     impl-BPlusTreeMap-insert-returns-clause-was-goal,
-    impl-BPlusTreeMap-insert-returns-clause-puts-goal
-from Rattle.bplustree.crate.proofs.Leaf use above-from, hit-puts, hit-was, miss-ascending, miss-puts, miss-was
+    impl-BPlusTreeMap-insert-returns-clause-puts-goal,
+    impl-BPlusTreeMap-insert-returns-clause-grows-goal
+from Rattle.bplustree.crate.proofs.Entries use find-zip, zip-length
+from Rattle.bplustree.crate.proofs.Leaf use above-from, hit-put, hit-was, miss-ascending, miss-put, miss-was
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.bplustree.crate.proofs.Lookups use lookup-hit, lookup-miss
+from Rattle.bplustree.crate.proofs.Lookups use lookup-hit, lookup-miss, lookup-past-end
 from Rattle.bplustree.crate.proofs.Sorted use below-snoc, starts-at, starts-at-end
 from Rattle.bplustree.specs use Above, Ascending, Below
 from RattleGenerated.Prelude use drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌≢◌
@@ -37,7 +42,7 @@ impl-BPlusTreeMap-get-returns-then-deref-key known =
         grind (known.deref-then-deref-key.ensures.value, known.element-value-2.is) in
   let hit = lookup-hit it.keys it.values known.loop-i.i known.element-value.value known.element-value-2.value
         known.args.key at_k at_v known.if-deref-key.is in
-  grind (hit, known.loop-i.invariant.1, it.is)
+  grind (hit, find-zip it.keys it.values known.args.key, known.loop-i.invariant.1, it.is)
 
 pub impl-BPlusTreeMap-get-loop-i-preserved {𝓁} : impl-BPlusTreeMap-get-loop-i-preserved-goal {𝓁}
 impl-BPlusTreeMap-get-loop-i-preserved known =
@@ -69,36 +74,6 @@ search-returns known =
     | inr way ↦ starts-at known.args.key known.loop-i.i way.element-value.value keys
         (grind (way.deref.ensures.value, way.element-value.is)) way.if-deref-key.is
   ])
-
--- insert, when the key is there already.
-
-pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was {𝓁}
-    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was known =
-  let it = known.fields_of-self in
-  let i = known.search-i.result in
-  let at_k : get_elem? it.keys i ≡ Some known.args.key =
-        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
-  let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
-        grind (known.deref-old.ensures.value, known.element-value-2.is) in
-  let was = hit-was known.args.key known.element-value-2.value i it.keys it.values
-        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
-  grind (was, it.is)
-
-pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts {𝓁}
-    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts known = λ k.
-  let it = known.fields_of-self in
-  let i = known.search-i.result in
-  let at_k : get_elem? it.keys i ≡ Some known.args.key =
-        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
-  let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
-        grind (known.deref-old.ensures.value, known.element-value-2.is) in
-  let values : known.borrow-deref_mut.new ≡ set it.values i known.args.value =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let puts = hit-puts known.args.key known.element-value-2.value known.args.value i it.keys it.values
-        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v k in
-  grind (puts, values, it.is, known.end-self)
 
 -- insert, when the key is new.
 
@@ -132,12 +107,85 @@ impl-BPlusTreeMap-insert-returns-clause-was known =
   ] in
   let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
   grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above,
-    it.is)
+    find-zip it.keys it.values key, it.is)
 
 pub impl-BPlusTreeMap-insert-returns-clause-puts {𝓁} : impl-BPlusTreeMap-insert-returns-clause-puts-goal {𝓁}
-impl-BPlusTreeMap-insert-returns-clause-puts known = λ k.
+impl-BPlusTreeMap-insert-returns-clause-puts known =
   let it = known.fields_of-self in
   let i = known.search-i.result in
-  let puts = miss-puts known.args.key known.args.value i it.keys it.values known.invariant_of-self.same_length
-        known.search-i.ensures.value.1 k in
-  grind (puts, it.is, known.end-self, known.insert.ensures.value, known.insert-2.ensures.value)
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-deref-key.is
+        (grind (found, same, way.deref.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  let put = miss-put key known.args.value i it.keys it.values known.invariant_of-self.same_length
+        known.search-i.ensures.value.1 above in
+  grind (put, it.is, known.end-self, known.insert.ensures.value, known.insert-2.ensures.value)
+
+pub impl-BPlusTreeMap-insert-returns-clause-grows {𝓁} : impl-BPlusTreeMap-insert-returns-clause-grows-goal {𝓁}
+impl-BPlusTreeMap-insert-returns-clause-grows known =
+  let it = known.fields_of-self in
+  let same = known.invariant_of-self.same_length in
+  let new_same : length known.borrow-insert.new ≡ length known.borrow-insert-2.new =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, same) in
+  let grew : length known.borrow-insert.new ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  grind (zip-length known.borrow-insert.new known.borrow-insert-2.new new_same, zip-length it.keys it.values same,
+    grew, it.is, known.end-self)
+
+-- insert, when the key is there already.
+
+pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was {𝓁}
+    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was-goal {𝓁}
+impl-BPlusTreeMap-insert-returns-then-deref-key-clause-was known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
+        grind (known.deref-old.ensures.value, known.element-value-2.is) in
+  let was = hit-was known.args.key known.element-value-2.value i it.keys it.values
+        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
+  grind (was, find-zip it.keys it.values known.args.key, it.is)
+
+pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts {𝓁}
+    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts-goal {𝓁}
+impl-BPlusTreeMap-insert-returns-then-deref-key-clause-puts known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
+        grind (known.deref-old.ensures.value, known.element-value-2.is) in
+  let values : known.borrow-deref_mut.new ≡ set it.values i known.args.value =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let put = hit-put known.args.key known.element-value-2.value known.args.value i it.keys it.values
+        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
+  grind (put, values, it.is, known.end-self)
+
+pub impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows {𝓁}
+    : impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows-goal {𝓁}
+impl-BPlusTreeMap-insert-returns-then-deref-key-clause-grows known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let same = known.invariant_of-self.same_length in
+  let values : known.borrow-deref_mut.new ≡ set it.values i known.args.value =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let new_same : length it.keys ≡ length known.borrow-deref_mut.new = grind (lengths, values, same) in
+  grind (zip-length it.keys known.borrow-deref_mut.new new_same, zip-length it.keys it.values same, it.is,
+    known.end-self)
+
+-- get, after the loop, and len.
+
+pub impl-BPlusTreeMap-get-returns {𝓁} : impl-BPlusTreeMap-get-returns-goal {𝓁}
+impl-BPlusTreeMap-get-returns known =
+  let it = known.fields_of-self in
+  let gone = lookup-past-end known.args.key known.loop-i.i it.keys it.values
+        (grind (known.loop-i-test.is, known.len.ensures.value)) in
+  grind (gone, find-zip it.keys it.values known.args.key, known.loop-i.invariant.1, it.is)
+
+pub impl-BPlusTreeMap-len-returns {𝓁} : impl-BPlusTreeMap-len-returns-goal {𝓁}
+impl-BPlusTreeMap-len-returns known =
+  let it = known.fields_of-self in
+  grind (zip-length it.keys it.values known.invariant_of-self.same_length, it.is, known.len.ensures.value)
