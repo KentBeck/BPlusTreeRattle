@@ -5,62 +5,41 @@ from RattleGenerated.Prelude use
     List, None, Option, Some, [], cond, eqb, inl, inr, length, ltb, refl, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from std.Path use ap, ◌∙◌
 from Rattle.bplustree.specs use Above, Below, find, lookup, put, without, zip
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+use Rattle.bplustree.crate.proofs.EntriesK as G
 
 mod _ {V : Type 0} where
 
   pub find-zip : (ks : List ℕ) (vs : List V) (key : ℕ) → find (zip ks vs) key ≡ lookup ks vs key
-  find-zip [] _ _ = refl
-  find-zip (_ ∷ _) [] _ = refl
-  find-zip (k ∷ ks) (v ∷ vs) key = ap (λ r. cond (eqb k key) (Some v) r) (find-zip ks vs key)
+  find-zip = G.find-zip nat_laws
 
   pub zip-length : (ks : List ℕ) (vs : List V) → length ks ≡ length vs → length (zip ks vs) ≡ length ks
-  zip-length [] _ _ = refl
-  zip-length (_ ∷ _) [] lengths = absurd (omega only lengths)
-  zip-length (k ∷ ks) (v ∷ vs) lengths = grind (zip-length ks vs (omega only lengths))
+  zip-length = G.zip-length nat_laws
 
   pub zip-append : (xs : List ℕ) (us : List V) (ys : List ℕ) (ws : List V) → length xs ≡ length us → zip (xs ++ ys) (us ++ ws) ≡ zip xs us ++ zip ys ws
-  zip-append [] [] _ _ _ = refl
-  zip-append [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
-  zip-append (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
-  zip-append (x ∷ xs) (u ∷ us) ys ws lengths = ap (λ r. (x, u) ∷ r) (zip-append xs us ys ws (omega only lengths))
+  zip-append = G.zip-append nat_laws
 
   -- A put passes over smaller keys.
   pub put-past-below : (key : ℕ) (w : V) (xs : List ℕ) (us : List V) (rest : List (ℕ × V)) → Below key xs → length xs ≡ length us
       → put key w (zip xs us ++ rest) ≡ zip xs us ++ put key w rest
-  put-past-below _ _ [] [] _ _ _ = refl
-  put-past-below _ _ [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
-  put-past-below _ _ (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
-  put-past-below key w (x ∷ xs) (u ∷ us) rest below lengths =
-    grind (put-past-below key w xs us rest below.1 (omega only lengths), below.0)
+  put-past-below = G.put-past-below nat_laws
 
   -- A put before larger keys goes first.
   pub put-above : (key : ℕ) (w : V) (ys : List ℕ) (ws : List V) → Above key ys → put key w (zip ys ws) ≡ (key, w) ∷ zip ys ws
-  put-above _ _ [] _ _ = refl
-  put-above _ _ (_ ∷ _) [] _ = refl
-  put-above key w (y ∷ ys) (u ∷ ws) above = grind above.0
+  put-above = G.put-above nat_laws
 
   -- A put on the same key replaces its value.
   pub put-same-head : (key : ℕ) (v w : V) (rest : List (ℕ × V)) → put key w ((key, v) ∷ rest) ≡ (key, w) ∷ rest
-  put-same-head key v w rest = grind
+  put-same-head = G.put-same-head nat_laws
 
   -- Removing passes over smaller keys.
   pub without-past-below : (key : ℕ) (xs : List ℕ) (us : List V) (rest : List (ℕ × V)) → Below key xs → length xs ≡ length us
       → without key (zip xs us ++ rest) ≡ zip xs us ++ without key rest
-  without-past-below _ [] [] _ _ _ = refl
-  without-past-below _ [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
-  without-past-below _ (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
-  without-past-below key (x ∷ xs) (u ∷ us) rest below lengths =
-    grind (without-past-below key xs us rest below.1 (omega only lengths), below.0)
+  without-past-below = G.without-past-below nat_laws
 
   pub without-same-head : (key : ℕ) (v : V) (rest : List (ℕ × V)) → without key ((key, v) ∷ rest) ≡ rest
-  without-same-head key v rest = grind
+  without-same-head = G.without-same-head nat_laws
 
   -- Removing a key that isn't there changes nothing.
   pub without-absent : (key : ℕ) (entries : List (ℕ × V)) → find entries key ≡ None → without key entries ≡ entries
-  without-absent _ [] _ = refl
-  without-absent key (e ∷ rest) none =
-    let cases : (e.0 ≡ key) ⊎ (e.0 ≢ key) = omega in
-    elim cases [
-      | inl same ↦ absurd (grind (none, same))
-      | inr other ↦ grind (without-absent key rest (grind (none, other)), other)
-    ]
+  without-absent = G.without-absent nat_laws

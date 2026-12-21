@@ -1,0 +1,70 @@
+-- Facts about a map's entries: zip, find and put, for any key order that keeps the laws.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, length, refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from std.Path use ap
+from Rattle.bplustree.specs.Keyed use Keys, Above, Below, find, lookup, put, without, zip
+from Rattle.bplustree.crate.proofs.Keys use Laws, eqb-of-gt, eqb-of-lt, eqb-refl, ltb-of-le, ltb-of-lt
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+
+mod _ {K : Type 0} {O : Keys K} (L : Laws O) {V : Type 0} where
+
+  pub find-zip : (ks : List K) (vs : List V) (key : K) → find O (zip ks vs) key ≡ lookup O ks vs key
+  find-zip [] _ _ = refl
+  find-zip (_ ∷ _) [] _ = refl
+  find-zip (k ∷ ks) (v ∷ vs) key = ap (λ r. cond (O.eqb k key) (Some v) r) (find-zip ks vs key)
+
+  pub zip-length : (ks : List K) (vs : List V) → length ks ≡ length vs → length (zip ks vs) ≡ length ks
+  zip-length [] _ _ = refl
+  zip-length (_ ∷ _) [] lengths = absurd (omega only lengths)
+  zip-length (k ∷ ks) (v ∷ vs) lengths = grind (zip-length ks vs (omega only lengths))
+
+  pub zip-append : (xs : List K) (us : List V) (ys : List K) (ws : List V) → length xs ≡ length us
+      → zip (xs ++ ys) (us ++ ws) ≡ zip xs us ++ zip ys ws
+  zip-append [] [] _ _ _ = refl
+  zip-append [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
+  zip-append (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
+  zip-append (x ∷ xs) (u ∷ us) ys ws lengths = ap (λ r. (x, u) ∷ r) (zip-append xs us ys ws (omega only lengths))
+
+  -- A put passes over smaller keys.
+  pub put-past-below : (key : K) (w : V) (xs : List K) (us : List V) (rest : List (K × V)) → Below O key xs
+      → length xs ≡ length us → put O key w (zip xs us ++ rest) ≡ zip xs us ++ put O key w rest
+  put-past-below _ _ [] [] _ _ _ = refl
+  put-past-below _ _ [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
+  put-past-below _ _ (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
+  put-past-below key w (x ∷ xs) (u ∷ us) rest below lengths =
+    grind (
+      put-past-below key w xs us rest below.1 (omega only lengths),
+      ltb-of-le L key x (L.lt-le x key below.0),
+      eqb-of-gt L key x below.0)
+
+  -- A put before larger keys goes first.
+  pub put-above : (key : K) (w : V) (ys : List K) (ws : List V) → Above O key ys
+      → put O key w (zip ys ws) ≡ (key, w) ∷ zip ys ws
+  put-above _ _ [] _ _ = refl
+  put-above _ _ (_ ∷ _) [] _ = refl
+  put-above key w (y ∷ ys) (u ∷ ws) above = grind (ltb-of-lt L key y above.0)
+
+  -- A put on the same key replaces its value.
+  pub put-same-head : (key : K) (v w : V) (rest : List (K × V)) → put O key w ((key, v) ∷ rest) ≡ (key, w) ∷ rest
+  put-same-head key v w rest = grind (ltb-of-le L key key (L.le-refl key), eqb-refl L key)
+
+  -- Removing passes over smaller keys.
+  pub without-past-below : (key : K) (xs : List K) (us : List V) (rest : List (K × V)) → Below O key xs
+      → length xs ≡ length us → without O key (zip xs us ++ rest) ≡ zip xs us ++ without O key rest
+  without-past-below _ [] [] _ _ _ = refl
+  without-past-below _ [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
+  without-past-below _ (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
+  without-past-below key (x ∷ xs) (u ∷ us) rest below lengths =
+    grind (without-past-below key xs us rest below.1 (omega only lengths), eqb-of-lt L x key below.0)
+
+  pub without-same-head : (key : K) (v : V) (rest : List (K × V)) → without O key ((key, v) ∷ rest) ≡ rest
+  without-same-head key v rest = grind (eqb-refl L key)
+
+  -- Removing a key that isn't there changes nothing.
+  pub without-absent : (key : K) (entries : List (K × V)) → find O entries key ≡ None → without O key entries ≡ entries
+  without-absent _ [] _ = refl
+  without-absent key (e ∷ rest) none =
+    by_bool (O.eqb e.0 key)
+      (λ same. absurd (grind (none, same)))
+      λ other. grind (without-absent key rest (grind (none, other)), other)
