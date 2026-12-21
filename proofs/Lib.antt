@@ -18,6 +18,7 @@ pub mod RangesK
 pub mod BranchK
 pub mod CursorK
 pub mod WalkK
+pub mod CoherenceK
 pub mod Cursor
 
 from Rattle.bplustree.specs use BelowCap, Capped, Node, Rung, UnderCap, cap_after, cap_of, trail
@@ -26,6 +27,10 @@ from Rattle.bplustree.crate.proofs.Branch use keys-append, atleast-join
 from Rattle.bplustree.crate.proofs.Cursor use leaf-stop, belowcap-at, stop-above, trail-past, leaf-next, belowcap-leaf, entries-first, enter-level, rung-length, leaf-start, leaf-done, pop-split, rung-none, capped-unsnoc,
      around-child, cap-branch-child, cap-child, cap-ok, cap-snoc, capped-snoc, rung-drop, trail-snoc
 from Rattle.bplustree.crate.needs use
+    impl-Branch-V-insert-returns-clause-coherent-goal, impl-Branch-V-insert-returns-then-len-gt64-clause-coherent-goal,
+    impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent-goal, impl-Branch-V-merge-returns-clause-coherent-goal,
+    impl-Branch-V-remove-returns-clause-coherent-goal, split_branch-returns-clause-coherent-goal,
+    merge_children-returns-clause-coherent-goal,
     impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal, impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal, impl-Iterator-for-Range-a-V-next-returns-in-None-goal, impl-Iterator-for-Range-a-V-next-loop-i-preserved-goal, impl-Iterator-for-Range-a-V-next-index-requires-goal, impl-Iterator-for-Range-a-V-next-loop-node-init-goal, impl-Iterator-for-Range-a-V-next-loop-node-preserved-goal, impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal
 from Rattle.bplustree.crate.needs use
     impl-BPlusTreeMap-V-range-loop-node-init-goal, impl-BPlusTreeMap-V-range-returns-in-Leaf-goal,
@@ -79,6 +84,12 @@ from Rattle.bplustree.crate.proofs.Branch use
 from Rattle.bplustree.specs use AtMost, keys_of
 from Rattle.bplustree.specs use until
 from Rattle.bplustree.specs.Keyed use seps_in
+from Rattle.bplustree.specs use AllCoherent, Coherent, SplitCoherent
+from Rattle.bplustree.crate.proofs.CoherenceK use
+    allcoherent-at, allcoherent-set, allcoherent-take, allcoherent-drop, allcoherent-append, append-allcoherent,
+    allcoherent-split, splitcoherent-some
+from Rattle.bplustree.crate.proofs.WalkK use coherent-branch, coherent-glue, coherent-leaf
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
 from RattleGenerated.Prelude use ◌++◌
 from Rattle.bplustree.crate.proofs.Entries use zip-append, zip-length
 from native.List use take-append-drop
@@ -591,7 +602,21 @@ impl-Branch-V-insert-invariant_of-self-2 _ known =
         let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
         subst⁻¹ Full children2 (full-set cs j c x known.invariant_of-self.full found g)
   ] in
-  record { fenced = after.0; even = high.0; full = fullb; }
+  let coh : AllCoherent ms.self-children = elim ms.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let both = known.insert-was.ensures.coherent in
+        let next : j + 1 ≡ suc j = omega in
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        subst⁻¹ AllCoherent children3
+          (allcoherent-split cs j x sp.1 known.invariant_of-self.coherent both.0 (splitcoherent-some sp way.in-Some.is both.1))
+    | inr way ↦
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        subst⁻¹ AllCoherent children2
+          (allcoherent-set cs j x known.invariant_of-self.coherent known.insert-was.ensures.coherent.0)
+  ] in
+  record { fenced = after.0; even = high.0; full = fullb; coherent = coh; }
 
 pub impl-Branch-V-insert-returns-clause-was {𝓁} : impl-Branch-V-insert-returns-clause-was-goal {𝓁}
 impl-Branch-V-insert-returns-clause-was _ known =
@@ -793,6 +818,7 @@ new_root-invariant_of-result _ known =
     fenced = subst⁻¹ (λ ss. Fenced 0 ss known.borrow-push-3.new) seps (subst⁻¹ (Fenced 0 (sep ∷ [])) children fenced);
     even = subst⁻¹ Even children (known.requires.2, tt);
     full = subst⁻¹ Full children (known.requires.3, (known.requires.4, tt));
+    coherent = subst⁻¹ AllCoherent children (known.requires.5, (known.requires.6, tt));
   }
 
 pub new_root-returns {𝓁} : new_root-returns-goal {𝓁}
@@ -883,14 +909,28 @@ impl-Branch-V-insert-split_branch-sep-requires _ known =
         let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
         subst⁻¹ Full children2 (full-set cs j c x known.invariant_of-self.full found g)
   ] in
+  let coh : AllCoherent ms.self-children = elim ms.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let both = known.insert-was.ensures.coherent in
+        let next : j + 1 ≡ suc j = omega in
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        subst⁻¹ AllCoherent children3
+          (allcoherent-split cs j x sp.1 known.invariant_of-self.coherent both.0 (splitcoherent-some sp way.in-Some.is both.1))
+    | inr way ↦
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        subst⁻¹ AllCoherent children2
+          (allcoherent-set cs j x known.invariant_of-self.coherent known.insert-was.ensures.coherent.0)
+  ] in
   (grind (known.if-len-gt64.is, known.len.ensures.value, fenced-length 0 ms.self-seps ms.self-children after.0), after.0,
-   high.0, fullb)
+   high.0, fullb, coh)
 
 pub impl-Branch-V-insert-invariant_of-self {𝓁} : impl-Branch-V-insert-invariant_of-self-goal {𝓁}
 impl-Branch-V-insert-invariant_of-self _ known =
   record {
     fenced = known.split_branch-sep.ensures.fenced; even = known.split_branch-sep.ensures.even;
-    full = known.split_branch-sep.ensures.full;
+    full = known.split_branch-sep.ensures.full; coherent = known.split_branch-sep.ensures.coherent.0;
   }
 
 pub impl-Branch-V-insert-returns-then-len-gt64-clause-was {𝓁} : impl-Branch-V-insert-returns-then-len-gt64-clause-was-goal {𝓁}
@@ -1158,6 +1198,7 @@ split_branch-invariant_of-result _ known =
     full = subst⁻¹ Full upper_children
       (allfull-full (drop (suc h) L)
         (allfull-drop (suc h) L (full-allfull L known.requires.3 (grind (fenced-length 0 S L f, known.requires.0)))));
+    coherent = subst⁻¹ AllCoherent upper_children (allcoherent-drop (suc h) L known.requires.4);
   }
 
 pub split_branch-returns-clause-fenced {𝓁} : split_branch-returns-clause-fenced-goal {𝓁}
@@ -1372,6 +1413,8 @@ impl-Branch-V-merge-invariant_of-self _ known =
         (allfull-append it.children rt.children
           (full-allfull it.children known.invariant_of-self.full (grind (known.requires.3, it.is)))
           (full-allfull rt.children known.invariant_of-right.full (grind (known.requires.4, rt.is)))));
+    coherent = subst⁻¹ AllCoherent children
+      (allcoherent-append it.children rt.children known.invariant_of-self.coherent known.invariant_of-right.coherent);
   }
 
 pub impl-Branch-V-merge-returns-clause-all {𝓁} : impl-Branch-V-merge-returns-clause-all-goal {𝓁}
@@ -1450,7 +1493,8 @@ merge_children-merge_nodes-split-requires _ known =
   let pair = fenced-pair 0 sep P T Q D a b (sym ilen ∙ plen) ffull in
   let pr = known.requires.3 in
   (pair.0, pair.1, level-at (top C) C (suc i) b L fb ∙ sym (level-at (top C) C i a L fa),
-   omega only (pr.2, fill-at C i a fa), omega only (pr.3, fill-at C (suc i) b fb))
+   omega only (pr.2, fill-at C i a fa), omega only (pr.3, fill-at C (suc i) b fb),
+   allcoherent-at C i a known.requires.4 fa, allcoherent-at C (suc i) b known.requires.4 fb)
 
 pub merge_children-returns-clause-fenced {𝓁} : merge_children-returns-clause-fenced-goal {𝓁}
 merge_children-returns-clause-fenced _ known =
@@ -2013,7 +2057,9 @@ impl-Branch-V-remove-rebalance-requires _ known =
    subst⁻¹ Even children1
      (even-set it.children j c x known.invariant_of-self.even found known.remove-was.ensures.tall).0,
    subst⁻¹ (Short j) children1
-     (short-of it.children j c x known.invariant_of-self.full found known.remove-was.ensures.fills))
+     (short-of it.children j c x known.invariant_of-self.full found known.remove-was.ensures.fills),
+   subst⁻¹ AllCoherent children1
+     (allcoherent-set it.children j x known.invariant_of-self.coherent known.remove-was.ensures.coherent))
 
 pub impl-Branch-V-remove-returns-clause-was {𝓁} : impl-Branch-V-remove-returns-clause-was-goal {𝓁}
 impl-Branch-V-remove-returns-clause-was _ known =
@@ -2109,7 +2155,7 @@ rebalance-merge_children-requires _ known =
   let j = known.args.j in
   let lens = fenced-length 0 known.args.seps.old C known.requires.1 in
   let lt : j < length known.args.seps.old = grind (known.if-j-len.is, known.len.ensures.value) in
-  (lt, known.requires.1, known.requires.2, pair-right C j known.requires.3 (omega only (lt, lens)))
+  (lt, known.requires.1, known.requires.2, pair-right C j known.requires.3 (omega only (lt, lens)), known.requires.4)
 
 pub rebalance-merge_children-then-j-gt0-requires {𝓁} : rebalance-merge_children-then-j-gt0-requires-goal {𝓁}
 rebalance-merge_children-then-j-gt0-requires _ known =
@@ -2119,7 +2165,7 @@ rebalance-merge_children-then-j-gt0-requires _ known =
   let back : j ≡ suc (j - 1) = omega only known.if-j-gt0.is in
   let sh : Short (suc (j - 1)) C = subst (λ n. Short n C) back known.requires.3 in
   (omega only (known.requires.0, known.if-j-gt0.is), known.requires.1, known.requires.2,
-   pair-left C (j - 1) sh (omega only (known.requires.0, lens, known.if-j-gt0.is)))
+   pair-left C (j - 1) sh (omega only (known.requires.0, lens, known.if-j-gt0.is)), known.requires.4)
 
 -- get counts where the key belongs, and route counts which child it goes to; both need the list not to go down.
 
@@ -2435,3 +2481,142 @@ impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 _ known =
   let node_is : known.loop-node.node.now ≡ leaf_node l = grind (known.in-Leaf.is) in
   (grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, inv.2,
     belowcap-leaf (cap_of None S) l (subst (UnderCap (cap_of None S)) node_is inv.3))
+
+-- ---- Coherence: each node's walk lists the keys it holds.
+
+pub impl-Branch-V-insert-returns-clause-coherent {𝓁} : impl-Branch-V-insert-returns-clause-coherent-goal {𝓁}
+impl-Branch-V-insert-returns-clause-coherent _ known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let res = known.insert-was.result in
+  let S = it.seps in
+  let cs = it.children in
+  let A = entries_of (take j cs) in
+  let B = entries_of (drop (suc j) cs) in
+  let f = known.invariant_of-self.fenced in
+  let route = known.route-j.ensures.value in
+  let ms = known.match-split in
+  let coh : AllCoherent ms.self-children = elim ms.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let both = known.insert-was.ensures.coherent in
+        let next : j + 1 ≡ suc j = omega in
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        subst⁻¹ AllCoherent children3
+          (allcoherent-split cs j x sp.1 known.invariant_of-self.coherent both.0 (splitcoherent-some sp way.in-Some.is both.1))
+    | inr way ↦
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        subst⁻¹ AllCoherent children2
+          (allcoherent-set cs j x known.invariant_of-self.coherent known.insert-was.ensures.coherent.0)
+  ] in
+  (subst⁻¹ Coherent (known.end-self ∙ ms.self-is_built) (coherent-branch nat_laws ms.self-seps ms.self-children coh), tt)
+
+pub impl-Branch-V-insert-returns-then-len-gt64-clause-coherent {𝓁} : impl-Branch-V-insert-returns-then-len-gt64-clause-coherent-goal {𝓁}
+impl-Branch-V-insert-returns-then-len-gt64-clause-coherent _ known =
+  let lower = coherent-branch nat_laws known.borrow-split_branch.new known.borrow-split_branch-then-len-gt64.new
+        known.split_branch-sep.ensures.coherent.0 in
+  (subst⁻¹ Coherent known.end-self lower, known.split_branch-sep.ensures.coherent.1)
+
+pub impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent {𝓁} : impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent-goal {𝓁}
+impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent _ known =
+  let lower = coherent-branch nat_laws known.borrow-split_branch.new known.borrow-split_branch-then-len-gt64.new
+        known.split_branch-s.ensures.coherent.0 in
+  (subst⁻¹ Coherent known.end-self lower, known.split_branch-s.ensures.coherent.1)
+
+pub impl-Branch-V-merge-returns-clause-coherent {𝓁} : impl-Branch-V-merge-returns-clause-coherent-goal {𝓁}
+impl-Branch-V-merge-returns-clause-coherent _ known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  let new : known.args.self.new ≡ branch_node (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children) =
+        grind (known.end-self, seps, children) in
+  subst⁻¹ Coherent new
+    (coherent-branch nat_laws (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children)
+      (allcoherent-append it.children rt.children known.invariant_of-self.coherent known.invariant_of-right.coherent))
+
+pub impl-Branch-V-remove-returns-clause-coherent {𝓁} : impl-Branch-V-remove-returns-clause-coherent-goal {𝓁}
+impl-Branch-V-remove-returns-clause-coherent _ known =
+  subst⁻¹ Coherent known.end-self
+    (coherent-branch nat_laws known.borrow-rebalance.new known.borrow-rebalance-2.new known.rebalance.ensures.coherent)
+
+pub split_branch-returns-clause-coherent {𝓁} : split_branch-returns-clause-coherent-goal {𝓁}
+split_branch-returns-clause-coherent _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let next : h + 1 ≡ suc h = omega in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  (subst⁻¹ AllCoherent children_new (allcoherent-take (suc h) L known.requires.4),
+   coherent-branch nat_laws known.split_off-upper_seps.result known.split_off-upper_children.result
+     (subst⁻¹ AllCoherent upper_children (allcoherent-drop (suc h) L known.requires.4)))
+
+pub merge_children-returns-clause-coherent {𝓁} : merge_children-returns-clause-coherent-goal {𝓁}
+merge_children-returns-clause-coherent _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let parts = append-allcoherent Q (a ∷ b ∷ D) (subst AllCoherent Cis known.requires.4) in
+  let cD : AllCoherent D = parts.1.1.1 in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let u = sp.1 in
+        let k : i + 1 ≡ suc (length Q) = grind (ilen) in
+        let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
+              way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
+              ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next Q D m u in
+        subst⁻¹ AllCoherent cs
+          (allcoherent-append Q (m ∷ u ∷ D) parts.0
+            (ens.coherent.0, (splitcoherent-some sp way.in-Some.is ens.coherent.1, cD)))
+    | inr way ↦
+        let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
+        subst⁻¹ AllCoherent cs (allcoherent-append Q (m ∷ D) parts.0 (ens.coherent.0, cD))
+  ]

@@ -113,12 +113,13 @@ impl<V: Drop> Leaf<V> {
     /// Takes `right`, a leaf whose keys are all at least `sep`, and splits the result again if it is too full.
     fn absorb(&mut self, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
         requires {
-            specs.Under sep (specs.leaf_node self.old) × specs.Over sep right × (right.height ≡ 0)
+            specs.Under sep (specs.leaf_node self.old) × specs.Over sep right × (right.height ≡ 0) × specs.Coherent right
         }
         ensures all { specs.joined (specs.leaf_node self.new) result ≡ self.old ++ right.all }
         ensures fits { specs.Fits (specs.glue (specs.leaf_node self.old) sep right) (specs.leaf_node self.new) result }
         ensures tall { specs.Tall (specs.leaf_node self.old) (specs.leaf_node self.new) result }
         ensures fills { specs.Merged (specs.leaf_node self.old) right (specs.leaf_node self.new) result }
+        ensures coherent { specs.SplitCoherent result }
     {
         match right {
             Node::Leaf(more) => {
@@ -164,6 +165,7 @@ struct Branch<V> {
     ghost fenced: { specs.Fenced 0 seps children },
     ghost even: { specs.Even children },
     ghost full: { specs.Full children },
+    ghost coherent: { specs.AllCoherent children },
 }
 
 impl<V> Model for Branch<V> {
@@ -194,6 +196,7 @@ impl<V: Drop> Node<V> {
         ensures stays { specs.Splits key self.old self.new result.1 }
         ensures tall { specs.Tall self.old self.new result.1 }
         ensures fills { specs.Grows self.old self.new result.1 }
+        ensures coherent { specs.Coherent self.new × specs.SplitCoherent result.1 }
     {
         match self {
             Node::Leaf(leaf) => {
@@ -216,6 +219,7 @@ impl<V: Drop> Node<V> {
         ensures stays { specs.Stays key self.old self.new }
         ensures tall { self.new.height ≡ self.old.height }
         ensures fills { self.old.fill ≤ self.new.fill + 1 }
+        ensures coherent { specs.Coherent self.new }
     {
         match self {
             Node::Leaf(leaf) => leaf.remove(key),
@@ -246,6 +250,7 @@ impl<V: Drop> Branch<V> {
         ensures narrower { specs.Narrower (specs.glue self.old sep right) self.new }
         ensures tall { self.new.height ≡ self.old.height }
         ensures fills { self.new.fill ≡ self.old.fill + right.fill }
+        ensures coherent { specs.Coherent self.new }
     {
         let Branch { mut seps, mut children } = right;
         self.seps.push(sep);
@@ -257,12 +262,13 @@ impl<V: Drop> Branch<V> {
     fn absorb(&mut self, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
         requires {
             specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × (2 ≤ self.old.fill)
-                × (2 ≤ right.fill)
+                × (2 ≤ right.fill) × specs.Coherent right
         }
         ensures all { specs.joined self.new result ≡ self.old.all ++ right.all }
         ensures fits { specs.Fits (specs.glue self.old sep right) self.new result }
         ensures tall { specs.Tall self.old self.new result }
         ensures fills { specs.Merged self.old right self.new result }
+        ensures coherent { specs.Coherent self.new × specs.SplitCoherent result }
     {
         match right {
             Node::Branch(more) => {
@@ -289,6 +295,7 @@ impl<V: Drop> Branch<V> {
         ensures stays { specs.Splits key self.old self.new result.1 }
         ensures tall { specs.Tall self.old self.new result.1 }
         ensures fills { specs.Grows self.old self.new result.1 }
+        ensures coherent { specs.Coherent self.new × specs.SplitCoherent result.1 }
     {
         let j = route(&self.seps, key);
         let (was, split) = self.children[j].insert(key, value);
@@ -314,6 +321,7 @@ impl<V: Drop> Branch<V> {
         ensures stays { specs.Stays key self.old self.new }
         ensures tall { self.new.height ≡ self.old.height }
         ensures fills { self.old.fill ≤ self.new.fill + 1 }
+        ensures coherent { specs.Coherent self.new }
     {
         let j = route(&self.seps, key);
         let was = self.children[j].remove(key);
@@ -523,6 +531,7 @@ fn lift<V: Drop>(root: Node<V>) -> Node<V>
 fn split_branch<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>) -> (u64, Branch<V>)
     requires {
         (1 ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old × specs.Full children.old
+            × specs.AllCoherent children.old
     }
     ensures fenced { specs.Fenced 0 seps.new children.new }
     ensures even { specs.Even children.new }
@@ -537,6 +546,7 @@ fn split_branch<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>) -> (u
             (specs.glue (specs.branch_node seps.new children.new) result.0 result.1)
     }
     ensures fence { specs.Under result.0 (specs.branch_node seps.new children.new) × specs.Over result.0 result.1 }
+    ensures coherent { specs.AllCoherent children.new × specs.Coherent result.1 }
 {
     let half = seps.len() / 2;
     let mut middle = seps.split_off(half);
@@ -550,7 +560,7 @@ fn split_branch<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>) -> (u
 fn rebalance<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, j: usize)
     requires {
         (j ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old
-            × specs.Short j children.old
+            × specs.Short j children.old × specs.AllCoherent children.old
     }
     ensures fenced { specs.Fenced 0 seps.new children.new }
     ensures even { specs.Even children.new }
@@ -561,6 +571,7 @@ fn rebalance<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, j: usize
     }
     ensures tall { specs.top children.new ≡ specs.top children.old }
     ensures fills { length children.old ≤ length children.new + 1 }
+    ensures coherent { specs.AllCoherent children.new }
 {
     if children[j].fill() < FEWEST {
         if j < seps.len() {
@@ -576,6 +587,7 @@ fn rebalance<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, j: usize
 fn merge_children<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, i: usize)
     requires {
         (i < length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old × specs.Pair i children.old
+            × specs.AllCoherent children.old
     }
     ensures fenced { specs.Fenced 0 seps.new children.new }
     ensures even { specs.Even children.new }
@@ -586,6 +598,7 @@ fn merge_children<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, i: 
     }
     ensures tall { specs.top children.new ≡ specs.top children.old }
     ensures fills { length children.old ≤ length children.new + 1 }
+    ensures coherent { specs.AllCoherent children.new }
 {
     let right = children.remove(i + 1);
     let sep = seps.remove(i);
@@ -604,12 +617,13 @@ fn merge_children<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, i: 
 fn merge_nodes<V: Drop>(left: &mut Node<V>, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
     requires {
         specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) × (2 ≤ left.old.fill)
-            × (2 ≤ right.fill)
+            × (2 ≤ right.fill) × specs.Coherent left.old × specs.Coherent right
     }
     ensures all { specs.joined left.new result ≡ left.old.all ++ right.all }
     ensures fits { specs.Fits (specs.glue left.old sep right) left.new result }
     ensures tall { specs.Tall left.old left.new result }
     ensures fills { specs.Merged left.old right left.new result }
+    ensures coherent { specs.Coherent left.new × specs.SplitCoherent result }
 {
     match left {
         Node::Leaf(leaf) => leaf.absorb(sep, right),
@@ -619,7 +633,10 @@ fn merge_nodes<V: Drop>(left: &mut Node<V>, sep: u64, right: Node<V>) -> Option<
 
 /// A root over the two halves of the old one.
 fn new_root<V: Drop>(left: Node<V>, sep: u64, right: Node<V>) -> Branch<V>
-    requires { specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) × (32 ≤ left.fill) × (32 ≤ right.fill) }
+    requires {
+        specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) × (32 ≤ left.fill) × (32 ≤ right.fill)
+            × specs.Coherent left × specs.Coherent right
+    }
     ensures { result.all ≡ left.all ++ right.all }
 {
     let mut seps = Vec::new();

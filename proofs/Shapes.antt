@@ -10,9 +10,9 @@ from RattleOwnership.Model use Model, number, number_of, pair
 from native.List use length-map
 from std.List use map, map-append
 from std.Path use ap, subst, sym, ◌∙◌
-from Rattle.bplustree.specs.Keyed use leaf_tag, sep_tag, seps_in
+from Rattle.bplustree.specs.Keyed use leaf_tag, sep_tag, seps_in, keys_in
 from Rattle.bplustree.specs use
-    weave, marks_of,
+    weave, marks_of, AllCoherent,
     AllFull, AllUnder, AtLeast, AtMost, Below, CapOK, Capped, BelowCap, Rung, cap_after, cap_of, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, leaf_node, marks_of,
     sizes, top, zip
 
@@ -153,6 +153,10 @@ mod _ {V : Type 0} where
   allfull-strip [] = refl
   allfull-strip (c ∷ cs) = λ i. (32 ≤ c.fill) × allfull-strip cs i
 
+  pub allcoherent-strip : (cs : List (Node V)) → AllCoherent (map strip cs) ≡ AllCoherent cs
+  allcoherent-strip [] = refl
+  allcoherent-strip (c ∷ cs) = λ i. (keys_in c.walk ≡ keys-erase c.all i) × allcoherent-strip cs i
+
   pub full-strip : (cs : List (Node V)) → Full (map strip cs) ≡ Full cs
   full-strip [] = refl
   full-strip (_ ∷ []) = refl
@@ -229,10 +233,13 @@ mod _ {V W : Type 0} where
 mod _ {V W : Type 0} where
   pub holds-alike : (lo : ℕ) (seps : List ℕ) (cs : List (Node V)) (ds : List (Node W)) → map strip cs ≡ map strip ds
       → (Fenced lo seps cs → Fenced lo seps ds) × (Even cs → Even ds) × (Full cs → Full ds)
+        × (AllCoherent cs → AllCoherent ds)
   holds-alike lo seps cs ds same =
       (λ it. (fenced-strip lo seps ds).0 (subst (Fenced lo seps) same ((fenced-strip lo seps cs).1 it)),
         λ it. subst (λ X. X) (even-strip ds) (subst Even same (subst (λ X. X) (sym (even-strip cs)) it)),
-        λ it. subst (λ X. X) (full-strip ds) (subst Full same (subst (λ X. X) (sym (full-strip cs)) it)))
+        λ it. subst (λ X. X) (full-strip ds) (subst Full same (subst (λ X. X) (sym (full-strip cs)) it)),
+        λ it. subst (λ X. X) (allcoherent-strip ds)
+          (subst AllCoherent same (subst (λ X. X) (sym (allcoherent-strip cs)) it)))
 
 mod _ {V W : Type 0} where
   pub length-alike : (a : Node V) (b : Node W) → strip a ≡ strip b → length a.all ≡ length b.all

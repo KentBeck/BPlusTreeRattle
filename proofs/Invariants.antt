@@ -163,10 +163,10 @@ Branch-is_parametric D V e r m =
   let to_m = strip-children rv rm (stripped-alike-2 {𝓁} D V Model e e r (read_code {𝓁}) 1) in
   (λ it. record { lower =
       let h = holds-alike 0 _ _ _ (to_v _) in
-      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full } },
+      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full; coherent = h.3 it.lower.coherent } },
     λ it. record { lower =
       let h = holds-alike 0 _ _ _ (to_m _) in
-      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full } })
+      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full; coherent = h.3 it.lower.coherent } })
 
 pub BPlusTreeMap-is_parametric {𝓁} : BPlusTreeMap-is_parametric-goal {𝓁}
 BPlusTreeMap-is_parametric D V e r m =

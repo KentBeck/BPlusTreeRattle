@@ -1,0 +1,49 @@
+-- Coherence (a node's walk has its entries' keys) through the list operations that change a branch's children.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, take, refl, ℕ, ⊤, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?, set
+from Rattle.bplustree.specs.Keyed use Node, Coherent, AllCoherent, SplitCoherent
+
+mod _ {K V : Type 0} where
+  pub allcoherent-at : (cs : List (Node K V)) (j : ℕ) (c : Node K V) → AllCoherent cs → get_elem? cs j ≡ Some c
+      → Coherent c
+  allcoherent-at [] _ _ _ found = absurd (grind only found)
+  allcoherent-at (d ∷ _) zero c all found = let same : d ≡ c = grind found in grind (same, all.0)
+  allcoherent-at (_ ∷ ds) (suc j) c all found = allcoherent-at ds j c all.1 found
+
+  pub allcoherent-set : (cs : List (Node K V)) (j : ℕ) (x : Node K V) → AllCoherent cs → Coherent x
+      → AllCoherent (set cs j x)
+  allcoherent-set [] _ _ _ _ = tt
+  allcoherent-set (_ ∷ ds) zero _ all cx = (cx, all.1)
+  allcoherent-set (d ∷ ds) (suc j) x all cx = (all.0, allcoherent-set ds j x all.1 cx)
+
+  pub allcoherent-take : (n : ℕ) (cs : List (Node K V)) → AllCoherent cs → AllCoherent (take n cs)
+  allcoherent-take zero _ _ = tt
+  allcoherent-take (suc _) [] _ = tt
+  allcoherent-take (suc n) (_ ∷ ds) all = (all.0, allcoherent-take n ds all.1)
+
+  pub allcoherent-drop : (n : ℕ) (cs : List (Node K V)) → AllCoherent cs → AllCoherent (drop n cs)
+  allcoherent-drop zero _ all = all
+  allcoherent-drop (suc _) [] _ = tt
+  allcoherent-drop (suc n) (_ ∷ ds) all = allcoherent-drop n ds all.1
+
+  pub allcoherent-append : (xs ys : List (Node K V)) → AllCoherent xs → AllCoherent ys → AllCoherent (xs ++ ys)
+  allcoherent-append [] _ _ b = b
+  allcoherent-append (_ ∷ xs) ys a b = (a.0, allcoherent-append xs ys a.1 b)
+
+  pub append-allcoherent : (xs ys : List (Node K V)) → AllCoherent (xs ++ ys) → AllCoherent xs × AllCoherent ys
+  append-allcoherent [] _ all = (tt, all)
+  append-allcoherent (_ ∷ xs) ys all = let rest = append-allcoherent xs ys all.1 in ((all.0, rest.0), rest.1)
+
+  -- A child set at `j`, with the node split off it put after it.
+  pub allcoherent-split : (cs : List (Node K V)) (j : ℕ) (x r : Node K V) → AllCoherent cs → Coherent x → Coherent r
+      → AllCoherent (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
+  allcoherent-split cs j x r all cx cr =
+    let s = allcoherent-set cs j x all cx in
+    allcoherent-append (take (suc j) (set cs j x)) (r ∷ drop (suc j) (set cs j x)) (allcoherent-take (suc j) (set cs j x) s)
+      (cr, allcoherent-drop (suc j) (set cs j x) s)
+
+  pub splitcoherent-some : {s : Option (K × Node K V)} (sp : K × Node K V) → s ≡ Some sp → SplitCoherent s
+      → Coherent sp.1
+  splitcoherent-some sp is c = grind (is, c)

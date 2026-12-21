@@ -162,6 +162,11 @@ mod _ {K V : Type 0} where
   AllCoherent [] = ⊤
   AllCoherent (c ∷ cs) = Coherent c × AllCoherent cs
 
+  -- The node split off, if any, is coherent.
+  abbrev pub SplitCoherent : Option (K × Node K V) → Type 0
+  SplitCoherent None = ⊤
+  SplitCoherent (Some split) = Coherent split.1
+
   -- Every node has height `h`.
   abbrev pub Level : ℕ → List (Node K V) → Type 0
   Level _ [] = ⊤
