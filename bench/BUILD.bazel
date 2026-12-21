@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Times this map against Rattle's own `BTreeMap`: `bazel run //bench -- [N]`.
+rattle_binary(
+    name = "bench",
+    o3 = True,
+    # Only this timing driver is unproved. The map it times is the proved library, at O3.
+    proved = False,
+    deps = [
+        "//:bplustree",
+        "@rattle//library/std",
+    ],
+)

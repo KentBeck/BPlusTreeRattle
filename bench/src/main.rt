@@ -1,0 +1,110 @@
+//! Times `insert`, `get`, `range` and `remove` on this map and on Rattle's `BTreeMap`, with the same keys in
+//! random order. Prints nanoseconds per operation.
+
+use bplustree::BPlusTreeMap;
+use std::collections::BTreeMap;
+use std::env;
+use std::time::Instant;
+
+/// The keys 0, 1, .., n - 1 in a fixed random order (a Fisher–Yates shuffle driven by xorshift).
+fn shuffled(n: u64) -> Vec<u64> {
+    let mut keys = Vec::new();
+    let mut i = 0;
+    while i < n {
+        keys.push(i);
+        i += 1;
+    }
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut k = keys.len();
+    while k > 1 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let j = (state % (k as u64)) as usize;
+        keys.swap(k - 1, j);
+        k -= 1;
+    }
+    keys
+}
+
+fn report(map: &str, operation: &str, start: Instant, count: usize, check: u64) {
+    let nanos = start.elapsed().as_nanos() as u64;
+    println!("{map:10} {operation:8} {:8} ns/op   (check {check})", nanos / (count as u64));
+}
+
+#[unconfined]
+fn time_ours(keys: &Vec<u64>, n: u64) {
+    let mut map = BPlusTreeMap::new();
+    let start = Instant::now();
+    for &k in keys.iter() {
+        map.insert(k, k + 1);
+    }
+    report("bplustree", "insert", start, keys.len(), map.len() as u64);
+
+    let start = Instant::now();
+    let mut sum: u64 = 0;
+    for &k in keys.iter() {
+        sum = sum.wrapping_add(map.get(k).unwrap());
+    }
+    report("bplustree", "get", start, keys.len(), sum);
+
+    let start = Instant::now();
+    let mut sum: u64 = 0;
+    let mut lo = 0;
+    while lo + 100 <= n {
+        sum = sum.wrapping_add(map.range(lo, lo + 100).len() as u64);
+        lo += 100;
+    }
+    report("bplustree", "range100", start, (n / 100) as usize, sum);
+
+    let start = Instant::now();
+    for &k in keys.iter() {
+        map.remove(k);
+    }
+    report("bplustree", "remove", start, keys.len(), map.len() as u64);
+}
+
+#[unconfined]
+fn time_std(keys: &Vec<u64>, n: u64) {
+    let mut map = BTreeMap::new();
+    let start = Instant::now();
+    for &k in keys.iter() {
+        map.insert(k, k + 1);
+    }
+    report("BTreeMap", "insert", start, keys.len(), map.len() as u64);
+
+    let start = Instant::now();
+    let mut sum: u64 = 0;
+    for &k in keys.iter() {
+        sum = sum.wrapping_add(*map.get(&k).unwrap());
+    }
+    report("BTreeMap", "get", start, keys.len(), sum);
+
+    let start = Instant::now();
+    let mut sum: u64 = 0;
+    let mut lo = 0;
+    while lo + 100 <= n {
+        let found: Vec<(u64, u64)> = map.range(lo..lo + 100).map(|(k, v)| (*k, *v)).collect();
+        sum = sum.wrapping_add(found.len() as u64);
+        lo += 100;
+    }
+    report("BTreeMap", "range100", start, (n / 100) as usize, sum);
+
+    let start = Instant::now();
+    for &k in keys.iter() {
+        map.remove(&k);
+    }
+    report("BTreeMap", "remove", start, keys.len(), map.len() as u64);
+}
+
+#[unconfined]
+fn main() {
+    let n: u64 = match env::args().nth(1) {
+        Some(text) => text.parse().unwrap(),
+        None => 1_000_000,
+    };
+    let keys = shuffled(n);
+    println!("{n} keys, in random order");
+    time_ours(&keys, n);
+    time_std(&keys, n);
+}
