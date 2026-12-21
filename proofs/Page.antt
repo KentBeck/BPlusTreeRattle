@@ -137,7 +137,7 @@ overwrite-snoc bs at (y ∷ ys) x = grind only (overwrite-snoc (set bs at y) (su
 
 -- ---- Cells and slots
 
-pub cellsin-at : (bs : List ℕ) (top j n i : ℕ) → CellsIn bs top j n → i < n
+pub cellsin-at : (bs : List ℕ) (top j n i : ℕ) → CellsIn bs top (slots bs j n) → i < n
     → (top ≤ slot_at bs (j + i)) × (slot_at bs (j + i) + cell_size bs (slot_at bs (j + i)) ≤ PAGE)
 cellsin-at _ _ _ zero _ _ lt = absurd (omega only lt)
 cellsin-at bs top j (suc n) zero c _ = grind only (c.0, c.1)

@@ -21,6 +21,7 @@ pub mod WalkK
 pub mod CoherenceK
 pub mod Bytes
 pub mod Page
+pub mod PageWrite
 pub mod Cursor
 
 from Rattle.bplustree.specs use BelowCap, Capped, Node, Rung, UnderCap, cap_after, cap_of, trail
