@@ -386,6 +386,54 @@ impl<R: Row> ArenaMap<R> {
         }
     }
 
+    /// Sums the values in `[lo, hi)` without copying them, going down the tree.
+    pub fn sum_down(&self, lo: u64, hi: u64) -> u64 {
+        self.sum_at(self.root, self.height, lo, hi)
+    }
+
+    fn sum_at(&self, node: u32, height: usize, lo: u64, hi: u64) -> u64 {
+        if height == 0 {
+            let leaf = &self.leaves[node as usize];
+            let mut sum: u64 = 0;
+            let mut i = search(&leaf.keys, lo);
+            while i < leaf.keys.len() && leaf.keys.at(i) < hi {
+                sum = sum.wrapping_add(leaf.values.at(i));
+                i += 1;
+            }
+            return sum;
+        }
+        let branch = &self.branches[node as usize];
+        let mut i = route(&branch.seps, lo);
+        let mut sum = self.sum_at(branch.children[i], height - 1, lo, hi);
+        while i < branch.seps.len() && branch.seps[i] < hi {
+            i += 1;
+            sum = sum.wrapping_add(self.sum_at(branch.children[i], height - 1, lo, hi));
+        }
+        sum
+    }
+
+    /// Sums the values in `[lo, hi)` without copying them, along the links.
+    pub fn sum_linked(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let mut node = self.leaf_of(lo);
+        let mut i = search(&self.leaves[node as usize].keys, lo);
+        loop {
+            let leaf = &self.leaves[node as usize];
+            while i < leaf.keys.len() {
+                if leaf.keys.at(i) >= hi {
+                    return sum;
+                }
+                sum = sum.wrapping_add(leaf.values.at(i));
+                i += 1;
+            }
+            if leaf.next == NONE {
+                return sum;
+            }
+            node = leaf.next;
+            i = 0;
+        }
+    }
+
     /// The entries in `[lo, hi)`, found by going down to `lo`'s leaf and then along the links.
     pub fn range_linked(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
         let mut found = Vec::new();
