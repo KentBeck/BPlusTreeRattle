@@ -1,4 +1,5 @@
 pub mod Keyed
+pub mod Bytes
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use

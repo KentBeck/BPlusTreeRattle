@@ -1,0 +1,36 @@
+-- Byte strings keep the order laws, and the shortest separator lies between the halves it divides.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], refl, take, ℕ, ◌∷◌, ◌≡◌
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, Less, nat_cmp, text_cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_total, text_total
+from Rattle.bplustree.specs.Bytes use bytes_keys, common, shortest
+from Rattle.bplustree.crate.proofs.Keys use Laws
+from Rattle.bplustree.crate.proofs.Order use cmp_laws
+
+pub bytes_laws : Laws bytes_keys
+bytes_laws = cmp_laws text_total
+
+-- A start of a string is at most the string.
+pub take-atmost : (n : ℕ) (r : List ℕ) → IsAtMost text_cmp (take n r) r
+take-atmost zero [] = λ e. absurd (grind only e)
+take-atmost zero (_ ∷ _) = λ e. absurd (grind only e)
+take-atmost (suc _) [] = λ e. absurd (grind only e)
+take-atmost (suc n) (y ∷ ys) =
+  let same : nat_cmp y y ≡ Equal = equals_itself nat_total y in
+  λ e. take-atmost n ys (grind only (e, same))
+
+pub shortest-atmost : (l r : List ℕ) → IsAtMost text_cmp (shortest l r) r
+shortest-atmost l r = take-atmost (suc (common l r)) r
+
+-- Below the right key, the left key is below the separator.
+pub shortest-above : (l r : List ℕ) → text_cmp l r ≡ Less → text_cmp l (shortest l r) ≡ Less
+shortest-above [] [] lt = absurd (grind only lt)
+shortest-above [] (_ ∷ _) _ = refl
+shortest-above (_ ∷ _) [] lt = absurd (grind only lt)
+shortest-above (x ∷ xs) (y ∷ ys) lt =
+  by_ordering (nat_cmp x y)
+    (λ e. grind only (e))
+    (λ e. let rest : text_cmp xs ys ≡ Less = grind only (lt, e) in
+          grind only (e, shortest-above xs ys rest))
+    (λ e. absurd (grind only (lt, e)))

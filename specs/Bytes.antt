@@ -1,0 +1,27 @@
+-- Byte strings as keys: lists of bytes, ordered byte by byte, a string before any longer one it begins. And the
+-- separator a page split puts up: the shortest start of the right half's first key that is above the left half's
+-- last key.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], take, ℕ, ◌∷◌
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp, text_cmp
+from Rattle.bplustree.specs.Keyed use Keys, cmp_keys
+
+abbrev pub bytes_keys : Keys (List ℕ)
+bytes_keys = cmp_keys text_cmp
+
+-- One more than `n` if the bytes are equal, else none.
+abbrev pub one_more : Ordering → ℕ → ℕ
+one_more Less _ = zero
+one_more Equal n = suc n
+one_more Greater _ = zero
+
+-- How many bytes two strings begin with in common.
+abbrev pub common : List ℕ → List ℕ → ℕ
+common [] _ = zero
+common (_ ∷ _) [] = zero
+common (x ∷ xs) (y ∷ ys) = one_more (nat_cmp x y) (common xs ys)
+
+-- The start of `right` one byte past what it has in common with `left`.
+abbrev pub shortest : List ℕ → List ℕ → List ℕ
+shortest left right = take (suc (common left right)) right
