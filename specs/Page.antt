@@ -5,7 +5,8 @@
 
 from Prim.Native.Nat use suc, zero
 from std.List use map
-from RattleGenerated.Prelude use List, [], drop, length, take, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ⊤
+from native.List use set
+from RattleGenerated.Prelude use List, [], drop, length, take, ℕ, ◌%◌, ◌/◌, ◌⊎◌, ◌<◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ⊤
 
 abbrev pub PAGE : ℕ
 PAGE = 4096
@@ -101,3 +102,18 @@ abbrev pub value_of_cell : List (List ℕ × List ℕ) → ℕ → List ℕ
 value_of_cell [] _ = []
 value_of_cell (c ∷ _) zero = c.1
 value_of_cell (_ ∷ cs) (suc i) = value_of_cell cs i
+
+-- ---- Writing
+
+-- `x` written as two bytes at `at`, little endian.
+abbrev pub put16 : List ℕ → ℕ → ℕ → List ℕ
+put16 bs at x = set (set bs at (x % 256)) (suc at) (x / 256)
+
+-- `src` written over the bytes from `at` on.
+abbrev pub overwrite : List ℕ → ℕ → List ℕ → List ℕ
+overwrite bs _ [] = bs
+overwrite bs at (x ∷ xs) = overwrite (set bs at x) (suc at) xs
+
+-- The bytes agree, but perhaps between `lo` and `hi`.
+abbrev pub Same : List ℕ → List ℕ → ℕ → ℕ → Type 0
+Same bs cs lo hi = (length cs ≡ length bs) × ((j : ℕ) → (j < lo) ⊎ (hi ≤ j) → byte_at cs j ≡ byte_at bs j)

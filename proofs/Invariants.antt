@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
     Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
-    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given, page-cmp_at-given, page-impl-Page-lower-given
+    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given, page-cmp_at-given, page-impl-Page-lower-given, page-put-given
 from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
@@ -17,7 +17,7 @@ from RattleGenerated.Logic use cons, nil
 from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from Rattle.bplustree.specs use leaf_node
 from Rattle.bplustree.specs use until
-from Rattle.bplustree.specs.Page use klen_at, key_at
+from Rattle.bplustree.specs.Page use klen_at, key_at, overwrite
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, keys_of as Kkeys_of
 from RattleDescriptions.Function use no_ends
@@ -209,4 +209,12 @@ page-impl-Page-lower = record {
       × KBelow bytes_keys now.key.now (take now.lo (Kkeys_of now.self.now))
       × KAtLeast bytes_keys now.key.now (drop now.hi (Kkeys_of now.self.now));
   loop-lo-measure = λ now. now.hi - now.lo;
+}
+
+-- The first `k` bytes of `src` are written.
+abbrev pub page-put {𝓁} : page-put-given {𝓁, _}
+page-put = record {
+  loop-k = λ now. (now.k ≤ length now.src.now) × (length now.bytes.old ≡ length now.bytes-initial.old)
+    × (now.bytes.old ≡ overwrite now.bytes-initial.old now.at (take now.k now.src.now));
+  loop-k-measure = λ now. length now.src - now.k;
 }

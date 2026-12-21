@@ -27,6 +27,29 @@ fn rd(bytes: &Vec<u8>, at: usize) -> usize
     (bytes[at] as usize) + (bytes[at + 1] as usize) * 256
 }
 
+/// Writes `x` as two bytes at `at`, little endian.
+#[total]
+fn wr(bytes: &mut Vec<u8>, at: usize, x: usize)
+    requires { (at + 1 < length bytes.old) × (x < 65536) }
+    ensures { bytes.new ≡ specs.page.put16 bytes.old at x }
+{
+    bytes[at] = (x % 256) as u8;
+    bytes[at + 1] = (x / 256) as u8;
+}
+
+/// Copies `src` over the bytes from `at` on.
+#[total]
+fn put(bytes: &mut Vec<u8>, at: usize, src: &[u8])
+    requires { at + length src.now ≤ length bytes.old }
+    ensures { bytes.new ≡ specs.page.overwrite bytes.old at src.now }
+{
+    let mut k = 0;
+    while k < src.len() {
+        bytes[at + k] = src[k];
+        k += 1;
+    }
+}
+
 /// How the key of the cell at `off` compares with `key`.
 #[total]
 fn cmp_at(bytes: &Vec<u8>, off: usize, key: &[u8]) -> Ordering
