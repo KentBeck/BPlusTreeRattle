@@ -8,54 +8,37 @@ from std.Path use ap, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.bplustree.specs use Above, Ascending, AtLeast, Below, StartsAtLeast, between, zip
 from Rattle.bplustree.crate.proofs.Entries use zip-append
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+use Rattle.bplustree.crate.proofs.RangesK as G
 
 pub atleast-from-above : (k x : ℕ) (xs : List ℕ) → k ≤ x → Above x xs → AtLeast k xs
-atleast-from-above _ _ [] _ _ = tt
-atleast-from-above k x (y ∷ ys) le above = (omega only (le, above.0), atleast-from-above k x ys le above.1)
+atleast-from-above = G.atleast-from-above nat_laws
 
 -- In keys that ascend, a first key of at least `k` makes them all at least `k`.
 pub atleast-from : (k : ℕ) (xs : List ℕ) → Ascending xs → StartsAtLeast k xs → AtLeast k xs
-atleast-from _ [] _ _ = tt
-atleast-from k (x ∷ xs) asc starts = (starts, atleast-from-above k x xs starts asc.0)
+atleast-from = G.atleast-from nat_laws
 
 mod _ {V : Type 0} where
 
   -- Nothing is in range once the keys reach `hi`.
   pub between-none-above : (lo hi : ℕ) (xs : List ℕ) (ws : List V) → AtLeast hi xs → between lo hi (zip xs ws) ≡ []
-  between-none-above _ _ [] _ _ = refl
-  between-none-above _ _ (_ ∷ _) [] _ = refl
-  between-none-above lo hi (x ∷ xs) (w ∷ ws) at = grind (between-none-above lo hi xs ws at.1, at.0)
+  between-none-above = G.between-none-above nat_laws
 
   -- Keys below `lo` aren't in range.
   pub between-past-below : (lo hi : ℕ) (xs : List ℕ) (us : List V) (rest : List (ℕ × V)) → Below lo xs → length xs ≡ length us
       → between lo hi (zip xs us ++ rest) ≡ between lo hi rest
-  between-past-below _ _ [] [] _ _ _ = refl
-  between-past-below _ _ [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
-  between-past-below _ _ (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
-  between-past-below lo hi (x ∷ xs) (u ∷ us) rest below lengths =
-    grind (between-past-below lo hi xs us rest below.1 (omega only lengths), below.0)
+  between-past-below = G.between-past-below nat_laws
 
   pub between-from : (lo hi s : ℕ) (ks : List ℕ) (vs : List V) → Below lo (take s ks) → length (take s ks) ≡ length (take s vs)
       → between lo hi (zip ks vs) ≡ between lo hi (zip (drop s ks) (drop s vs))
-  between-from lo hi s ks vs below lens =
-    ap (λ l. between lo hi (zip l vs)) (sym (take-append-drop s ks))
-    ∙ ap (λ l. between lo hi (zip (take s ks ++ drop s ks) l)) (sym (take-append-drop s vs))
-    ∙ ap (between lo hi) (zip-append (take s ks) (take s vs) (drop s ks) (drop s vs) lens)
-    ∙ between-past-below lo hi (take s ks) (take s vs) (zip (drop s ks) (drop s vs)) below lens
+  between-from = G.between-from nat_laws
 
   pub zip-nil-right : (xs : List ℕ) → zip {V = V} xs [] ≡ []
-  zip-nil-right [] = refl
-  zip-nil-right (_ ∷ _) = refl
+  zip-nil-right = G.zip-nil-right
 
   pub zip-drop-end : (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≤ i → zip (drop i ks) (drop i vs) ≡ []
-  zip-drop-end zero [] _ _ = refl
-  zip-drop-end zero (_ ∷ _) _ le = absurd (omega only le)
-  zip-drop-end (suc _) [] _ _ = refl
-  zip-drop-end (suc i) (_ ∷ ks) [] _ = zip-nil-right (drop i ks)
-  zip-drop-end (suc i) (_ ∷ ks) (_ ∷ vs) le = zip-drop-end i ks vs (omega only le)
+  zip-drop-end = G.zip-drop-end
 
   pub zip-drop-next : (i k : ℕ) (v : V) (ks : List ℕ) (vs : List V) → get_elem? ks i ≡ Some k → get_elem? vs i ≡ Some v
       → zip (drop i ks) (drop i vs) ≡ (k, v) ∷ zip (drop (i + 1) ks) (drop (i + 1) vs)
-  zip-drop-next i k v ks vs at_k at_v =
-    ap (λ l. zip l (drop i vs)) (drop_next ks i at_k)
-    ∙ ap (λ l. zip (k ∷ drop (i + 1) ks) l) (drop_next vs i at_v)
+  zip-drop-next = G.zip-drop-next

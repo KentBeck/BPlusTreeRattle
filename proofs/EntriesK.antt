@@ -1,10 +1,10 @@
 -- Facts about a map's entries: zip, find and put, for any key order that keeps the laws.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, None, Option, Some, [], cond, length, refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, length, refl, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
 from std.Path use ap
 from Rattle.bplustree.specs.Keyed use Keys, Above, Below, find, lookup, put, without, zip
-from Rattle.bplustree.crate.proofs.Keys use Laws, eqb-of-gt, eqb-of-lt, eqb-refl, ltb-of-le, ltb-of-lt
+from Rattle.bplustree.crate.proofs.Keys use Laws, eqb-of-gt, eqb-of-lt, eqb-refl, eqb-sym, ltb-of-le, ltb-of-lt
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) {V : Type 0} where
@@ -49,6 +49,11 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) {V : Type 0} where
   pub put-same-head : (key : K) (v w : V) (rest : List (K × V)) → put O key w ((key, v) ∷ rest) ≡ (key, w) ∷ rest
   put-same-head key v w rest = grind (ltb-of-le L key key (L.le-refl key), eqb-refl L key)
 
+  -- A put on an equal key replaces the value, and the entry keeps its key.
+  pub put-eq-head : (key k : K) (v w : V) (rest : List (K × V)) → O.eqb key k ≡ true
+      → put O key w ((k, v) ∷ rest) ≡ (k, w) ∷ rest
+  put-eq-head key k v w rest same = grind (ltb-of-le L key k (L.eqb-true key k same).1, same)
+
   -- Removing passes over smaller keys.
   pub without-past-below : (key : K) (xs : List K) (us : List V) (rest : List (K × V)) → Below O key xs
       → length xs ≡ length us → without O key (zip xs us ++ rest) ≡ zip xs us ++ without O key rest
@@ -60,6 +65,10 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) {V : Type 0} where
 
   pub without-same-head : (key : K) (v : V) (rest : List (K × V)) → without O key ((key, v) ∷ rest) ≡ rest
   without-same-head key v rest = grind (eqb-refl L key)
+
+  pub without-eq-head : (key k : K) (v : V) (rest : List (K × V)) → O.eqb k key ≡ true
+      → without O key ((k, v) ∷ rest) ≡ rest
+  without-eq-head key k v rest same = grind same
 
   -- Removing a key that isn't there changes nothing.
   pub without-absent : (key : K) (entries : List (K × V)) → find O entries key ≡ None → without O key entries ≡ entries

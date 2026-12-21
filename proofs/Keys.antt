@@ -67,3 +67,9 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
 
   pub eqb-of-gt : (x y : K) → O.lt y x → O.eqb x y ≡ false
   eqb-of-gt x y lt = by_bool (O.eqb x y) (λ e. absurd (lt-not-le y x lt (L.eqb-true x y e).0)) λ e. e
+
+  pub eqb-sym : (x y : K) → O.eqb x y ≡ true → O.eqb y x ≡ true
+  eqb-sym x y e =
+    let both = L.eqb-true x y e in
+    by_bool (O.eqb y x) (λ f. f) λ f.
+      absurd (elim (L.eqb-false y x f) [ | inl lt ↦ lt-not-le y x lt both.0 | inr lt ↦ lt-not-le x y lt both.1 ])
