@@ -115,6 +115,16 @@ impl Leaf {
         let first = keys[0];
         (first, Leaf { keys, values })
     }
+
+    /// Takes every entry of `right`, whose keys are all at least `sep` while its own are below it.
+    fn merge(&mut self, right: Leaf, sep: u64)
+        requires { specs.Below sep (specs.keys_of self.old) × specs.AtLeast sep (specs.keys_of right) }
+        ensures { self.new ≡ self.old ++ right }
+    {
+        let Leaf { mut keys, mut values } = right;
+        self.keys.append(&mut keys);
+        self.values.append(&mut values);
+    }
 }
 
 /// A leaf splits when it has more entries than this.
@@ -212,6 +222,19 @@ impl Node {
 }
 
 impl Branch {
+    /// Takes `right`'s separators and children after its own, with `sep` between them.
+    fn merge(&mut self, sep: u64, right: Branch)
+        requires { specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) }
+        ensures all { self.new.all ≡ self.old.all ++ right.all }
+        ensures narrower { specs.Narrower (specs.glue self.old sep right) self.new }
+        ensures tall { self.new.height ≡ self.old.height }
+    {
+        let Branch { mut seps, mut children } = right;
+        self.seps.push(sep);
+        self.seps.append(&mut seps);
+        self.children.append(&mut children);
+    }
+
     /// Returns the value that `key` had, and, if the branch grew too full, a separator and the branch split off it.
     fn insert(&mut self, key: u64, value: u64) -> (Option<u64>, Option<(u64, Node)>)
         ensures was { result.0 ≡ specs.find self.old.all key }

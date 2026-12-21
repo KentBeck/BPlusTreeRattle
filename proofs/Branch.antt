@@ -828,3 +828,70 @@ even-split cs j c x r e found hx hr =
 pub top-take : (n : ℕ) (l : List Node) → top (take (suc n) l) ≡ top l
 top-take _ [] = refl
 top-take _ (d ∷ l) = refl
+
+-- ---- Merging
+
+pub above-append : (x : ℕ) (a b : List ℕ) → Above x a → Above x b → Above x (a ++ b)
+above-append _ [] _ _ ab = ab
+above-append x (y ∷ a) b aa ab = (aa.0, above-append x a b aa.1 ab)
+
+pub ascending-append : (s : ℕ) (a b : List ℕ) → Ascending a → Ascending b → Below s a → AtLeast s b
+    → Ascending (a ++ b)
+ascending-append _ [] _ _ asb _ _ = asb
+ascending-append s (x ∷ a) b asa asb bel at =
+  (above-append x a b asa.0 (above-from-atleast s x b at bel.0), ascending-append s a b asa.1 asb bel.1 at)
+
+pub marks-append : (xs ys : List Node) → marks_of (xs ++ ys) ≡ marks_of xs ++ marks_of ys
+marks-append [] _ = refl
+marks-append (c ∷ cs) ys = grind (marks-append cs ys, append_assoc)
+
+pub allover-append : (b : ℕ) (xs ys : List Node) → AllOver b xs → AllOver b ys → AllOver b (xs ++ ys)
+allover-append _ [] _ _ ay = ay
+allover-append b (c ∷ cs) ys ax ay = (ax.0, allover-append b cs ys ax.1 ay)
+
+pub allunder-append : (s : ℕ) (xs ys : List Node) → AllUnder s xs → AllUnder s ys → AllUnder s (xs ++ ys)
+allunder-append _ [] _ _ ay = ay
+allunder-append s (c ∷ cs) ys ax ay = (ax.0, allunder-append s cs ys ax.1 ay)
+
+-- Fences that start at `lo` also start at `b` when everything is at least `b`.
+pub fenced-raise : (lo b : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo seps cs → AtLeast b seps → AllOver b cs
+    → Fenced b seps cs
+fenced-raise _ _ _ [] f _ _ = absurd f
+fenced-raise lo b [] (c ∷ cs) f _ all = (all.0, f.1)
+fenced-raise lo b (s ∷ ss) (c ∷ cs) f at all = (at.0, all.0, f.2, f.3)
+
+-- Two fenced runs of children, with `sep` between them.
+pub fenced-join : (lo sep : ℕ) (s1 : List ℕ) (c1 : List Node) (s2 : List ℕ) (c2 : List Node)
+    → Fenced lo s1 c1 → lo ≤ sep → AtMost sep s1 → AllUnder sep c1 → Fenced sep s2 c2
+    → Fenced lo (s1 ++ sep ∷ s2) (c1 ++ c2)
+fenced-join _ _ _ [] _ _ f _ _ _ _ = absurd f
+fenced-join lo sep [] (c ∷ cs) s2 c2 f le _ under g =
+  subst⁻¹ (λ r. Fenced lo (sep ∷ s2) (c ∷ (r ++ c2))) f.1 (le, f.0, under.0, g)
+fenced-join lo sep (s ∷ ss) (c ∷ cs) s2 c2 f le at under g =
+  (f.0, f.1, f.2, fenced-join s sep ss cs s2 c2 f.3 at.0 at.1 under.1 g)
+
+-- Two branches merged into one fit any fences that held them side by side.
+pub merged-narrower : (sep : ℕ) (s1 : List ℕ) (c1 : List Node) (s2 : List ℕ) (c2 : List Node)
+    → Narrower (glue (branch_node s1 c1) sep (branch_node s2 c2)) (branch_node (s1 ++ sep ∷ s2) (c1 ++ c2))
+merged-narrower sep s1 c1 s2 c2 =
+  (λ b over.
+     let g = over-glue b sep (branch_node s1 c1) (branch_node s2 c2) over in
+     let l = over-branch b s1 c1 g.0 in
+     let r = over-branch b s2 c2 g.2 in
+     branch-over b (s1 ++ sep ∷ s2) (c1 ++ c2) (atleast-join b s1 (sep ∷ s2) l.0 (g.1, r.0))
+       (allover-append b c1 c2 l.1 r.1),
+   λ s under.
+     let g = under-glue s sep (branch_node s1 c1) (branch_node s2 c2) under in
+     let l = under-branch s s1 c1 g.0 in
+     let r = under-branch s s2 c2 g.2 in
+     branch-under s (s1 ++ sep ∷ s2) (c1 ++ c2) (atmost-join s s1 (sep ∷ s2) l.0 (g.1, r.0))
+       (allunder-append s c1 c2 l.1 r.1))
+
+pub top-append : (xs ys : List Node) → 1 ≤ length xs → top (xs ++ ys) ≡ top xs
+top-append [] _ n = absurd (omega only n)
+top-append (c ∷ cs) _ _ = refl
+
+pub even-append : (xs ys : List Node) → Even xs → Even ys → top ys ≡ top xs → Even (xs ++ ys)
+even-append xs ys ex ey same =
+  level-even (top xs) (xs ++ ys)
+    (level-append (top xs) xs ys (even-level xs ex) (subst (λ h. Level h ys) same (even-level ys ey)))

@@ -76,7 +76,9 @@ from Rattle.bplustree.crate.needs use
     split_branch-invariant_of-result-goal, split_branch-returns-clause-fenced-goal,
     split_branch-returns-clause-parts-goal, split_branch-returns-clause-narrower-goal,
     split_branch-returns-clause-fence-goal, split_branch-returns-clause-even-goal,
-    split_branch-returns-clause-tall-goal,
+    split_branch-returns-clause-tall-goal, impl-Leaf-merge-invariant_of-self-goal, impl-Leaf-merge-returns-goal,
+    impl-Branch-merge-invariant_of-self-goal, impl-Branch-merge-returns-clause-all-goal,
+    impl-Branch-merge-returns-clause-narrower-goal,
     impl-Branch-range-in_bounds-value-goal, impl-Branch-range-loop-i-init-goal,
     impl-Branch-range-in_bounds-value-3-goal, impl-Branch-range-loop-i-preserved-goal,
     impl-Branch-range-returns-goal
@@ -86,7 +88,9 @@ from Rattle.bplustree.crate.proofs.Branch use
     branch-narrower, branch-over, branch-under, entries-take-drop, fenced-allover, fenced-drop, fenced-left,
     fenced-lower, fenced-seps, fenced-take, stays-narrower
 from Rattle.bplustree.specs use Narrower, Over, Under, glue, Even, Level, Tall, top
-from Rattle.bplustree.crate.proofs.Branch use top-take, even-set, even-split, even-level, level-even, level-take, level-drop, top-level
+from Rattle.bplustree.crate.proofs.Branch use
+    fenced-join, fenced-raise, even-append, merged-narrower, over-branch, under-branch, entries-append,
+    ascending-append, keys-zip, top-take, even-set, even-split, even-level, level-even, level-take, level-drop, top-level
 from native.List use drop-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
 from Rattle.bplustree.crate.proofs.Branch use
@@ -1488,3 +1492,77 @@ split_branch-returns-clause-tall known =
           (grind (fenced-length 0 S L f, below)) in
   (ap top children_new ∙ top-take h L,
    grind (upper_children, upper))
+
+-- merge
+
+pub impl-Leaf-merge-invariant_of-self {𝓁} : impl-Leaf-merge-invariant_of-self-goal {𝓁}
+impl-Leaf-merge-invariant_of-self known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let below : Below sep it.keys =
+        subst (Below sep) (keys-zip it.keys it.values known.invariant_of-self.same_length)
+          (subst (λ l. Below sep (keys_of l)) it.is known.requires.0) in
+  let above : AtLeast sep rt.keys =
+        subst (AtLeast sep) (keys-zip rt.keys rt.values known.invariant_of-right.same_length)
+          (subst (λ l. AtLeast sep (keys_of l)) rt.is known.requires.1) in
+  record {
+    same_length = grind (lengths, known.append.ensures.elements, known.append-2.ensures.elements,
+      known.invariant_of-self.same_length, known.invariant_of-right.same_length);
+    ascending = subst⁻¹ Ascending known.append.ensures.elements
+      (ascending-append sep it.keys rt.keys known.invariant_of-self.ascending known.invariant_of-right.ascending
+        below above);
+  }
+
+pub impl-Leaf-merge-returns {𝓁} : impl-Leaf-merge-returns-goal {𝓁}
+impl-Leaf-merge-returns known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  grind (known.end-self, it.is, rt.is, known.append.ensures.elements, known.append-2.ensures.elements,
+    zip-append it.keys it.values rt.keys rt.values known.invariant_of-self.same_length)
+
+pub impl-Branch-merge-invariant_of-self {𝓁} : impl-Branch-merge-invariant_of-self-goal {𝓁}
+impl-Branch-merge-invariant_of-self known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  let u = under-branch sep it.seps it.children (subst (Under sep) it.is known.requires.0) in
+  let o = over-branch sep rt.seps rt.children (subst (Over sep) rt.is known.requires.1) in
+  let same : top rt.children ≡ top it.children = grind (known.requires.2, it.is, rt.is) in
+  record {
+    fenced = subst⁻¹ (λ ss. Fenced 0 ss known.borrow-append-4.new) seps
+      (subst⁻¹ (Fenced 0 (it.seps ++ sep ∷ rt.seps)) children
+        (fenced-join 0 sep it.seps it.children rt.seps rt.children known.invariant_of-self.fenced omega u.0 u.1
+          (fenced-raise 0 sep rt.seps rt.children known.invariant_of-right.fenced o.0 o.1)));
+    even = subst⁻¹ Even children
+      (even-append it.children rt.children known.invariant_of-self.even known.invariant_of-right.even same);
+  }
+
+pub impl-Branch-merge-returns-clause-all {𝓁} : impl-Branch-merge-returns-clause-all-goal {𝓁}
+impl-Branch-merge-returns-clause-all known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  grind (known.end-self, children, entries-append it.children rt.children, it.is, rt.is)
+
+pub impl-Branch-merge-returns-clause-narrower {𝓁} : impl-Branch-merge-returns-clause-narrower-goal {𝓁}
+impl-Branch-merge-returns-clause-narrower known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  let new : known.args.self.new ≡ branch_node (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children) =
+        grind (known.end-self, seps, children) in
+  subst⁻¹ (λ o. Narrower (glue o sep known.args.right) known.args.self.new) it.is
+    (subst⁻¹ (λ r. Narrower (glue (branch_node it.seps it.children) sep r) known.args.self.new) rt.is
+      (subst⁻¹ (Narrower (glue (branch_node it.seps it.children) sep (branch_node rt.seps rt.children))) new
+        (merged-narrower sep it.seps it.children rt.seps rt.children)))
