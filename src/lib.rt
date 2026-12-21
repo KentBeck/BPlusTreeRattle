@@ -367,7 +367,6 @@ impl<V: Drop> Branch<V> {
 struct Rung<'a, V> {
     seps: &'a [u64],
     kids: &'a [Node<V>],
-    ghost fenced: { specs.Rung seps.now kids.now },
 }
 
 impl<'a, V> Model for Rung<'a, V> {
@@ -390,6 +389,54 @@ pub struct Range<'a, V> {
 impl<'a, V> Model for Range<'a, V> {
     ghost Value = { List (ℕ × V) };
     ghost Range = { λ stack leaf i hi. specs.between 0 hi (drop i leaf.now ++ specs.trail stack) };
+}
+
+impl<'a, V: Drop> Iterator for Range<'a, V> {
+    type Item = (&'a u64, &'a V);
+
+    ghost next_gives = { specs.iter.Lifted (specs.iter.YieldsFirstBy specs.both_now) };
+    ghost remaining = { specs.remaining.from_first specs.both_now };
+
+    /// The next entry in the leaf, or, once the leaf is done, the first entry of the next leaf. Stops at the first key
+    /// not below `hi`: every key after it, here or on the stack, is larger.
+    fn next(&mut self) -> Option<(&'a u64, &'a V)> {
+        loop {
+            let leaf: &'a Leaf<V> = self.leaf;
+            let i = self.i;
+            if i < leaf.keys.len() {
+                let key: &'a u64 = &leaf.keys[i];
+                if *key >= self.hi {
+                    self.i = leaf.keys.len();
+                    self.stack.clear();
+                    return None;
+                }
+                self.i = i + 1;
+                return Some((key, &leaf.values[i]));
+            }
+            let rung = match self.stack.pop() {
+                Some(rung) => rung,
+                None => return None,
+            };
+            if rung.kids.len() == 0 {
+                continue;
+            }
+            self.stack.push(Rung { seps: &rung.seps[1..], kids: &rung.kids[1..] });
+            let mut node: &'a Node<V> = &rung.kids[0];
+            loop {
+                match node {
+                    Node::Leaf(next) => {
+                        self.leaf = next;
+                        self.i = 0;
+                        break;
+                    }
+                    Node::Branch(branch) => {
+                        self.stack.push(Rung { seps: &branch.seps[..], kids: &branch.children[1..] });
+                        node = &branch.children[0];
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A map from `u64` keys to values of any type, kept in key order.
@@ -785,6 +832,54 @@ mod tests {
         assert!(map.range(2, 5).len() == 0);
         assert!(map.range(6, 9).len() == 0);
         assert!(map.range(5, 1).len() == 0);
+    }
+
+    /// Walks the cursor over `[lo, hi)` and checks it lends just what `range` copies.
+    fn cursor_matches_range(map: &BPlusTreeMap<u64>, lo: u64, hi: u64) {
+        let want = map.range(lo, hi);
+        let mut cursor = map.cursor(lo, hi);
+        let mut n: usize = 0;
+        while let Some((key, value)) = cursor.next() {
+            assert!(n < want.len());
+            assert!(*key == want[n].0);
+            assert!(*value == want[n].1);
+            n += 1;
+        }
+        assert!(n == want.len());
+        assert!(cursor.next().is_none());
+    }
+
+    #[test]
+    fn cursor_on_a_small_map() {
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
+        cursor_matches_range(&map, 0, 10);
+        map.insert(4, 40);
+        map.insert(1, 10);
+        map.insert(3, 30);
+        map.insert(2, 20);
+        cursor_matches_range(&map, 2, 4);
+        cursor_matches_range(&map, 0, 100);
+        cursor_matches_range(&map, 5, 9);
+        cursor_matches_range(&map, 4, 1);
+    }
+
+    #[test]
+    fn cursor_crosses_leaves_and_levels() {
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
+        let mut n: u64 = 0;
+        while n < 20000 {
+            map.insert((n * 7919) % 20000 * 2, n);
+            n += 1;
+        }
+        assert!(map.len() == 20000);
+        let mut lo: u64 = 0;
+        while lo < 40100 {
+            cursor_matches_range(&map, lo, lo + 1);
+            cursor_matches_range(&map, lo, lo + 37);
+            cursor_matches_range(&map, lo, lo + 5000);
+            lo += 613;
+        }
+        cursor_matches_range(&map, 0, 50000);
     }
 
     /// Puts keys 0 to 99 in, in a scrambled order, so leaves split.

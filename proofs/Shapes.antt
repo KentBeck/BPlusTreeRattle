@@ -11,7 +11,7 @@ from native.List use length-map
 from std.List use map, map-append
 from std.Path use ap, subst, sym, ◌∙◌
 from Rattle.bplustree.specs use
-    AllFull, AllUnder, AtLeast, AtMost, Below, Capped, BelowCap, Rung, cap_after, cap_of, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, leaf_node, marks_of,
+    AllFull, AllUnder, AtLeast, AtMost, Below, CapOK, Capped, BelowCap, Rung, cap_after, cap_of, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, leaf_node, marks_of,
     sizes, top, zip
 
 -- ---- Two readings of the members of a ring
@@ -170,11 +170,19 @@ mod _ {V : Type 0} where
   cap-strip _ [] = refl
   cap-strip c (l ∷ ls) = cap-strip (cap_after c l.0) ls
 
-  pub capped-strip : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) → Capped c (map strip-level ls) ≡ Capped c ls
-  capped-strip _ [] = refl
-  capped-strip None (l ∷ ls) = capped-strip (cap_after None l.0) ls
-  capped-strip (Some c) (l ∷ ls) =
-      λ i. AtMost c l.0 × allunder-strip c l.1 i × capped-strip (cap_after (Some c) l.0) ls i
+  pub capok-strip : (c : Option ℕ) (l : List ℕ × List (Node V)) → CapOK c (strip-level l) ↔ CapOK c l
+  capok-strip None _ = (λ it. it, λ it. it)
+  capok-strip (Some k) l =
+      let a = allunder-strip k l.1 in
+      (λ it. (it.0, subst (λ X. X) a it.1), λ it. (it.0, subst (λ X. X) (sym a) it.1))
+
+  pub capped-strip : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) → Capped c (map strip-level ls) ↔ Capped c ls
+  capped-strip _ [] = (λ it. it, λ it. it)
+  capped-strip c (l ∷ ls) =
+      let k = capok-strip c l in
+      let r = rung-strip l.0 l.1 in
+      let rest = capped-strip (cap_after c l.0) ls in
+      (λ it. (k.0 it.0, r.0 it.1, rest.0 it.2), λ it. (k.1 it.0, r.1 it.1, rest.1 it.2))
 
 abbrev pub Stripped : ℕ → Type 0
 Stripped zero = Node (Unit {0})
@@ -230,7 +238,7 @@ mod _ {V W : Type 0} where
   pub capped-alike : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (ms : List (List ℕ × List (Node W)))
       → map strip-level ls ≡ map strip-level ms → Capped c ls → Capped c ms
   capped-alike c ls ms same it =
-      subst (λ X. X) (capped-strip c ms) (subst (Capped c) same (subst (λ X. X) (sym (capped-strip c ls)) it))
+      (capped-strip c ms).0 (subst (Capped c) same ((capped-strip c ls).1 it))
 
   pub cap-alike : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (ms : List (List ℕ × List (Node W)))
       → map strip-level ls ≡ map strip-level ms → cap_of c ls ≡ cap_of c ms

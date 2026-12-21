@@ -4,6 +4,10 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from native.List use get_elem?
+from RattleOwnership.References use RefValue
+
+pub use Rattle.core.specs.Traits.Iterator as iter
+pub use Rattle.core.specs.Traits.Iterator.Remaining as remaining
 
 -- A map is the list of its entries, (key, value), whose keys ascend.
 
@@ -79,6 +83,11 @@ cap_after _ (s ∷ _) = Some s
 abbrev pub BelowCap : Option ℕ → List ℕ → Type 0
 BelowCap None _ = ⊤
 BelowCap (Some c) ks = Below c ks
+
+-- Every key is at least the cap; with no cap, there are none.
+abbrev pub Past : Option ℕ → List ℕ → Type 0
+Past None ks = ks ≡ []
+Past (Some c) ks = AtLeast c ks
 
 -- ---- Entries and nodes, whose values have any type `V`.
 
@@ -296,10 +305,13 @@ mod _ {V : Type 0} where
   AllUnder c (n ∷ ns) = Under c n × AllUnder c ns
 
   -- A level is under its cap, if it has one: the first separator of the nearest level below it that has one.
+  abbrev pub CapOK : Option ℕ → List ℕ × List (Node V) → Type 0
+  CapOK None _ = ⊤
+  CapOK (Some k) l = AtMost k l.0 × AllUnder k l.1
+
   abbrev pub Capped : Option ℕ → List (List ℕ × List (Node V)) → Type 0
   Capped _ [] = ⊤
-  Capped None (l ∷ ls) = Capped (cap_after None l.0) ls
-  Capped (Some c) (l ∷ ls) = AtMost c l.0 × AllUnder c l.1 × Capped (cap_after (Some c) l.0) ls
+  Capped c (l ∷ ls) = CapOK c l × Rung l.0 l.1 × Capped (cap_after c l.0) ls
 
   -- The cap of the node the cursor is in.
   abbrev pub cap_of : Option ℕ → List (List ℕ × List (Node V)) → Option ℕ
@@ -307,6 +319,10 @@ mod _ {V : Type 0} where
   cap_of cap (l ∷ ls) = cap_of (cap_after cap l.0) ls
 
   -- A node is under the cap, if there is one.
+  -- What a cursor lends: a key and its value.
+  abbrev pub both_now : RefValue ℕ × RefValue V → ℕ × V
+  both_now pair = (pair.0.now, pair.1.now)
+
   abbrev pub UnderCap : Option ℕ → Node V → Type 0
   UnderCap None _ = ⊤
   UnderCap (Some c) n = Under c n

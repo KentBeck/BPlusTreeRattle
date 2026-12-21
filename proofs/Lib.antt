@@ -10,15 +10,17 @@ pub mod Branch
 pub mod Shapes
 pub mod Cursor
 
-from Rattle.bplustree.specs use Capped, Node, UnderCap, cap_of, trail
+from Rattle.bplustree.specs use BelowCap, Capped, Node, Rung, UnderCap, cap_after, cap_of, trail
 from RattleGenerated.Prelude use List, None
 from Rattle.bplustree.crate.proofs.Branch use keys-append, atleast-join
-from Rattle.bplustree.crate.proofs.Cursor use leaf-start,
-    CapOK, around-child, cap-branch-child, cap-child, cap-ok, cap-snoc, capped-snoc, rung-drop, trail-snoc
+from Rattle.bplustree.crate.proofs.Cursor use leaf-stop, belowcap-at, stop-above, trail-past, leaf-next, belowcap-leaf, entries-first, enter-level, rung-length, leaf-start, leaf-done, pop-split, rung-none, capped-unsnoc,
+     around-child, cap-branch-child, cap-child, cap-ok, cap-snoc, capped-snoc, rung-drop, trail-snoc
+from Rattle.bplustree.crate.needs use
+    impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal, impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal, impl-Iterator-for-Range-a-V-next-returns-in-None-goal, impl-Iterator-for-Range-a-V-next-loop-i-preserved-goal, impl-Iterator-for-Range-a-V-next-index-requires-goal, impl-Iterator-for-Range-a-V-next-loop-node-init-goal, impl-Iterator-for-Range-a-V-next-loop-node-preserved-goal, impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal
 from Rattle.bplustree.crate.needs use
     impl-BPlusTreeMap-V-cursor-loop-node-init-goal, impl-BPlusTreeMap-V-cursor-returns-in-Leaf-goal,
     impl-BPlusTreeMap-V-cursor-route-j-requires-goal, impl-BPlusTreeMap-V-cursor-index-in-Branch-requires-goal,
-    impl-BPlusTreeMap-V-cursor-invariant_of-goal, impl-BPlusTreeMap-V-cursor-in_bounds-value-goal,
+    impl-BPlusTreeMap-V-cursor-in_bounds-value-goal,
     impl-BPlusTreeMap-V-cursor-loop-node-preserved-goal
 
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -2352,15 +2354,6 @@ impl-BPlusTreeMap-V-cursor-index-in-Branch-requires _ known =
   grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
     known.deref-in-Branch.ensures.value)
 
-pub impl-BPlusTreeMap-V-cursor-invariant_of {𝓁} : impl-BPlusTreeMap-V-cursor-invariant_of-goal {𝓁}
-impl-BPlusTreeMap-V-cursor-invariant_of _ known =
-  let it = known.fields_of-branch in
-  let f = known.invariant_of-branch.fenced in
-  let j = known.route-j.result in
-  let rung = rung-drop 0 it.seps it.children j f known.route-j.ensures.value.0 in
-  grind (rung, known.index.ensures.value, known.index-in-Branch.ensures.value, known.deref.ensures.value,
-    known.deref-in-Branch.ensures.value)
-
 pub impl-BPlusTreeMap-V-cursor-loop-node-preserved {𝓁} : impl-BPlusTreeMap-V-cursor-loop-node-preserved-goal {𝓁}
 impl-BPlusTreeMap-V-cursor-loop-node-preserved g known =
   let it = known.fields_of-branch in
@@ -2391,7 +2384,7 @@ impl-BPlusTreeMap-V-cursor-loop-node-preserved g known =
         subst⁻¹ (λ r. AtLeast lo (keys_of r)) trail_is
           (subst⁻¹ (AtLeast lo) (keys-append (entries_of (drop (suc j) cs)) (trail S))
             (atleast-join lo (keys_of (entries_of (drop (suc j) cs))) (keys_of (trail S)) around.2 inv.1)) in
-  let capped = capped-snoc None S pushed inv.2 (cap-ok cap seps cs j under) in
+  let capped = capped-snoc None S pushed inv.2 (cap-ok cap seps cs j under) (rung-drop 0 seps cs j f route.0) in
   let child = cap-child cap 0 seps cs j c f route.0 found (cap-branch-child cap seps cs j c under found) in
   let child_cap : UnderCap (cap_of None (S ++ pushed ∷ [])) c = subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S pushed) child in
   subst⁻¹ (λ T. (between lo hi known.args.self.now ≡ between lo hi (c.all ++ trail T)) × AtLeast lo (keys_of (trail T))
@@ -2417,3 +2410,144 @@ impl-BPlusTreeMap-V-cursor-returns-in-Leaf _ known =
   let start = leaf-start lo hi known.search-i.result it.keys it.values (trail S)
         known.invariant_of-leaf.same_length known.invariant_of-leaf.ascending known.search-i.ensures.value inv.1 in
   sym (inv.0 ∙ grind (known.in-Leaf.is, start))
+
+-- ---- The cursor's next entry
+
+pub impl-Iterator-for-Range-a-V-next-returns-then-key-hi {𝓁} : impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-returns-then-key-hi _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let it = known.fields_of-leaf in
+  let same = known.invariant_of-leaf.same_length in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let k = known.element-value.value in
+  let at_k : get_elem? it.keys i ≡ Some k = grind (known.element-value.is, known.deref-key.ensures.value) in
+  let le : hi ≤ k = grind (known.if-key-hi.is) in
+  let keys_is : keys_of known.loop-i.self-leaf.now ≡ it.keys = grind (known.fields_of-leaf.is, keys-zip it.keys it.values same) in
+  let bc = belowcap-at (cap_of None S) it.keys i k (subst (BelowCap (cap_of None S)) keys_is inv.3) at_k in
+  let above = stop-above (cap_of None S) k hi (keys_of (trail S)) bc le (trail-past None S inv.2) in
+  let stop = leaf-stop hi i k it.keys it.values (trail S) known.invariant_of-leaf.ascending at_k le above in
+  let done = leaf-done (length it.keys) it.keys it.values same (omega) in
+  let now_is : between 0 hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (known.fields_of-leaf.is, stop) in
+  record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ now_is,
+    known.end-self ∙ grind (known.clear.ensures.empties, known.len-i.ensures.value, known.fields_of-leaf.is, done)) }
+
+pub impl-Iterator-for-Range-a-V-next-returns-then-i-len {𝓁} : impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-returns-then-i-len _ known =
+  let inv = known.loop-i.invariant in
+  let it = known.fields_of-leaf in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let k = known.element-value.value in
+  let v = known.element-value-2.value in
+  let step = leaf-next hi i k v it.keys it.values (trail known.loop-i.self-stack)
+        (grind (known.element-value.is, known.deref-key.ensures.value)) (grind (known.element-value-2.is, known.deref.ensures.value))
+        (grind (known.if-key-hi.is)) in
+  let leaf = known.loop-i.self-leaf.now in
+  let S = known.loop-i.self-stack in
+  let now_is : between 0 hi (drop i leaf ++ trail S) ≡ (k, v) ∷ between 0 hi (drop (i + 1) leaf ++ trail S) =
+        grind (known.fields_of-leaf.is, step) in
+  let after : known.args.self.new ≡ between 0 hi (drop (i + 1) leaf ++ trail S) = grind (known.end-self) in
+  record { lower = known.fields_of-self.is ∙ sym inv.0 ∙ now_is ∙ ap (λ t. (k, v) ∷ t) (sym after) }
+
+pub impl-Iterator-for-Range-a-V-next-returns-in-None {𝓁} : impl-Iterator-for-Range-a-V-next-returns-in-None-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-returns-in-None _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let it = known.fields_of-leaf in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let nothing : S ≡ [] = grind (known.pop.ensures.some, known.in-None.is) in
+  let done = leaf-done i it.keys it.values known.invariant_of-leaf.same_length (grind (known.if-i-len.is, known.len.ensures.value)) in
+  let empty_now : between 0 hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (nothing, done, known.fields_of-leaf.is) in
+  record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ empty_now,
+    known.end-self ∙ grind (known.pop.ensures.rest, nothing, done, known.fields_of-leaf.is)) }
+
+pub impl-Iterator-for-Range-a-V-next-loop-i-preserved {𝓁} : impl-Iterator-for-Range-a-V-next-loop-i-preserved-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-loop-i-preserved _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let S2 = known.borrow-pop.new in
+  let r = known.in-Some.field-0 in
+  let split : S ≡ S2 ++ r ∷ [] =
+        pop-split S r (grind (known.pop.ensures.last, known.in-Some.is)) ∙ ap (λ t. t ++ r ∷ []) (sym known.pop.ensures.rest) in
+  let empty : r.1 ≡ [] = grind (known.fields_of-rung.is, known.len-2.ensures.value, known.if-len-eq0.is) in
+  let un = capped-unsnoc None S2 r (subst (Capped None) split inv.2) in
+  let no_seps : r.0 ≡ [] = rung-none r.0 r.1 empty un.2 in
+  let trail_same : trail S ≡ trail S2 = ap trail split ∙ trail-snoc S2 r ∙ ap (λ k. entries_of k ++ trail S2) empty in
+  let cap_same : cap_of None S ≡ cap_of None S2 = ap (cap_of None) split ∙ cap-snoc None S2 r ∙ ap (cap_after (cap_of None S2)) no_seps in
+  (grind (inv.0, trail_same), inv.1, un.0, subst (λ c. BelowCap c (keys_of known.loop-i.self-leaf.now)) cap_same inv.3)
+
+pub impl-Iterator-for-Range-a-V-next-index-requires {𝓁} : impl-Iterator-for-Range-a-V-next-index-requires-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-index-requires _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let S2 = known.borrow-pop.new in
+  let r = known.in-Some.field-0 in
+  let split : S ≡ S2 ++ r ∷ [] =
+        pop-split S r (grind (known.pop.ensures.last, known.in-Some.is)) ∙ ap (λ t. t ++ r ∷ []) (sym known.pop.ensures.rest) in
+  let un = capped-unsnoc None S2 r (subst (Capped None) split inv.2) in
+  grind (rung-length r.0 r.1 un.2, known.fields_of-rung.is, known.len-2.ensures.value, known.if-len-eq0.is)
+
+pub impl-Iterator-for-Range-a-V-next-loop-node-init {𝓁} : impl-Iterator-for-Range-a-V-next-loop-node-init-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-loop-node-init g known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let S2 = known.borrow-pop.new in
+  let r = known.in-Some.field-0 in
+  let it = known.fields_of-leaf in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let split : S ≡ S2 ++ r ∷ [] =
+        pop-split S r (grind (known.pop.ensures.last, known.in-Some.is)) ∙ ap (λ t. t ++ r ∷ []) (sym known.pop.ensures.rest) in
+  let un = capped-unsnoc None S2 r (subst (Capped None) split inv.2) in
+  let c = known.element-rung-kids.value in
+  let found : get_elem? r.1 0 ≡ Some c = grind (known.element-rung-kids.is, known.fields_of-rung.is) in
+  let enter = enter-level (cap_of None S2) r.0 r.1 c un.2 un.1 found in
+  let pushed : List ℕ × List (Node g.V.Value) = (drop 1 r.0, drop 1 r.1) in
+  let stack_is : known.borrow-push.new ≡ S2 ++ pushed ∷ [] =
+        grind (known.push.ensures.value, known.index.ensures.value, known.index-2.ensures.value, known.fields_of-rung.is) in
+  let done = leaf-done i it.keys it.values known.invariant_of-leaf.same_length (grind (known.if-i-len.is, known.len.ensures.value)) in
+  let tr : c.all ++ trail (S2 ++ pushed ∷ []) ≡ drop i known.loop-i.self-leaf.now ++ trail S =
+        grind (trail-snoc S2 pushed, append_assoc, enter.3, trail-snoc S2 r, split, done, known.fields_of-leaf.is) in
+  subst⁻¹ (λ T. (between 0 hi (c.all ++ trail T) ≡ known.args.self.old)
+      × (hi ≡ hi) × Capped None T × UnderCap (cap_of None T) c) stack_is
+    (ap (between 0 hi) tr ∙ inv.0 ∙ sym known.fields_of-self.is, inv.1, capped-snoc None S2 pushed un.0 enter.0 enter.1,
+      subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S2 pushed) enter.2)
+
+pub impl-Iterator-for-Range-a-V-next-loop-node-preserved {𝓁} : impl-Iterator-for-Range-a-V-next-loop-node-preserved-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-loop-node-preserved g known =
+  let it = known.fields_of-branch in
+  let seps = it.seps in
+  let cs = it.children in
+  let f = known.invariant_of-branch.fenced in
+  let c = known.element-value.value in
+  let found : get_elem? cs 0 ≡ Some c = grind (known.deref-node.ensures.value, known.element-value.is) in
+  let inv = known.loop-node.invariant in
+  let S = known.loop-node.self-stack in
+  let hi = known.fields_of-self.hi in
+  let node_is : known.loop-node.node.now ≡ branch_node seps cs = grind (known.in-Branch.is) in
+  let pushed : List ℕ × List (Node g.V.Value) = (seps, drop 1 cs) in
+  let stack_is : known.borrow-push-in-Branch.new ≡ S ++ pushed ∷ [] =
+        grind (known.push-in-Branch.ensures.value, known.index-in-Branch.ensures.value, known.index-in-Branch-2.ensures.value,
+          known.deref-in-Branch.ensures.value, known.deref-in-Branch-2.ensures.value) in
+  let cap = cap_of None S in
+  let under : UnderCap cap (branch_node seps cs) = subst (UnderCap cap) node_is inv.3 in
+  let tr : c.all ++ trail (S ++ pushed ∷ []) ≡ (branch_node seps cs).all ++ trail S =
+        grind (trail-snoc S pushed, append_assoc, entries-first cs c found) in
+  let child = cap-child cap 0 seps cs 0 c f (omega) found (cap-branch-child cap seps cs 0 c under found) in
+  subst⁻¹ (λ T. (between 0 hi (c.all ++ trail T) ≡ known.args.self.old)
+      × (hi ≡ known.fields_of-self.hi) × Capped None T × UnderCap (cap_of None T) c) stack_is
+    (ap (between 0 hi) tr ∙ grind (node_is, inv.0), inv.1,
+      capped-snoc None S pushed inv.2 (cap-ok cap seps cs 0 under) (rung-drop 0 seps cs 0 f (omega)),
+      subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S pushed) child)
+
+pub impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 {𝓁} : impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal {𝓁}
+impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 _ known =
+  let inv = known.loop-node.invariant in
+  let l = known.in-Leaf.field-0 in
+  let S = known.loop-node.self-stack in
+  let node_is : known.loop-node.node.now ≡ leaf_node l = grind (known.in-Leaf.is) in
+  (grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, inv.2,
+    belowcap-leaf (cap_of None S) l (subst (UnderCap (cap_of None S)) node_is inv.3))

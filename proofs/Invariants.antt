@@ -2,9 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
-    Rung-is_parametric-goal, Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
-    impl-Branch-V-range-given, impl-Leaf-V-range-given, impl-BPlusTreeMap-V-cursor-given, route-given, search-given, count_below-given
-from Rattle.bplustree.specs use Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
+    Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
+    impl-Iterator-for-Range-a-V-next-given, impl-Branch-V-range-given, impl-Leaf-V-range-given, impl-BPlusTreeMap-V-cursor-given, route-given, search-given, count_below-given
+from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.core.contracts use ops-Drop-Members
@@ -52,6 +52,24 @@ impl-BPlusTreeMap-V-cursor _ = record {
     × AtLeast now.lo (keys_of (trail now.stack))
     × Capped None now.stack
     × UnderCap (cap_of None now.stack) now.node.now;
+}
+
+-- What is left to lend stays what it was; the stack stays capped, and the leaf, or the node on the way down, under
+-- its cap.
+abbrev pub impl-Iterator-for-Range-a-V-next {𝓁} : (generics : _) → impl-Iterator-for-Range-a-V-next-given {𝓁, _} generics
+impl-Iterator-for-Range-a-V-next _ = record {
+  loop-i = λ now.
+    (between 0 now.fields_of-self.hi (drop now.fields_of-self.i now.fields_of-self.leaf.now ++ trail now.fields_of-self.stack)
+      ≡ between 0 now.fields_of-self-initial.hi
+          (drop now.fields_of-self-initial.i now.fields_of-self-initial.leaf.now ++ trail now.fields_of-self-initial.stack))
+    × (now.fields_of-self.hi ≡ now.fields_of-self-initial.hi)
+    × Capped None now.fields_of-self.stack
+    × BelowCap (cap_of None now.fields_of-self.stack) (keys_of now.fields_of-self.leaf.now);
+  loop-node = λ now.
+    (between 0 now.fields_of-self.hi (now.node.now.all ++ trail now.fields_of-self.stack) ≡ now.args.self.old)
+    × (now.fields_of-self.hi ≡ now.fields_of-self-initial.hi)
+    × Capped None now.fields_of-self.stack
+    × UnderCap (cap_of None now.fields_of-self.stack) now.node.now;
 }
 
 -- Every separator before position `i` is at most `key`.
@@ -172,13 +190,6 @@ BPlusTreeMap-is_parametric D V e r m =
       counts = grind (it.lower.counts, length-alike-1 {𝓁} D Model V e e (read_code {𝓁}) r x) } },
     λ it. record { lower = record {
       counts = grind (it.lower.counts, length-alike-1 {𝓁} D V Model e e r (read_code {𝓁}) x) } })
-
-pub Rung-is_parametric {𝓁} : Rung-is_parametric-goal {𝓁}
-Rung-is_parametric D V e r m =
-  let to_v = strip-children _ _ (stripped-alike {𝓁} D Model V e e (read_code {𝓁}) r 1) _ in
-  let to_m = strip-children _ _ (stripped-alike {𝓁} D V Model e e r (read_code {𝓁}) 1) _ in
-  (λ it. record { lower = record { fenced = rung-alike _ _ _ to_v it.lower.fenced } },
-    λ it. record { lower = record { fenced = rung-alike _ _ _ to_m it.lower.fenced } })
 
 pub Range-is_parametric {𝓁} : Range-is_parametric-goal {𝓁}
 Range-is_parametric D V e r m =

@@ -227,6 +227,53 @@ fn lookups<M: Timed>(name: &str, keys: &Vec<u64>) {
     println!("{name:14} get      {:8} ns/op", best / (keys.len() as u64));
 }
 
+/// Sums the values over ranges of `width` keys, the best of three passes, in each of three ways.
+#[unconfined]
+fn cursors(keys: &Vec<u64>, n: u64) {
+    let mut ours: BPlusTreeMap<u64> = BPlusTreeMap::new();
+    let mut theirs: BTreeMap<u64, u64> = BTreeMap::new();
+    for &k in keys.iter() {
+        ours.insert(k, k + 1);
+        theirs.insert(k, k + 1);
+    }
+    for width in [100u64, 10_000u64] {
+        let count = (n / width) as usize;
+        for way in ["copied", "cursor", "BTreeMap"] {
+            let mut best = u64::MAX;
+            let mut check: u64 = 0;
+            for _ in 0..3 {
+                let start = Instant::now();
+                let mut sum: u64 = 0;
+                let mut lo = 0;
+                while lo + width <= n {
+                    let hi = lo + width;
+                    if way == "copied" {
+                        for (_, v) in ours.range(lo, hi).iter() {
+                            sum = sum.wrapping_add(*v);
+                        }
+                    } else if way == "cursor" {
+                        let mut it = ours.cursor(lo, hi);
+                        while let Some((_, v)) = it.next() {
+                            sum = sum.wrapping_add(*v);
+                        }
+                    } else {
+                        for (_, v) in theirs.range(lo..hi) {
+                            sum = sum.wrapping_add(*v);
+                        }
+                    }
+                    lo = hi;
+                }
+                let took = start.elapsed().as_nanos() as u64;
+                if took < best {
+                    best = took;
+                }
+                check = sum;
+            }
+            println!("{way:10} range{width:<6} {:8} ns/op   (check {check})", best / (count as u64));
+        }
+    }
+}
+
 #[unconfined]
 fn main() {
     let n: u64 = match env::args().nth(1) {
@@ -238,6 +285,12 @@ fn main() {
         let keys = shuffled(n);
         walk::<Vec<u64>>("arena-vec", &keys, n);
         walk::<Inline>("arena-inl", &keys, n);
+        return;
+    }
+    if env::args().nth(2).is_some_and(|mode| mode == "cursor") {
+        // `bench N cursor`: sums over ranges, copied into a Vec, and through the cursor.
+        let keys = shuffled(n);
+        cursors(&keys, n);
         return;
     }
     if env::args().nth(2).is_some_and(|mode| mode == "get") {
