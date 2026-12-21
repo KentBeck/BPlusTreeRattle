@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
     Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
-    impl-Iterator-for-Range-a-V-next-given, impl-Branch-V-range-given, impl-Leaf-V-range-given, impl-BPlusTreeMap-V-cursor-given, route-given, search-given, count_below-given
+    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given
 from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
@@ -34,19 +34,10 @@ search = record {
   loop-i-measure = λ now. length now.keys - now.i;
 }
 
--- What is found so far, then the entries from `i` on that are in range, are all the entries in range.
-abbrev pub impl-Leaf-V-range {𝓁} : (generics : _) → impl-Leaf-V-range-given {𝓁, _} generics
-impl-Leaf-V-range _ = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.keys)
-    × AtLeast now.lo (drop now.i now.fields_of-self.keys)
-    × (now.found.old ++ between now.lo now.hi (zip (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values))
-        ≡ now.args.found.old ++ between now.lo now.hi (zip now.fields_of-self.keys now.fields_of-self.values));
-}
-
 -- The entries in range are those of the node and the levels' trail, whose keys are all at least `lo`; and each level
 -- and the node is under its cap.
-abbrev pub impl-BPlusTreeMap-V-cursor {𝓁} : (generics : _) → impl-BPlusTreeMap-V-cursor-given {𝓁, _} generics
-impl-BPlusTreeMap-V-cursor _ = record {
+abbrev pub impl-BPlusTreeMap-V-range {𝓁} : (generics : _) → impl-BPlusTreeMap-V-range-given {𝓁, _} generics
+impl-BPlusTreeMap-V-range _ = record {
   loop-node = λ now.
     (between now.lo now.hi now.self.now ≡ between now.lo now.hi (now.node.now.all ++ trail now.stack))
     × AtLeast now.lo (keys_of (trail now.stack))
@@ -84,13 +75,6 @@ abbrev pub count_below {𝓁} : count_below-given {𝓁, _}
 count_below = record {
   loop-i = λ now. (now.i ≤ length now.keys.now) × (now.n ≤ now.i) × (now.n ≡ below_count now.key (take now.i now.keys.now));
   loop-i-measure = λ now. length now.keys - now.i;
-}
-
--- What is found so far is what is in range in the children up to `i`.
-abbrev pub impl-Branch-V-range {𝓁} : (generics : _) → impl-Branch-V-range-given {𝓁, _} generics
-impl-Branch-V-range _ = record {
-  loop-i = λ now. (now.i < length now.fields_of-self.children)
-    × (now.found.old ≡ now.args.found.old ++ between now.lo now.hi (entries_of (take (suc now.i) now.fields_of-self.children)));
 }
 
 -- ---- The ring of a branch and a node, read with any reader of values

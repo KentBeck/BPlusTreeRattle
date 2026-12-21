@@ -18,10 +18,10 @@ from Rattle.bplustree.crate.proofs.Cursor use leaf-stop, belowcap-at, stop-above
 from Rattle.bplustree.crate.needs use
     impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal, impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal, impl-Iterator-for-Range-a-V-next-returns-in-None-goal, impl-Iterator-for-Range-a-V-next-loop-i-preserved-goal, impl-Iterator-for-Range-a-V-next-index-requires-goal, impl-Iterator-for-Range-a-V-next-loop-node-init-goal, impl-Iterator-for-Range-a-V-next-loop-node-preserved-goal, impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal
 from Rattle.bplustree.crate.needs use
-    impl-BPlusTreeMap-V-cursor-loop-node-init-goal, impl-BPlusTreeMap-V-cursor-returns-in-Leaf-goal,
-    impl-BPlusTreeMap-V-cursor-route-j-requires-goal, impl-BPlusTreeMap-V-cursor-index-in-Branch-requires-goal,
-    impl-BPlusTreeMap-V-cursor-in_bounds-value-goal,
-    impl-BPlusTreeMap-V-cursor-loop-node-preserved-goal
+    impl-BPlusTreeMap-V-range-loop-node-init-goal, impl-BPlusTreeMap-V-range-returns-in-Leaf-goal,
+    impl-BPlusTreeMap-V-range-route-j-requires-goal, impl-BPlusTreeMap-V-range-index-in-Branch-requires-goal,
+    impl-BPlusTreeMap-V-range-in_bounds-value-goal,
+    impl-BPlusTreeMap-V-range-loop-node-preserved-goal
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use elements, get_elem?, lengths, set
@@ -43,9 +43,7 @@ from Rattle.bplustree.crate.needs use
     impl-Leaf-V-remove-returns-then-deref-key-clause-takes-goal,
     impl-Leaf-V-remove-returns-then-deref-key-clause-shrinks-goal,
     impl-Leaf-V-remove-returns-clause-was-goal,
-    impl-Leaf-V-remove-returns-clause-takes-goal,
-    impl-Leaf-V-range-loop-i-init-goal, impl-Leaf-V-range-loop-i-preserved-goal,
-    impl-Leaf-V-range-returns-goal
+    impl-Leaf-V-remove-returns-clause-takes-goal
 from Rattle.bplustree.crate.proofs.Ranges use
     atleast-from, between-from, between-none-above, zip-drop-end, zip-drop-next
 from Rattle.bplustree.crate.proofs.Leaf use same-take-length
@@ -96,16 +94,13 @@ from Rattle.bplustree.crate.needs use
     impl-Leaf-V-split-returns-clause-halves-goal, impl-Leaf-V-get-count_below-i-requires-goal,
     impl-Leaf-V-get-returns-then-deref-key-goal, impl-Leaf-V-get-returns-goal, impl-Node-V-get-route-j-requires-goal,
     impl-Branch-V-insert-route-j-requires-goal, impl-Branch-V-remove-route-j-requires-goal,
-    impl-Branch-V-range-route-i-requires-goal, route-loop-i-preserved-goal, route-returns-goal,
+    route-loop-i-preserved-goal, route-returns-goal,
     count_below-loop-i-preserved-goal, count_below-returns-goal, split_branch-returns-clause-full-goal,
     merge_children-returns-clause-full-goal, impl-Branch-V-remove-in_bounds-value-goal,
     impl-Branch-V-remove-rebalance-requires-goal, impl-Branch-V-remove-returns-clause-was-goal,
     impl-Branch-V-remove-returns-clause-takes-goal, impl-Branch-V-remove-returns-clause-shrinks-goal,
     impl-Branch-V-remove-returns-clause-stays-goal, rebalance-returns-clause-full-goal, rebalance-in_bounds-value-goal,
-    rebalance-merge_children-requires-goal, rebalance-merge_children-then-j-gt0-requires-goal, impl-Branch-V-absorb-returns-then-len-gt64-clause-fills-goal, impl-Branch-V-insert-returns-then-len-gt64-clause-fills-goal,
-    impl-Branch-V-range-in_bounds-value-goal, impl-Branch-V-range-loop-i-init-goal,
-    impl-Branch-V-range-in_bounds-value-3-goal, impl-Branch-V-range-loop-i-preserved-goal,
-    impl-Branch-V-range-returns-goal
+    rebalance-merge_children-requires-goal, rebalance-merge_children-then-j-gt0-requires-goal, impl-Branch-V-absorb-returns-then-len-gt64-clause-fills-goal, impl-Branch-V-insert-returns-then-len-gt64-clause-fills-goal
 from Rattle.bplustree.crate.proofs.Branch use between-below, between-atleast, fenced-after, entries-take-next, fenced-view, atleast-lower
 from native.List use drop_of_length-le
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, take_at
@@ -352,56 +347,6 @@ impl-Leaf-V-remove-returns-clause-takes _ known =
   grind (absent, it.is, known.end-self)
 
 -- range.
-
-pub impl-Leaf-V-range-loop-i-init {𝓁} : impl-Leaf-V-range-loop-i-init-goal {𝓁}
-impl-Leaf-V-range-loop-i-init _ known =
-  let it = known.fields_of-self in
-  let s = known.search-i.result in
-  let belongs = known.search-i.ensures.value in
-  let from = between-from known.args.lo known.args.hi s it.keys it.values belongs.1
-        (same-take-length it.keys it.values s known.invariant_of-self.same_length) in
-  (belongs.0,
-   atleast-from known.args.lo (drop s it.keys) (ascending-drop s it.keys known.invariant_of-self.ascending) belongs.2,
-   ap (λ r. known.args.found.old ++ r) (sym from))
-
-pub impl-Leaf-V-range-loop-i-preserved {𝓁} : impl-Leaf-V-range-loop-i-preserved-goal {𝓁}
-impl-Leaf-V-range-loop-i-preserved _ known =
-  let it = known.fields_of-self in
-  let i = known.loop-i.i in
-  let inv = known.loop-i.invariant in
-  let k = known.element-value-2.value in
-  let v = known.element-value-3.value in
-  let at_k : get_elem? it.keys i ≡ Some k =
-        grind (known.deref-then-deref-hi.ensures.value, known.element-value-2.is) in
-  let at_v : get_elem? it.values i ≡ Some v =
-        grind (known.deref-then-deref-hi-2.ensures.value, known.element-value-3.is) in
-  let same_k : known.element-value.value ≡ k =
-        grind (known.deref.ensures.value, known.element-value.is, at_k) in
-  let at_least : AtLeast known.args.lo (k ∷ drop (i + 1) it.keys) = subst (AtLeast known.args.lo) (drop_next it.keys i at_k) inv.1 in
-  let step : between known.args.lo known.args.hi (zip (drop i it.keys) (drop i it.values))
-        ≡ (k, v) ∷ between known.args.lo known.args.hi (zip (drop (i + 1) it.keys) (drop (i + 1) it.values)) =
-        ap (between known.args.lo known.args.hi) (zip-drop-next i k v it.keys it.values at_k at_v)
-        ∙ grind (at_least.0, known.if-deref-hi.is, same_k) in
-  (grind (known.i.is, known.if-i-len.is, known.len.ensures.value),
-   subst (λ n. AtLeast known.args.lo (drop n it.keys)) (sym known.i.is) at_least.1,
-   grind (inv.2, step, known.push.ensures.value, append_assoc, known.i.is))
-
-pub impl-Leaf-V-range-returns {𝓁} : impl-Leaf-V-range-returns-goal {𝓁}
-impl-Leaf-V-range-returns _ known =
-  let it = known.fields_of-self in
-  let i = known.loop-i.i in
-  let lo = known.args.lo in
-  let hi = known.args.hi in
-  let none : between lo hi (zip (drop i it.keys) (drop i it.values)) ≡ [] = elim known.not-then-i-len.branch [
-    | inl way ↦ ap (between lo hi) (zip-drop-end i it.keys it.values (grind (way.if-i-len.is, known.len.ensures.value)))
-    | inr way ↦
-        let at_x : get_elem? it.keys i ≡ Some way.element-value.value =
-              grind (way.deref.ensures.value, way.element-value.is) in
-        between-none-above lo hi (drop i it.keys) (drop i it.values)
-          (atleast-from hi (drop i it.keys) (ascending-drop i it.keys known.invariant_of-self.ascending)
-            (starts-at hi i way.element-value.value it.keys at_x way.if-deref-hi.is))
-  ] in
-  grind (known.loop-i.invariant.2, none, append-nil, it.is)
 
 -- route
 
@@ -1314,75 +1259,6 @@ split_branch-returns-clause-fence _ known =
          (fenced-allover sep (drop (suc h) S) (drop (suc h) L) fd))))
 
 -- A branch's range starts at the child where `lo` goes, and stops at the first separator not below `hi`.
-pub impl-Branch-V-range-in_bounds-value {𝓁} : impl-Branch-V-range-in_bounds-value-goal {𝓁}
-impl-Branch-V-range-in_bounds-value _ known =
-  let it = known.fields_of-self in
-  grind (known.route-i.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-self.fenced,
-    known.deref.ensures.value)
-
-pub impl-Branch-V-range-loop-i-init {𝓁} : impl-Branch-V-range-loop-i-init-goal {𝓁}
-impl-Branch-V-range-loop-i-init _ known =
-  let it = known.fields_of-self in
-  let cs = it.children in
-  let f = known.invariant_of-self.fenced in
-  let lo = known.args.lo in
-  let hi = known.args.hi in
-  let j = known.route-i.result in
-  let c = known.element-value.value in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
-  let before = between-below lo hi (entries_of (take j cs))
-        (fenced-view 0 lo it.seps cs j f known.route-i.ensures.value).0 in
-  (grind (known.route-i.ensures.value.0, fenced-length 0 it.seps cs f),
-   grind (known.range.ensures.value, entries-take-next cs j c found,
-     between-append lo hi (entries_of (take j cs)) c.all, before, append-nil))
-
-pub impl-Branch-V-range-in_bounds-value-3 {𝓁} : impl-Branch-V-range-in_bounds-value-3-goal {𝓁}
-impl-Branch-V-range-in_bounds-value-3 _ known =
-  let it = known.fields_of-self in
-  grind (known.i.is, known.if-i-len.is, known.len.ensures.value,
-    fenced-length 0 it.seps it.children known.invariant_of-self.fenced, known.deref-then-deref-hi.ensures.value)
-
-pub impl-Branch-V-range-loop-i-preserved {𝓁} : impl-Branch-V-range-loop-i-preserved-goal {𝓁}
-impl-Branch-V-range-loop-i-preserved _ known =
-  let it = known.fields_of-self in
-  let cs = it.children in
-  let lo = known.args.lo in
-  let hi = known.args.hi in
-  let i0 = known.loop-i.i in
-  let c = known.element-value-3.value in
-  let ir : known.i.result ≡ suc i0 = grind (known.i.is) in
-  let found : get_elem? cs known.i.result ≡ Some c =
-        grind (known.deref-then-deref-hi.ensures.value, known.element-value-3.is) in
-  let step : entries_of (take (suc known.i.result) cs) ≡ entries_of (take (suc i0) cs) ++ c.all =
-        entries-take-next cs known.i.result c found ∙ ap (λ n. entries_of (take n cs) ++ c.all) ir in
-  (grind (known.i.is, known.if-i-len.is, known.len.ensures.value,
-     fenced-length 0 it.seps cs known.invariant_of-self.fenced),
-   grind (known.range-then-deref-hi.ensures.value, known.loop-i.invariant.1, step, append_assoc,
-     between-append lo hi (entries_of (take (suc i0) cs)) c.all))
-
-pub impl-Branch-V-range-returns {𝓁} : impl-Branch-V-range-returns-goal {𝓁}
-impl-Branch-V-range-returns _ known =
-  let it = known.fields_of-self in
-  let S = it.seps in
-  let cs = it.children in
-  let f = known.invariant_of-self.fenced in
-  let lo = known.args.lo in
-  let hi = known.args.hi in
-  let i0 = known.loop-i.i in
-  let rest : between lo hi (entries_of (drop (suc i0) cs)) ≡ [] = elim known.not-then-i-len.branch [
-    | inl way ↦ ap (λ r. between lo hi (entries_of r))
-        (drop_of_length-le cs {i = suc i0}
-          (grind (way.if-i-len.is, known.len.ensures.value, fenced-length 0 S cs f)))
-    | inr way ↦
-        let s = way.element-value-2.value in
-        let found : get_elem? S i0 ≡ Some s = grind (way.deref-then-i-len.ensures.value, way.element-value-2.is) in
-        between-atleast lo hi (entries_of (drop (suc i0) cs))
-          (atleast-lower s hi (keys_of (entries_of (drop (suc i0) cs))) (fenced-after 0 S cs i0 s f found)
-            way.if-deref-hi.is)
-  ] in
-  grind (known.loop-i.invariant.1, it.is, entries-take-drop (suc i0) cs,
-    between-append lo hi (entries_of (take (suc i0) cs)) (entries_of (drop (suc i0) cs)), rest, append-nil)
-
 pub split_branch-returns-clause-even {𝓁} : split_branch-returns-clause-even-goal {𝓁}
 split_branch-returns-clause-even _ known =
   let S = known.args.seps.old in
@@ -2277,10 +2153,6 @@ pub impl-Branch-V-remove-route-j-requires {𝓁} : impl-Branch-V-remove-route-j-
 impl-Branch-V-remove-route-j-requires _ known =
   fenced-rising 0 known.fields_of-self.seps known.fields_of-self.children known.invariant_of-self.fenced
 
-pub impl-Branch-V-range-route-i-requires {𝓁} : impl-Branch-V-range-route-i-requires-goal {𝓁}
-impl-Branch-V-range-route-i-requires _ known =
-  fenced-rising 0 known.fields_of-self.seps known.fields_of-self.children known.invariant_of-self.fenced
-
 pub route-loop-i-preserved {𝓁} : route-loop-i-preserved-goal {𝓁}
 route-loop-i-preserved known =
   let xs = known.args.seps.now in
@@ -2338,24 +2210,24 @@ count_below-returns known =
 -- ---- The cursor
 
 
-pub impl-BPlusTreeMap-V-cursor-route-j-requires {𝓁} : impl-BPlusTreeMap-V-cursor-route-j-requires-goal {𝓁}
-impl-BPlusTreeMap-V-cursor-route-j-requires _ known =
+pub impl-BPlusTreeMap-V-range-route-j-requires {𝓁} : impl-BPlusTreeMap-V-range-route-j-requires-goal {𝓁}
+impl-BPlusTreeMap-V-range-route-j-requires _ known =
   fenced-rising 0 known.fields_of-branch.seps known.fields_of-branch.children known.invariant_of-branch.fenced
 
-pub impl-BPlusTreeMap-V-cursor-in_bounds-value {𝓁} : impl-BPlusTreeMap-V-cursor-in_bounds-value-goal {𝓁}
-impl-BPlusTreeMap-V-cursor-in_bounds-value _ known =
+pub impl-BPlusTreeMap-V-range-in_bounds-value {𝓁} : impl-BPlusTreeMap-V-range-in_bounds-value-goal {𝓁}
+impl-BPlusTreeMap-V-range-in_bounds-value _ known =
   let it = known.fields_of-branch in
   grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
     known.deref-node.ensures.value)
 
-pub impl-BPlusTreeMap-V-cursor-index-in-Branch-requires {𝓁} : impl-BPlusTreeMap-V-cursor-index-in-Branch-requires-goal {𝓁}
-impl-BPlusTreeMap-V-cursor-index-in-Branch-requires _ known =
+pub impl-BPlusTreeMap-V-range-index-in-Branch-requires {𝓁} : impl-BPlusTreeMap-V-range-index-in-Branch-requires-goal {𝓁}
+impl-BPlusTreeMap-V-range-index-in-Branch-requires _ known =
   let it = known.fields_of-branch in
   grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
     known.deref-in-Branch.ensures.value)
 
-pub impl-BPlusTreeMap-V-cursor-loop-node-preserved {𝓁} : impl-BPlusTreeMap-V-cursor-loop-node-preserved-goal {𝓁}
-impl-BPlusTreeMap-V-cursor-loop-node-preserved g known =
+pub impl-BPlusTreeMap-V-range-loop-node-preserved {𝓁} : impl-BPlusTreeMap-V-range-loop-node-preserved-goal {𝓁}
+impl-BPlusTreeMap-V-range-loop-node-preserved g known =
   let it = known.fields_of-branch in
   let seps = it.seps in
   let cs = it.children in
@@ -2391,8 +2263,8 @@ impl-BPlusTreeMap-V-cursor-loop-node-preserved g known =
       × Capped None T × UnderCap (cap_of None T) c) stack_is
     (inv.0 ∙ grind (node_is, same), atleast, capped, child_cap)
 
-pub impl-BPlusTreeMap-V-cursor-loop-node-init {𝓁} : impl-BPlusTreeMap-V-cursor-loop-node-init-goal {𝓁}
-impl-BPlusTreeMap-V-cursor-loop-node-init _ known =
+pub impl-BPlusTreeMap-V-range-loop-node-init {𝓁} : impl-BPlusTreeMap-V-range-loop-node-init-goal {𝓁}
+impl-BPlusTreeMap-V-range-loop-node-init _ known =
   let lo = known.args.lo in
   let hi = known.args.hi in
   let root = known.fields_of-self.root in
@@ -2400,8 +2272,8 @@ impl-BPlusTreeMap-V-cursor-loop-node-init _ known =
       × Capped None T × UnderCap (cap_of None T) root) known.new-stack.ensures.value
     (grind (append-nil root.all), tt, tt, tt)
 
-pub impl-BPlusTreeMap-V-cursor-returns-in-Leaf {𝓁} : impl-BPlusTreeMap-V-cursor-returns-in-Leaf-goal {𝓁}
-impl-BPlusTreeMap-V-cursor-returns-in-Leaf _ known =
+pub impl-BPlusTreeMap-V-range-returns-in-Leaf {𝓁} : impl-BPlusTreeMap-V-range-returns-in-Leaf-goal {𝓁}
+impl-BPlusTreeMap-V-range-returns-in-Leaf _ known =
   let lo = known.args.lo in
   let hi = known.args.hi in
   let inv = known.loop-node.invariant in

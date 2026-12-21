@@ -24,7 +24,7 @@ impl Timed for BPlusTreeMap<u64> {
     fn make() -> Self { BPlusTreeMap::new() }
     fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
     fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
-    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.range(lo, hi) }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.range(lo, hi).map(|(k, v)| (*k, *v)).collect() }
     fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
     fn size(&self) -> usize { self.len() }
 }
@@ -227,7 +227,7 @@ fn lookups<M: Timed>(name: &str, keys: &Vec<u64>) {
     println!("{name:14} get      {:8} ns/op", best / (keys.len() as u64));
 }
 
-/// Sums the values over ranges of `width` keys, the best of three passes, in each of three ways.
+/// Sums the values over ranges of `width` keys, the best of three passes, on this map and on `BTreeMap`.
 #[unconfined]
 fn cursors(keys: &Vec<u64>, n: u64) {
     let mut ours: BPlusTreeMap<u64> = BPlusTreeMap::new();
@@ -238,7 +238,7 @@ fn cursors(keys: &Vec<u64>, n: u64) {
     }
     for width in [100u64, 10_000u64] {
         let count = (n / width) as usize;
-        for way in ["copied", "cursor", "BTreeMap"] {
+        for way in ["ours", "BTreeMap"] {
             let mut best = u64::MAX;
             let mut check: u64 = 0;
             for _ in 0..3 {
@@ -247,12 +247,8 @@ fn cursors(keys: &Vec<u64>, n: u64) {
                 let mut lo = 0;
                 while lo + width <= n {
                     let hi = lo + width;
-                    if way == "copied" {
-                        for (_, v) in ours.range(lo, hi).iter() {
-                            sum = sum.wrapping_add(*v);
-                        }
-                    } else if way == "cursor" {
-                        let mut it = ours.cursor(lo, hi);
+                    if way == "ours" {
+                        let mut it = ours.range(lo, hi);
                         while let Some((_, v)) = it.next() {
                             sum = sum.wrapping_add(*v);
                         }
@@ -288,7 +284,7 @@ fn main() {
         return;
     }
     if env::args().nth(2).is_some_and(|mode| mode == "cursor") {
-        // `bench N cursor`: sums over ranges, copied into a Vec, and through the cursor.
+        // `bench N cursor`: sums over ranges, walking each map's range iterator.
         let keys = shuffled(n);
         cursors(&keys, n);
         return;
