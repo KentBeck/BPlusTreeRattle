@@ -6,6 +6,8 @@
 
 use core::marker::Model;
 
+mod page;
+
 /// A leaf: parallel lists of keys and values, whose keys ascend.
 #[derive(Drop)]
 struct Leaf<V> {

@@ -1,0 +1,81 @@
+-- A page: `PAGE` bytes, slotted. The header holds the count of cells, `top` (where the cells start) and the garbage
+-- (bytes of cells no slot names any more). Then a slot of two bytes per cell, in key order, giving where the cell
+-- starts. A cell is the key's length and the value's length (two bytes each), the key, the value. Cells grow down
+-- from the end. Numbers are little endian. A page's model is its list of cells, (key, value).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], drop, length, take, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ⊤
+
+abbrev pub PAGE : ℕ
+PAGE = 4096
+
+abbrev pub HDR : ℕ
+HDR = 8
+
+-- The byte at `i`, or 0 past the end.
+abbrev pub byte_at : List ℕ → ℕ → ℕ
+byte_at [] _ = 0
+byte_at (b ∷ _) zero = b
+byte_at (_ ∷ bs) (suc i) = byte_at bs i
+
+-- The two bytes at `at`, little endian.
+abbrev pub u16_at : List ℕ → ℕ → ℕ
+u16_at bs at = byte_at bs at + 256 * byte_at bs (suc at)
+
+abbrev pub slice : List ℕ → ℕ → ℕ → List ℕ
+slice bs from len = take len (drop from bs)
+
+abbrev pub count_of : List ℕ → ℕ
+count_of bs = u16_at bs 0
+
+abbrev pub top_of : List ℕ → ℕ
+top_of bs = u16_at bs 2
+
+abbrev pub garbage_of : List ℕ → ℕ
+garbage_of bs = u16_at bs 4
+
+abbrev pub slot_at : List ℕ → ℕ → ℕ
+slot_at bs i = u16_at bs (HDR + 2 * i)
+
+abbrev pub klen_at : List ℕ → ℕ → ℕ
+klen_at bs off = u16_at bs off
+
+abbrev pub vlen_at : List ℕ → ℕ → ℕ
+vlen_at bs off = u16_at bs (off + 2)
+
+abbrev pub key_at : List ℕ → ℕ → List ℕ
+key_at bs off = slice bs (off + 4) (klen_at bs off)
+
+abbrev pub value_at : List ℕ → ℕ → List ℕ
+value_at bs off = slice bs (off + 4 + klen_at bs off) (vlen_at bs off)
+
+-- The bytes the cell at `off` takes.
+abbrev pub cell_size : List ℕ → ℕ → ℕ
+cell_size bs off = 4 + klen_at bs off + vlen_at bs off
+
+-- The `n` cells named by the slots from `i` on.
+abbrev pub cells_from : List ℕ → ℕ → ℕ → List (List ℕ × List ℕ)
+cells_from _ _ zero = []
+cells_from bs i (suc n) = (key_at bs (slot_at bs i), value_at bs (slot_at bs i)) ∷ cells_from bs (suc i) n
+
+-- A page's cells, in slot order.
+abbrev pub cells_of : List ℕ → List (List ℕ × List ℕ)
+cells_of bs = cells_from bs 0 (count_of bs)
+
+-- The bytes some cells take in a page, slots included.
+abbrev pub weight : List (List ℕ × List ℕ) → ℕ
+weight [] = 0
+weight (e ∷ es) = 6 + length e.0 + length e.1 + weight es
+
+-- The `n` slots from `i` on name cells that lie between `top` and the end of the page.
+abbrev pub CellsIn : List ℕ → ℕ → ℕ → ℕ → Type 0
+CellsIn _ _ _ zero = ⊤
+CellsIn bs top i (suc n) = (top ≤ slot_at bs i) × (slot_at bs i + cell_size bs (slot_at bs i) ≤ PAGE) × CellsIn bs top (suc i) n
+
+-- The bytes make a page: the slots end before the cells start, every cell lies in the cell area, and the garbage
+-- counts what of that area no cell takes.
+abbrev pub WellFormed : List ℕ → Type 0
+WellFormed bs =
+  (length bs ≡ PAGE) × (HDR + 2 * count_of bs ≤ top_of bs) × (top_of bs ≤ PAGE)
+    × CellsIn bs (top_of bs) 0 (count_of bs)
+    × (garbage_of bs + weight (cells_of bs) ≡ PAGE - top_of bs + 2 * count_of bs)

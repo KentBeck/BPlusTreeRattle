@@ -1,0 +1,48 @@
+//! A page of bytes: a node's entries, opaque from outside, with no pointers inside. See `specs/Page.antt` for the
+//! layout. Contracts see a page as its list of cells, (key, value), both byte strings.
+
+use core::marker::Model;
+
+const PAGE: usize = 4096;
+const HDR: usize = 8;
+
+#[derive(Drop)]
+pub(crate) struct Page {
+    bytes: Vec<u8>,
+    ghost formed: { specs.page.WellFormed bytes },
+}
+
+impl Model for Page {
+    ghost Value = { List (List ℕ × List ℕ) };
+    ghost Page = { λ bytes. specs.page.cells_of bytes };
+}
+
+/// The two bytes at `at`, little endian.
+#[total]
+fn rd(bytes: &Vec<u8>, at: usize) -> usize
+    requires { at + 1 < length bytes.now }
+    ensures { result ≡ specs.page.u16_at bytes.now at }
+{
+    (bytes[at] as usize) + (bytes[at + 1] as usize) * 256
+}
+
+impl Page {
+    /// A page with no cells.
+    #[total]
+    pub(crate) fn new() -> Page
+        ensures { result ≡ [] }
+    {
+        let mut bytes: Vec<u8> = Vec::zeroed(PAGE);
+        // `top` is 4096: no cells yet.
+        bytes[3] = 16;
+        Page { bytes }
+    }
+
+    /// How many cells the page holds.
+    #[total]
+    pub(crate) fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        rd(&self.bytes, 0)
+    }
+}

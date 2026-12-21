@@ -1,0 +1,64 @@
+-- A page's bytes and its cells: reading the layout, and the goals of `src/page.rt`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Page ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, None, Some, [], length, refl, ℕ, ◌∷◌, ◌≡◌
+from native.List use get_elem?, replicate, set
+from std.Path use subst⁻¹
+from Rattle.bplustree.contracts use page-Page-make-Page
+from Rattle.bplustree.specs.Page use WellFormed, byte_at, cells_from, cells_of, count_of, u16_at
+from Rattle.bplustree.crate.needs use
+    page-rd-returns-goal, page-impl-Page-new-invariant_of-result-goal, page-impl-Page-new-returns-goal,
+    page-impl-Page-len-returns-goal
+
+-- ---- Reading bytes
+
+pub byte-at-elem : (bs : List ℕ) (i b : ℕ) → get_elem? bs i ≡ Some b → byte_at bs i ≡ b
+byte-at-elem [] _ _ e = absurd (grind only e)
+byte-at-elem (_ ∷ _) zero _ e = grind only e
+byte-at-elem (_ ∷ bs) (suc i) b e = byte-at-elem bs i b e
+
+pub length-cells-from : (bs : List ℕ) (i n : ℕ) → length (cells_from bs i n) ≡ n
+length-cells-from _ _ zero = refl
+length-cells-from bs i (suc n) = grind only (length-cells-from bs (suc i) n)
+
+-- A fresh page: all zeros but `top`, which is 4096.
+pub fresh : WellFormed (set (replicate 4096 0) 3 16)
+unfolding replicate
+fresh = grind
+
+pub fresh-empty : cells_of (set (replicate 4096 0) 3 16) ≡ []
+unfolding replicate
+fresh-empty = grind
+
+-- ---- Goals
+
+pub page-rd-returns {𝓁} : page-rd-returns-goal {𝓁}
+page-rd-returns known =
+  let bs = known.args.bytes.now in
+  let at = known.args.at in
+  let lo : byte_at bs at ≡ known.element-value.value =
+        byte-at-elem bs at _ (grind (known.deref.ensures.value, known.element-value.is)) in
+  let hi : byte_at bs (suc at) ≡ known.element-value-2.value =
+        byte-at-elem bs (suc at) _ (grind (known.deref-2.ensures.value, known.element-value-2.is)) in
+  grind (lo, hi)
+
+pub page-impl-Page-new-invariant_of-result {𝓁} : page-impl-Page-new-invariant_of-result-goal {𝓁}
+page-impl-Page-new-invariant_of-result known =
+  let bs : known.borrow-deref_mut.new ≡ set (replicate 4096 0) 3 16 =
+        grind (known.zeroed-bytes.ensures.elements, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
+          known.end-value) in
+  record { formed = subst⁻¹ WellFormed bs fresh }
+
+pub page-impl-Page-new-returns {𝓁} : page-impl-Page-new-returns-goal {𝓁}
+page-impl-Page-new-returns known =
+  let bs : known.borrow-deref_mut.new ≡ set (replicate 4096 0) 3 16 =
+        grind (known.zeroed-bytes.ensures.elements, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
+          known.end-value) in
+  subst⁻¹ (λ b. page-Page-make-Page {𝓁} b ≡ []) bs fresh-empty
+
+pub page-impl-Page-len-returns {𝓁} : page-impl-Page-len-returns-goal {𝓁}
+page-impl-Page-len-returns known =
+  grind (known.rd.ensures.value, known.fields_of-self.is, length-cells-from known.fields_of-self.bytes 0 (count_of known.fields_of-self.bytes))
