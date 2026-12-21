@@ -1,6 +1,6 @@
 //! A B+ tree map from `u64` keys to `u64` values.
 //!
-//! For now the map is one branch over leaves. A leaf splits when it is too full; the branch doesn't split yet.
+//! A leaf splits when it is too full, and its parent takes the new half. Branches don't split yet.
 
 #![targets("x86_64-linux")]
 
@@ -120,73 +120,133 @@ impl Leaf {
 /// A leaf splits when it has more entries than this.
 const MOST: usize = 8;
 
-/// Leaves and the separators between them. Separator `i` is above every key in leaf `i`, and at most every key
-/// in the leaves after it.
+/// A node of the tree: a leaf, or a branch over other nodes.
+#[derive(Drop)]
+enum Node {
+    Leaf(Leaf),
+    Branch(Branch),
+}
+
+/// Contracts see a node as its entries in order, the separators in it and below it, and its size.
+impl Model for Node {
+    ghost Value = { specs.Node };
+    ghost Leaf = { λ leaf. specs.leaf_node leaf };
+    ghost Branch = { λ branch. branch };
+    ghost any = { specs.leaf_node [] };
+}
+
+/// Children and the separators between them. Separator `i` is above every key and separator in child `i`, and
+/// at most every key and separator in the children after it.
 #[derive(Drop)]
 struct Branch {
     seps: Vec<u64>,
-    leaves: Vec<Leaf>,
-    ghost fenced: { specs.Fenced 0 seps leaves },
+    children: Vec<Node>,
+    ghost fenced: { specs.Fenced 0 seps children },
 }
 
-/// Contracts see a branch as its leaves' entries, in order.
 impl Model for Branch {
-    ghost Value = { List (ℕ × ℕ) };
-    ghost Branch = { λ seps leaves. specs.concat leaves };
+    ghost Value = { specs.Node };
+    ghost Branch = { λ seps children. specs.branch_node seps children };
+    ghost any = { specs.leaf_node [] };
 }
 
-impl Branch {
-    #[total]
-    fn new() -> Branch
-        ensures { result ≡ [] }
-    {
-        let mut leaves = Vec::new();
-        leaves.push(Leaf::new());
-        Branch { seps: Vec::new(), leaves }
-    }
-
+impl Node {
     #[total]
     fn get(&self, key: u64) -> Option<u64>
-        ensures { result ≡ specs.find self.now key }
+        ensures { result ≡ specs.find self.now.all key }
     {
-        let j = route(&self.seps, key);
-        self.leaves[j].get(key)
+        match self {
+            Node::Leaf(leaf) => leaf.get(key),
+            Node::Branch(branch) => {
+                let j = route(&branch.seps, key);
+                branch.children[j].get(key)
+            }
+        }
     }
 
-    /// Returns the value that `key` had.
-    fn insert(&mut self, key: u64, value: u64) -> Option<u64>
-        ensures was { result ≡ specs.find self.old key }
-        ensures puts { self.new ≡ specs.put key value self.old }
-        ensures grows { length self.new ≡ specs.grown result (length self.old) }
+    /// Returns the value that `key` had, and, if the node grew too full, a separator and the node split off it.
+    fn insert(&mut self, key: u64, value: u64) -> (Option<u64>, Option<(u64, Node)>)
+        ensures was { result.0 ≡ specs.find self.old.all key }
+        ensures puts { specs.joined self.new result.1 ≡ specs.put key value self.old.all }
+        ensures grows { length (specs.joined self.new result.1) ≡ specs.grown result.0 (length self.old.all) }
+        ensures stays { specs.Splits key self.old self.new result.1 }
     {
-        let j = route(&self.seps, key);
-        let was = self.leaves[j].insert(key, value);
-        if self.leaves[j].len() > MOST {
-            let (sep, right) = self.leaves[j].split();
-            self.leaves.insert(j + 1, right);
-            self.seps.insert(j, sep);
+        match self {
+            Node::Leaf(leaf) => {
+                let was = leaf.insert(key, value);
+                if leaf.len() > MOST {
+                    let (sep, right) = leaf.split();
+                    return (was, Some((sep, Node::Leaf(right))));
+                }
+                (was, None)
+            }
+            Node::Branch(branch) => branch.insert(key, value),
         }
-        was
     }
 
     /// Returns the value that `key` had.
     fn remove(&mut self, key: u64) -> Option<u64>
-        ensures was { result ≡ specs.find self.old key }
-        ensures takes { self.new ≡ specs.without key self.old }
-        ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
+        ensures was { result ≡ specs.find self.old.all key }
+        ensures takes { self.new.all ≡ specs.without key self.old.all }
+        ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
+        ensures stays { specs.Stays key self.old self.new }
     {
-        let j = route(&self.seps, key);
-        self.leaves[j].remove(key)
+        match self {
+            Node::Leaf(leaf) => leaf.remove(key),
+            Node::Branch(branch) => branch.remove(key),
+        }
     }
 
-    /// The entries whose keys are at least `lo` and below `hi`, in key order. For now it asks every leaf.
+    /// The entries whose keys are at least `lo` and below `hi`, in key order.
     fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
-        ensures { result ≡ specs.between lo hi self.now }
+        ensures { result ≡ specs.between lo hi self.now.all }
+    {
+        match self {
+            Node::Leaf(leaf) => leaf.range(lo, hi),
+            Node::Branch(branch) => branch.range(lo, hi),
+        }
+    }
+}
+
+impl Branch {
+    /// Returns the value that `key` had. A child that splits leaves one more child here.
+    fn insert(&mut self, key: u64, value: u64) -> (Option<u64>, Option<(u64, Node)>)
+        ensures was { result.0 ≡ specs.find self.old.all key }
+        ensures puts { specs.joined self.new result.1 ≡ specs.put key value self.old.all }
+        ensures grows { length (specs.joined self.new result.1) ≡ specs.grown result.0 (length self.old.all) }
+        ensures stays { specs.Splits key self.old self.new result.1 }
+    {
+        let j = route(&self.seps, key);
+        let (was, split) = self.children[j].insert(key, value);
+        match split {
+            Some((sep, right)) => {
+                self.children.insert(j + 1, right);
+                self.seps.insert(j, sep);
+            }
+            None => {}
+        }
+        (was, None)
+    }
+
+    /// Returns the value that `key` had.
+    fn remove(&mut self, key: u64) -> Option<u64>
+        ensures was { result ≡ specs.find self.old.all key }
+        ensures takes { self.new.all ≡ specs.without key self.old.all }
+        ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
+        ensures stays { specs.Stays key self.old self.new }
+    {
+        let j = route(&self.seps, key);
+        self.children[j].remove(key)
+    }
+
+    /// The entries whose keys are at least `lo` and below `hi`, in key order. For now it asks every child.
+    fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
+        ensures { result ≡ specs.between lo hi self.now.all }
     {
         let mut found = Vec::new();
         let mut i = 0;
-        while i < self.leaves.len() {
-            let mut part = self.leaves[i].range(lo, hi);
+        while i < self.children.len() {
+            let mut part = self.children[i].range(lo, hi);
             found.append(&mut part);
             i += 1;
         }
@@ -197,15 +257,15 @@ impl Branch {
 /// A map from `u64` keys to `u64` values, kept in key order.
 #[derive(Drop)]
 pub struct BPlusTreeMap {
-    root: Branch,
+    root: Node,
     count: usize,
-    ghost counts: { count ≡ length root },
+    ghost counts: { count ≡ length root.all },
 }
 
 /// Contracts see a map as the list of its entries, (key, value), whose keys ascend.
 impl Model for BPlusTreeMap {
     ghost Value = { List (ℕ × ℕ) };
-    ghost BPlusTreeMap = { λ root count. root };
+    ghost BPlusTreeMap = { λ root count. root.all };
 }
 
 impl BPlusTreeMap {
@@ -213,7 +273,7 @@ impl BPlusTreeMap {
     pub fn new() -> BPlusTreeMap
         ensures { result ≡ [] }
     {
-        BPlusTreeMap { root: Branch::new(), count: 0 }
+        BPlusTreeMap { root: Node::Leaf(Leaf::new()), count: 0 }
     }
 
     #[total]
@@ -243,7 +303,14 @@ impl BPlusTreeMap {
         ensures puts { self.new ≡ specs.put key value self.old }
         ensures grows { length self.new ≡ specs.grown result (length self.old) }
     {
-        let was = self.root.insert(key, value);
+        let (was, split) = self.root.insert(key, value);
+        match split {
+            Some((sep, right)) => {
+                let left = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
+                self.root = Node::Branch(new_root(left, sep, right));
+            }
+            None => {}
+        }
         if was.is_none() {
             self.count = one_more(self.count);
         }
@@ -269,6 +336,19 @@ impl BPlusTreeMap {
     {
         self.root.range(lo, hi)
     }
+}
+
+/// A root over the two halves of the old one.
+fn new_root(left: Node, sep: u64, right: Node) -> Branch
+    requires { specs.Under sep left × specs.Over sep right }
+    ensures { result.all ≡ left.all ++ right.all }
+{
+    let mut seps = Vec::new();
+    seps.push(sep);
+    let mut children = Vec::new();
+    children.push(left);
+    children.push(right);
+    Branch { seps, children }
 }
 
 /// One more than `count`. No map can have that many entries, so reaching the limit means memory ran out.

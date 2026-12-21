@@ -4,18 +4,18 @@ A B+ tree map written in [Rattle](https://github.com/anthropics/rattle), with co
 
 ## Status
 
-The map is one branch over leaves, with `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms. A leaf holds sorted `Vec`s of `u64` keys and values, and splits in two when it has more than 8 entries. The branch keeps the leaves in order with a separator between each pair. It doesn't split yet, so the tree is at most two levels deep. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
+The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms. A node is a leaf or a branch. A leaf holds sorted `Vec`s of `u64` keys and values, and splits in two when it has more than 8 entries; its parent takes the new half, and a root that splits gets a new root above it. A branch keeps its children in order with a separator between each pair. Branches don't split yet. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
 
 - `get(k)` is the value at `k` in that list.
 - `insert(k, v)` returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
 - `remove(k)` returns the removed value, leaves exactly the old list without `k`'s entry, and shrinks `len` by one exactly when `k` was there.
-- `range(lo, hi)` returns exactly the entries with `lo ≤ key < hi`, in key order. For now it asks every leaf; within a leaf it starts where `lo` belongs and stops at the first key that isn't below `hi`.
+- `range(lo, hi)` returns exactly the entries with `lo ≤ key < hi`, in key order. For now it asks every child; within a leaf it starts where `lo` belongs and stops at the first key that isn't below `hi`.
 - `len()` is the list's length, and `is_empty()` says whether it's zero.
 
 Invariants that hold after every operation:
 
 - Each leaf's keys ascend, and it has as many values as keys.
-- The separators fence the leaves: every key in a leaf is at least the separator before it and below the one after it, and there is one more leaf than separators. So `get`, `insert` and `remove` look in one leaf.
+- In each branch the separators fence the children: every key and separator in a child is at least the separator before it and below the one after it, and there is one more child than separators. So `get`, `insert` and `remove` go down one path.
 - The map's stored count is the number of entries, so `len` takes constant time. See `CLAUDE.md` for the plan.
 
 ## Building

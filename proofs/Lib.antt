@@ -60,21 +60,27 @@ from Rattle.bplustree.crate.proofs.Entries use zip-append
 from native.List use take-append-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop
 from Rattle.bplustree.crate.needs use
-    impl-Branch-get-in_bounds-value-goal, impl-Branch-get-returns-goal,
+    impl-Node-get-in_bounds-value-goal, impl-Node-get-get-in-Branch-smaller-goal, impl-Node-get-returns-goal,
+    impl-Node-insert-returns-then-len-gt8-clause-stays-goal, impl-Node-insert-returns-clause-stays-goal,
+    impl-Node-remove-returns-clause-stays-goal,
     impl-Branch-insert-in_bounds-value-goal, impl-Branch-insert-invariant_of-self-goal,
     impl-Branch-insert-returns-clause-was-goal, impl-Branch-insert-returns-clause-puts-goal,
-    impl-Branch-insert-returns-clause-grows-goal,
+    impl-Branch-insert-returns-clause-grows-goal, impl-Branch-insert-returns-clause-stays-goal,
     impl-Branch-remove-in_bounds-value-goal, impl-Branch-remove-invariant_of-self-goal,
     impl-Branch-remove-returns-clause-was-goal, impl-Branch-remove-returns-clause-takes-goal,
-    impl-Branch-remove-returns-clause-shrinks-goal,
-    impl-Branch-range-loop-i-preserved-goal, impl-Branch-range-returns-goal
+    impl-Branch-remove-returns-clause-shrinks-goal, impl-Branch-remove-returns-clause-stays-goal,
+    impl-Branch-range-loop-i-preserved-goal, impl-Branch-range-returns-goal,
+    new_root-invariant_of-result-goal, new_root-returns-goal
 from Rattle.bplustree.crate.proofs.Branch use
-    Stays, between-append, concat-set-length, concat-snoc, concat-split, fenced-find, fenced-length, fenced-put,
-    fenced-set, fenced-split, fenced-without, find-some-length, grown-swap, shrunk-swap, stays-put, stays-without
-from Rattle.bplustree.specs use Fenced, concat, find, put, without
-from native.List use take-length, take_of_length-le
-from Rattle.bplustree.specs use Leads
+    atleast-zero, branch-stays-set, branch-stays-split, between-append, entries-set, entries-set-length,
+    entries-snoc, entries-split, entries-split-length, fenced-find, fenced-length, fenced-put, fenced-set,
+    fenced-split, fenced-without, find-some-length, grown-swap, leaf-splits, shrunk-swap, size-at, splits-at,
+    stays-at, stays-put, stays-without
+from Rattle.bplustree.specs use Fenced, Splits, Stays, branch_node, entries_of, find, joined, leaf_node, put, without
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use take_of_length-le
 from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use refl
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, elements, lengths, at_front, at_back, at_take, at_set_same, at_set_other)
@@ -457,33 +463,86 @@ impl-Leaf-split-returns-clause-above known =
     (atleast-from first (drop h it.keys) (ascending-drop h it.keys known.invariant_of-self.ascending)
       (starts-at first h first it.keys found (omega)))
 
--- The branch's get, insert and remove go to one leaf.
 
-pub impl-Branch-get-in_bounds-value {𝓁} : impl-Branch-get-in_bounds-value-goal {𝓁}
-impl-Branch-get-in_bounds-value known =
-  let it = known.fields_of-self in
-  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.leaves known.invariant_of-self.fenced,
+-- A node: a leaf, or a branch that sends each key to one child.
+
+pub impl-Node-get-in_bounds-value {𝓁} : impl-Node-get-in_bounds-value-goal {𝓁}
+impl-Node-get-in_bounds-value known =
+  let it = known.fields_of-branch in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
     known.deref.ensures.value)
 
-pub impl-Branch-get-returns {𝓁} : impl-Branch-get-returns-goal {𝓁}
-impl-Branch-get-returns known =
-  let it = known.fields_of-self in
-  let found : get_elem? it.leaves known.route-j.result ≡ Some known.element-value.value =
+pub impl-Node-get-get-in-Branch-smaller {𝓁} : impl-Node-get-get-in-Branch-smaller-goal {𝓁}
+impl-Node-get-get-in-Branch-smaller known = λ _.
+  let it = known.fields_of-branch in
+  let found : get_elem? it.children known.route-j.result ≡ Some known.element-value.value =
         grind (known.deref.ensures.value, known.element-value.is) in
-  grind (fenced-find 0 known.args.key it.seps it.leaves known.route-j.result known.element-value.value
-      known.invariant_of-self.fenced known.route-j.ensures.value found,
-    known.get.ensures.value, it.is)
+  grind (size-at it.children known.route-j.result known.element-value.value found, known.in-Branch.is, it.is)
+
+pub impl-Node-get-returns {𝓁} : impl-Node-get-returns-goal {𝓁}
+impl-Node-get-returns known = elim known.match-self.branch [
+  | inl way ↦ grind (way.get.ensures.value, way.value-is, way.in-Leaf.is)
+  | inr way ↦
+      let it = way.fields_of-branch in
+      let found : get_elem? it.children way.route-j.result ≡ Some way.element-value.value =
+            grind (way.deref.ensures.value, way.element-value.is) in
+      grind (way.get-in-Branch.ensures.value, way.value-is, way.in-Branch.is, it.is,
+        fenced-find 0 known.args.key it.seps it.children way.route-j.result way.element-value.value
+          way.invariant_of-branch.fenced way.route-j.ensures.value found)
+]
+
+pub impl-Node-insert-returns-then-len-gt8-clause-stays {𝓁} : impl-Node-insert-returns-then-len-gt8-clause-stays-goal {𝓁}
+impl-Node-insert-returns-then-len-gt8-clause-stays known =
+  let key = known.args.key in
+  let l = known.in-Leaf.field-0 in
+  let m = known.borrow-insert.new in
+  let a = known.borrow-leaf.new in
+  let sep = known.split-sep.result.0 in
+  let r = known.split-sep.result.1 in
+  let stays : Stays key (leaf_node l) (leaf_node m) =
+        subst⁻¹ (λ y. Stays key (leaf_node l) (leaf_node y)) known.insert-was.ensures.puts
+          (stays-put key known.args.value l) in
+  let done : Splits key (leaf_node l) (leaf_node a) (Some (sep, leaf_node r)) =
+        (leaf-splits key sep l m a r stays known.split-sep.ensures.parts known.split-sep.ensures.first,
+         (known.split-sep.ensures.below, tt), (known.split-sep.ensures.above, tt)) in
+  splits-at key {v = Some (sep, leaf_node r)} known.in-Leaf.is known.end-self done
+
+pub impl-Node-insert-returns-clause-stays {𝓁} : impl-Node-insert-returns-clause-stays-goal {𝓁}
+impl-Node-insert-returns-clause-stays known =
+  let key = known.args.key in
+  elim known.match-self.branch [
+    | inl way ↦
+        let l = way.in-Leaf.field-0 in
+        let m = way.borrow-insert.new in
+        let stays : Stays key (leaf_node l) (leaf_node m) =
+              subst⁻¹ (λ y. Stays key (leaf_node l) (leaf_node y)) way.insert-was.ensures.puts
+                (stays-put key known.args.value l) in
+        let new : known.args.self.new ≡ leaf_node m = grind (known.end-self, way.self-is, way.end-leaf) in
+        subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) way.value-is
+          (stays-at key way.in-Leaf.is new stays)
+    | inr way ↦
+        subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) way.value-is
+          (splits-at key way.in-Branch.is (known.end-self ∙ way.self-is) way.insert.ensures.stays)
+  ]
+
+pub impl-Node-remove-returns-clause-stays {𝓁} : impl-Node-remove-returns-clause-stays-goal {𝓁}
+impl-Node-remove-returns-clause-stays known =
+  let key = known.args.key in
+  elim known.match-self.branch [
+    | inl way ↦
+        let l = way.in-Leaf.field-0 in
+        let new : known.args.self.new ≡ leaf_node (without key l) =
+              grind (known.end-self, way.self-is, way.remove.ensures.takes) in
+        stays-at key way.in-Leaf.is new (stays-without key l)
+    | inr way ↦ stays-at key way.in-Branch.is (known.end-self ∙ way.self-is) way.remove-in-Branch.ensures.stays
+  ]
+
+-- A branch's insert and remove go to one child.
 
 pub impl-Branch-insert-in_bounds-value {𝓁} : impl-Branch-insert-in_bounds-value-goal {𝓁}
 impl-Branch-insert-in_bounds-value known =
   let it = known.fields_of-self in
-  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.leaves known.invariant_of-self.fenced,
-    known.deref_mut.ensures.before)
-
-pub impl-Branch-remove-in_bounds-value {𝓁} : impl-Branch-remove-in_bounds-value-goal {𝓁}
-impl-Branch-remove-in_bounds-value known =
-  let it = known.fields_of-self in
-  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.leaves known.invariant_of-self.fenced,
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-self.fenced,
     known.deref_mut.ensures.before)
 
 pub impl-Branch-insert-invariant_of-self {𝓁} : impl-Branch-insert-invariant_of-self-goal {𝓁}
@@ -491,42 +550,54 @@ impl-Branch-insert-invariant_of-self known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-insert.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let f1 : Fenced 0 it.seps known.borrow-deref_mut.new =
-        subst⁻¹ (Fenced 0 it.seps) leaves1
-          (fenced-set 0 key it.seps it.leaves j l x known.invariant_of-self.fenced known.route-j.ensures.value omega found
-            (subst⁻¹ (Stays key l) known.insert-was.ensures.puts (stays-put key known.args.value l))) in
-  let L1 = known.borrow-deref_mut.new in
-  let after : Fenced 0 known.if-len-gt8.self-seps known.if-len-gt8.self-leaves
-        × (concat known.if-len-gt8.self-leaves ≡ concat L1) = elim known.if-len-gt8.branch [
+  let res = known.insert-was.result in
+  let S = it.seps in
+  let cs = it.children in
+  let A = entries_of (take j cs) in
+  let B = entries_of (drop (suc j) cs) in
+  let f = known.invariant_of-self.fenced in
+  let route = known.route-j.ensures.value in
+  let ms = known.match-split in
+  let after : Fenced 0 ms.self-seps ms.self-children
+      × (entries_of ms.self-children ≡ A ++ (joined x res.1 ++ B))
+      × (length (entries_of ms.self-children) + length c.all ≡ length (entries_of cs) + length (joined x res.1))
+      × Stays key (branch_node S cs) (branch_node ms.self-seps ms.self-children) = elim ms.branch [
     | inl way ↦
-        let l3 = way.element-value-3.value in
-        let found3 : get_elem? L1 j ≡ Some l3 =
-              grind (way.deref_mut-then-len-gt8.ensures.before, way.element-value-3.is) in
-        let a = way.borrow-split.new in
-        let sep = way.split-sep.result.0 in
-        let b = way.split-sep.result.1 in
-        let leaves2 : way.borrow-deref_mut-then-len-gt8.new ≡ set L1 j a =
-              grind (way.deref_mut-then-len-gt8.ensures.before, way.deref_mut-then-len-gt8.ensures.after, way.end-value-2) in
-        let parts : l3 ≡ a ++ b = sym way.split-sep.ensures.parts in
+        let sp = way.in-Some.field-0 in
+        let sep = sp.0 in
+        let r = sp.1 in
+        let child : Splits key c x (Some sp) = subst (Splits key c x) way.in-Some.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all ++ r.all = ap (joined x) way.in-Some.is in
         let next : j + 1 ≡ suc j = omega in
-        let leaves3 : known.if-len-gt8.self-leaves ≡ take (suc j) (set L1 j a) ++ b ∷ drop (suc j) (set L1 j a) =
-              grind (way.self-leaves-is, way.insert.ensures.value, leaves2, next) in
-        let seps3 : known.if-len-gt8.self-seps ≡ take j it.seps ++ sep ∷ drop j it.seps =
-              grind (way.self-seps-is, way.insert-then-len-gt8.ensures.value) in
-        (subst⁻¹ (λ ss. Fenced 0 ss known.if-len-gt8.self-leaves) seps3
-           (subst⁻¹ (Fenced 0 (take j it.seps ++ sep ∷ drop j it.seps)) leaves3
-             (fenced-split 0 it.seps L1 j l3 a b sep f1 found3 parts
-               way.split-sep.ensures.below way.split-sep.ensures.above way.split-sep.ensures.first)),
-         ap concat leaves3 ∙ concat-split L1 j l3 a b found3 parts)
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        let seps3 : ms.self-seps ≡ take j S ++ sep ∷ drop j S =
+              grind (way.self-seps-is, way.insert-in-Some.ensures.value) in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) seps3
+           (subst⁻¹ (Fenced 0 (take j S ++ sep ∷ drop j S)) children3
+             (fenced-split 0 key S cs j c x r sep f route omega found child.0 child.1 child.2)),
+         ap entries_of children3 ∙ entries-split cs j x r (at_bound cs j found)
+           ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-split-length cs j c x r found, children3, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) seps3
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node (take j S ++ sep ∷ drop j S) cc)) children3
+             (branch-stays-split key S cs j c x r sep found child.0)))
     | inr way ↦
-        (subst⁻¹ (λ ss. Fenced 0 ss known.if-len-gt8.self-leaves) way.self-seps-is
-           (subst⁻¹ (Fenced 0 it.seps) way.self-leaves-is f1),
-         ap concat way.self-leaves-is)
+        let child : Stays key c x = subst (Splits key c x) way.in-None.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all = ap (joined x) way.in-None.is in
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) way.self-seps-is
+           (subst⁻¹ (Fenced 0 S) children2 (fenced-set 0 key S cs j c x f route omega found child)),
+         ap entries_of children2 ∙ entries-set cs j x (at_bound cs j found) ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-set-length cs j c x found, children2, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) way.self-seps-is
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node S cc)) children2
+             (branch-stays-set key S cs j c x found child)))
   ] in
   record { fenced = after.0; }
 
@@ -535,119 +606,205 @@ impl-Branch-insert-returns-clause-was known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-insert.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   grind (known.insert-was.ensures.was, it.is,
-    fenced-find 0 key it.seps it.leaves j l known.invariant_of-self.fenced known.route-j.ensures.value found)
+    fenced-find 0 key it.seps it.children j c known.invariant_of-self.fenced known.route-j.ensures.value found)
 
 pub impl-Branch-insert-returns-clause-puts {𝓁} : impl-Branch-insert-returns-clause-puts-goal {𝓁}
 impl-Branch-insert-returns-clause-puts known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-insert.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let f1 : Fenced 0 it.seps known.borrow-deref_mut.new =
-        subst⁻¹ (Fenced 0 it.seps) leaves1
-          (fenced-set 0 key it.seps it.leaves j l x known.invariant_of-self.fenced known.route-j.ensures.value omega found
-            (subst⁻¹ (Stays key l) known.insert-was.ensures.puts (stays-put key known.args.value l))) in
-  let L1 = known.borrow-deref_mut.new in
-  let after : Fenced 0 known.if-len-gt8.self-seps known.if-len-gt8.self-leaves
-        × (concat known.if-len-gt8.self-leaves ≡ concat L1) = elim known.if-len-gt8.branch [
+  let res = known.insert-was.result in
+  let S = it.seps in
+  let cs = it.children in
+  let A = entries_of (take j cs) in
+  let B = entries_of (drop (suc j) cs) in
+  let f = known.invariant_of-self.fenced in
+  let route = known.route-j.ensures.value in
+  let ms = known.match-split in
+  let after : Fenced 0 ms.self-seps ms.self-children
+      × (entries_of ms.self-children ≡ A ++ (joined x res.1 ++ B))
+      × (length (entries_of ms.self-children) + length c.all ≡ length (entries_of cs) + length (joined x res.1))
+      × Stays key (branch_node S cs) (branch_node ms.self-seps ms.self-children) = elim ms.branch [
     | inl way ↦
-        let l3 = way.element-value-3.value in
-        let found3 : get_elem? L1 j ≡ Some l3 =
-              grind (way.deref_mut-then-len-gt8.ensures.before, way.element-value-3.is) in
-        let a = way.borrow-split.new in
-        let sep = way.split-sep.result.0 in
-        let b = way.split-sep.result.1 in
-        let leaves2 : way.borrow-deref_mut-then-len-gt8.new ≡ set L1 j a =
-              grind (way.deref_mut-then-len-gt8.ensures.before, way.deref_mut-then-len-gt8.ensures.after, way.end-value-2) in
-        let parts : l3 ≡ a ++ b = sym way.split-sep.ensures.parts in
+        let sp = way.in-Some.field-0 in
+        let sep = sp.0 in
+        let r = sp.1 in
+        let child : Splits key c x (Some sp) = subst (Splits key c x) way.in-Some.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all ++ r.all = ap (joined x) way.in-Some.is in
         let next : j + 1 ≡ suc j = omega in
-        let leaves3 : known.if-len-gt8.self-leaves ≡ take (suc j) (set L1 j a) ++ b ∷ drop (suc j) (set L1 j a) =
-              grind (way.self-leaves-is, way.insert.ensures.value, leaves2, next) in
-        let seps3 : known.if-len-gt8.self-seps ≡ take j it.seps ++ sep ∷ drop j it.seps =
-              grind (way.self-seps-is, way.insert-then-len-gt8.ensures.value) in
-        (subst⁻¹ (λ ss. Fenced 0 ss known.if-len-gt8.self-leaves) seps3
-           (subst⁻¹ (Fenced 0 (take j it.seps ++ sep ∷ drop j it.seps)) leaves3
-             (fenced-split 0 it.seps L1 j l3 a b sep f1 found3 parts
-               way.split-sep.ensures.below way.split-sep.ensures.above way.split-sep.ensures.first)),
-         ap concat leaves3 ∙ concat-split L1 j l3 a b found3 parts)
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        let seps3 : ms.self-seps ≡ take j S ++ sep ∷ drop j S =
+              grind (way.self-seps-is, way.insert-in-Some.ensures.value) in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) seps3
+           (subst⁻¹ (Fenced 0 (take j S ++ sep ∷ drop j S)) children3
+             (fenced-split 0 key S cs j c x r sep f route omega found child.0 child.1 child.2)),
+         ap entries_of children3 ∙ entries-split cs j x r (at_bound cs j found)
+           ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-split-length cs j c x r found, children3, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) seps3
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node (take j S ++ sep ∷ drop j S) cc)) children3
+             (branch-stays-split key S cs j c x r sep found child.0)))
     | inr way ↦
-        (subst⁻¹ (λ ss. Fenced 0 ss known.if-len-gt8.self-leaves) way.self-seps-is
-           (subst⁻¹ (Fenced 0 it.seps) way.self-leaves-is f1),
-         ap concat way.self-leaves-is)
+        let child : Stays key c x = subst (Splits key c x) way.in-None.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all = ap (joined x) way.in-None.is in
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) way.self-seps-is
+           (subst⁻¹ (Fenced 0 S) children2 (fenced-set 0 key S cs j c x f route omega found child)),
+         ap entries_of children2 ∙ entries-set cs j x (at_bound cs j found) ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-set-length cs j c x found, children2, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) way.self-seps-is
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node S cc)) children2
+             (branch-stays-set key S cs j c x found child)))
   ] in
-  grind (known.end-self, after.1, leaves1, known.insert-was.ensures.puts, it.is,
-    fenced-put 0 key known.args.value it.seps it.leaves j l known.invariant_of-self.fenced known.route-j.ensures.value found)
+  grind (known.end-self, ms.self-is_built, after.1, known.insert-was.ensures.puts, it.is,
+    fenced-put 0 key known.args.value S cs j c f route found)
 
 pub impl-Branch-insert-returns-clause-grows {𝓁} : impl-Branch-insert-returns-clause-grows-goal {𝓁}
 impl-Branch-insert-returns-clause-grows known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-insert.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let f1 : Fenced 0 it.seps known.borrow-deref_mut.new =
-        subst⁻¹ (Fenced 0 it.seps) leaves1
-          (fenced-set 0 key it.seps it.leaves j l x known.invariant_of-self.fenced known.route-j.ensures.value omega found
-            (subst⁻¹ (Stays key l) known.insert-was.ensures.puts (stays-put key known.args.value l))) in
-  let L1 = known.borrow-deref_mut.new in
-  let after : Fenced 0 known.if-len-gt8.self-seps known.if-len-gt8.self-leaves
-        × (concat known.if-len-gt8.self-leaves ≡ concat L1) = elim known.if-len-gt8.branch [
+  let res = known.insert-was.result in
+  let S = it.seps in
+  let cs = it.children in
+  let A = entries_of (take j cs) in
+  let B = entries_of (drop (suc j) cs) in
+  let f = known.invariant_of-self.fenced in
+  let route = known.route-j.ensures.value in
+  let ms = known.match-split in
+  let after : Fenced 0 ms.self-seps ms.self-children
+      × (entries_of ms.self-children ≡ A ++ (joined x res.1 ++ B))
+      × (length (entries_of ms.self-children) + length c.all ≡ length (entries_of cs) + length (joined x res.1))
+      × Stays key (branch_node S cs) (branch_node ms.self-seps ms.self-children) = elim ms.branch [
     | inl way ↦
-        let l3 = way.element-value-3.value in
-        let found3 : get_elem? L1 j ≡ Some l3 =
-              grind (way.deref_mut-then-len-gt8.ensures.before, way.element-value-3.is) in
-        let a = way.borrow-split.new in
-        let sep = way.split-sep.result.0 in
-        let b = way.split-sep.result.1 in
-        let leaves2 : way.borrow-deref_mut-then-len-gt8.new ≡ set L1 j a =
-              grind (way.deref_mut-then-len-gt8.ensures.before, way.deref_mut-then-len-gt8.ensures.after, way.end-value-2) in
-        let parts : l3 ≡ a ++ b = sym way.split-sep.ensures.parts in
+        let sp = way.in-Some.field-0 in
+        let sep = sp.0 in
+        let r = sp.1 in
+        let child : Splits key c x (Some sp) = subst (Splits key c x) way.in-Some.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all ++ r.all = ap (joined x) way.in-Some.is in
         let next : j + 1 ≡ suc j = omega in
-        let leaves3 : known.if-len-gt8.self-leaves ≡ take (suc j) (set L1 j a) ++ b ∷ drop (suc j) (set L1 j a) =
-              grind (way.self-leaves-is, way.insert.ensures.value, leaves2, next) in
-        let seps3 : known.if-len-gt8.self-seps ≡ take j it.seps ++ sep ∷ drop j it.seps =
-              grind (way.self-seps-is, way.insert-then-len-gt8.ensures.value) in
-        (subst⁻¹ (λ ss. Fenced 0 ss known.if-len-gt8.self-leaves) seps3
-           (subst⁻¹ (Fenced 0 (take j it.seps ++ sep ∷ drop j it.seps)) leaves3
-             (fenced-split 0 it.seps L1 j l3 a b sep f1 found3 parts
-               way.split-sep.ensures.below way.split-sep.ensures.above way.split-sep.ensures.first)),
-         ap concat leaves3 ∙ concat-split L1 j l3 a b found3 parts)
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        let seps3 : ms.self-seps ≡ take j S ++ sep ∷ drop j S =
+              grind (way.self-seps-is, way.insert-in-Some.ensures.value) in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) seps3
+           (subst⁻¹ (Fenced 0 (take j S ++ sep ∷ drop j S)) children3
+             (fenced-split 0 key S cs j c x r sep f route omega found child.0 child.1 child.2)),
+         ap entries_of children3 ∙ entries-split cs j x r (at_bound cs j found)
+           ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-split-length cs j c x r found, children3, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) seps3
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node (take j S ++ sep ∷ drop j S) cc)) children3
+             (branch-stays-split key S cs j c x r sep found child.0)))
     | inr way ↦
-        (subst⁻¹ (λ ss. Fenced 0 ss known.if-len-gt8.self-leaves) way.self-seps-is
-           (subst⁻¹ (Fenced 0 it.seps) way.self-leaves-is f1),
-         ap concat way.self-leaves-is)
+        let child : Stays key c x = subst (Splits key c x) way.in-None.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all = ap (joined x) way.in-None.is in
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) way.self-seps-is
+           (subst⁻¹ (Fenced 0 S) children2 (fenced-set 0 key S cs j c x f route omega found child)),
+         ap entries_of children2 ∙ entries-set cs j x (at_bound cs j found) ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-set-length cs j c x found, children2, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) way.self-seps-is
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node S cc)) children2
+             (branch-stays-set key S cs j c x found child)))
   ] in
-  let size = grown-swap known.insert-was.result (length (concat (set it.leaves j x))) (length l)
-        (length (concat it.leaves)) (length x) (concat-set-length it.leaves j l x found) known.insert-was.ensures.grows in
-  grind (size, known.end-self, after.1, leaves1, it.is)
+  let size = grown-swap res.0 (length (entries_of ms.self-children)) (length c.all) (length (entries_of cs))
+        (length (joined x res.1)) after.2 known.insert-was.ensures.grows in
+  grind (size, known.end-self, ms.self-is_built, it.is)
+
+pub impl-Branch-insert-returns-clause-stays {𝓁} : impl-Branch-insert-returns-clause-stays-goal {𝓁}
+impl-Branch-insert-returns-clause-stays known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let res = known.insert-was.result in
+  let S = it.seps in
+  let cs = it.children in
+  let A = entries_of (take j cs) in
+  let B = entries_of (drop (suc j) cs) in
+  let f = known.invariant_of-self.fenced in
+  let route = known.route-j.ensures.value in
+  let ms = known.match-split in
+  let after : Fenced 0 ms.self-seps ms.self-children
+      × (entries_of ms.self-children ≡ A ++ (joined x res.1 ++ B))
+      × (length (entries_of ms.self-children) + length c.all ≡ length (entries_of cs) + length (joined x res.1))
+      × Stays key (branch_node S cs) (branch_node ms.self-seps ms.self-children) = elim ms.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let sep = sp.0 in
+        let r = sp.1 in
+        let child : Splits key c x (Some sp) = subst (Splits key c x) way.in-Some.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all ++ r.all = ap (joined x) way.in-Some.is in
+        let next : j + 1 ≡ suc j = omega in
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        let seps3 : ms.self-seps ≡ take j S ++ sep ∷ drop j S =
+              grind (way.self-seps-is, way.insert-in-Some.ensures.value) in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) seps3
+           (subst⁻¹ (Fenced 0 (take j S ++ sep ∷ drop j S)) children3
+             (fenced-split 0 key S cs j c x r sep f route omega found child.0 child.1 child.2)),
+         ap entries_of children3 ∙ entries-split cs j x r (at_bound cs j found)
+           ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-split-length cs j c x r found, children3, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) seps3
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node (take j S ++ sep ∷ drop j S) cc)) children3
+             (branch-stays-split key S cs j c x r sep found child.0)))
+    | inr way ↦
+        let child : Stays key c x = subst (Splits key c x) way.in-None.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all = ap (joined x) way.in-None.is in
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) way.self-seps-is
+           (subst⁻¹ (Fenced 0 S) children2 (fenced-set 0 key S cs j c x f route omega found child)),
+         ap entries_of children2 ∙ entries-set cs j x (at_bound cs j found) ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-set-length cs j c x found, children2, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) way.self-seps-is
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node S cc)) children2
+             (branch-stays-set key S cs j c x found child)))
+  ] in
+  stays-at key it.is (known.end-self ∙ ms.self-is_built) after.3
+
+pub impl-Branch-remove-in_bounds-value {𝓁} : impl-Branch-remove-in_bounds-value-goal {𝓁}
+impl-Branch-remove-in_bounds-value known =
+  let it = known.fields_of-self in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-self.fenced,
+    known.deref_mut.ensures.before)
 
 pub impl-Branch-remove-invariant_of-self {𝓁} : impl-Branch-remove-invariant_of-self-goal {𝓁}
 impl-Branch-remove-invariant_of-self known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-remove.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   record {
-    fenced = subst⁻¹ (Fenced 0 it.seps) leaves1
-      (fenced-set 0 key it.seps it.leaves j l x known.invariant_of-self.fenced known.route-j.ensures.value omega found
-        (subst⁻¹ (Stays key l) known.remove.ensures.takes (stays-without key l)));
+    fenced = subst⁻¹ (Fenced 0 it.seps) children1
+      (fenced-set 0 key it.seps it.children j c x known.invariant_of-self.fenced known.route-j.ensures.value omega
+        found known.remove.ensures.stays);
   }
 
 pub impl-Branch-remove-returns-clause-was {𝓁} : impl-Branch-remove-returns-clause-was-goal {𝓁}
@@ -655,59 +812,93 @@ impl-Branch-remove-returns-clause-was known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-remove.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   grind (known.remove.ensures.was, it.is,
-    fenced-find 0 key it.seps it.leaves j l known.invariant_of-self.fenced known.route-j.ensures.value found)
+    fenced-find 0 key it.seps it.children j c known.invariant_of-self.fenced known.route-j.ensures.value found)
 
 pub impl-Branch-remove-returns-clause-takes {𝓁} : impl-Branch-remove-returns-clause-takes-goal {𝓁}
 impl-Branch-remove-returns-clause-takes known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-remove.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  grind (known.end-self, leaves1, known.remove.ensures.takes, it.is,
-    fenced-without 0 key it.seps it.leaves j l known.invariant_of-self.fenced known.route-j.ensures.value found)
+  grind (known.end-self, children1, entries-set it.children j x (at_bound it.children j found),
+    known.remove.ensures.takes, it.is,
+    fenced-without 0 key it.seps it.children j c known.invariant_of-self.fenced known.route-j.ensures.value found)
 
 pub impl-Branch-remove-returns-clause-shrinks {𝓁} : impl-Branch-remove-returns-clause-shrinks-goal {𝓁}
 impl-Branch-remove-returns-clause-shrinks known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
-  let l = known.element-value.value in
+  let c = known.element-value.value in
   let x = known.borrow-remove.new in
-  let found : get_elem? it.leaves j ≡ Some l = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let leaves1 : known.borrow-deref_mut.new ≡ set it.leaves j x =
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let size = shrunk-swap known.remove.result (length (concat (set it.leaves j x))) (length l)
-        (length (concat it.leaves)) (length x) (concat-set-length it.leaves j l x found) known.remove.ensures.shrinks
-        (λ n some. find-some-length l key n (sym known.remove.ensures.was ∙ some)) in
-  grind (size, known.end-self, leaves1, it.is)
+  let size = shrunk-swap known.remove.result (length (entries_of (set it.children j x))) (length c.all)
+        (length (entries_of it.children)) (length x.all) (entries-set-length it.children j c x found)
+        known.remove.ensures.shrinks (λ n some. find-some-length c.all key n (sym known.remove.ensures.was ∙ some)) in
+  grind (size, known.end-self, children1, it.is)
 
--- The branch's range asks every leaf.
+pub impl-Branch-remove-returns-clause-stays {𝓁} : impl-Branch-remove-returns-clause-stays-goal {𝓁}
+impl-Branch-remove-returns-clause-stays known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let new : known.args.self.new ≡ branch_node it.seps (set it.children j x) = grind (known.end-self, children1) in
+  stays-at key it.is new (branch-stays-set key it.seps it.children j c x found known.remove.ensures.stays)
+
+-- A branch's range asks every child.
 
 pub impl-Branch-range-loop-i-preserved {𝓁} : impl-Branch-range-loop-i-preserved-goal {𝓁}
 impl-Branch-range-loop-i-preserved known =
   let it = known.fields_of-self in
   let i = known.loop-i.i in
-  let l = known.element-value.value in
-  let found : get_elem? it.leaves i ≡ Some l = grind (known.deref.ensures.value, known.element-value.is) in
-  let next : concat (take (i + 1) it.leaves) ≡ concat (take i it.leaves) ++ l =
-        ap concat (take_next it.leaves i found) ∙ concat-snoc (take i it.leaves) l in
+  let c = known.element-value.value in
+  let found : get_elem? it.children i ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
+  let next : entries_of (take (i + 1) it.children) ≡ entries_of (take i it.children) ++ c.all =
+        ap entries_of (take_next it.children i found) ∙ entries-snoc (take i it.children) c in
   (grind (known.i.is, known.loop-i-test.is, known.len.ensures.value),
    grind (known.append.ensures.elements, known.loop-i.invariant.1, known.range-part.ensures.value, next,
-     between-append known.args.lo known.args.hi (concat (take i it.leaves)) l, known.i.is))
+     between-append known.args.lo known.args.hi (entries_of (take i it.children)) c.all, known.i.is))
 
 pub impl-Branch-range-returns {𝓁} : impl-Branch-range-returns-goal {𝓁}
 impl-Branch-range-returns known =
   let it = known.fields_of-self in
-  let all : take known.loop-i.i it.leaves ≡ it.leaves =
-        take_of_length-le it.leaves (grind (known.loop-i-test.is, known.len.ensures.value)) in
+  let all : take known.loop-i.i it.children ≡ it.children =
+        take_of_length-le it.children (grind (known.loop-i-test.is, known.len.ensures.value)) in
   grind (known.loop-i.invariant.1, all, it.is)
+
+-- A new root over two halves.
+
+pub new_root-invariant_of-result {𝓁} : new_root-invariant_of-result-goal {𝓁}
+new_root-invariant_of-result known =
+  let left = known.args.left in
+  let right = known.args.right in
+  let sep = known.args.sep in
+  let seps : known.borrow-push.new ≡ sep ∷ [] = grind (known.push.ensures.value, known.new-seps.ensures.value) in
+  let children : known.borrow-push-3.new ≡ left ∷ right ∷ [] =
+        grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value) in
+  let fenced : Fenced 0 (sep ∷ []) (left ∷ right ∷ []) =
+        (omega, (atleast-zero (keys_of left.all), atleast-zero left.marks), known.requires.0, (known.requires.1, refl)) in
+  record {
+    fenced = subst⁻¹ (λ ss. Fenced 0 ss known.borrow-push-3.new) seps (subst⁻¹ (Fenced 0 (sep ∷ [])) children fenced);
+  }
+
+pub new_root-returns {𝓁} : new_root-returns-goal {𝓁}
+new_root-returns known =
+  grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value, append-nil)

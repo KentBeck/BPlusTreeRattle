@@ -3,7 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
     impl-Branch-range-given, impl-Leaf-get-given, impl-Leaf-range-given, route-given, search-given
-from Rattle.bplustree.specs use AtLeast, AtMost, Below, between, concat, lookup, zip
+from Rattle.bplustree.specs use AtLeast, AtMost, Below, Node, between, entries_of, lookup, zip
+from RattleOwnership.References use RefValue
+from Rattle.bplustree.contracts use Node-Value
 from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
 
@@ -39,9 +41,13 @@ route = record {
   loop-i-measure = λ now. length now.seps - now.i;
 }
 
--- What is found so far is what is in range in the leaves before `i`.
+-- What is found so far is what is in range in the children before `i`.
 abbrev pub impl-Branch-range {𝓁} : impl-Branch-range-given {𝓁, _}
 impl-Branch-range = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.leaves)
-    × (now.found ≡ between now.lo now.hi (concat (take now.i now.fields_of-self.leaves)));
+  loop-i = λ now. (now.i ≤ length now.fields_of-self.children)
+    × (now.found ≡ between now.lo now.hi (entries_of (take now.i now.fields_of-self.children)));
 }
+
+-- Each call goes to a smaller node.
+abbrev pub impl-Node-get-size : RefValue Node-Value → ℕ → ℕ
+impl-Node-get-size self _ = self.now.size

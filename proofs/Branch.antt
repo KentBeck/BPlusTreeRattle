@@ -8,8 +8,8 @@ from native.List use get_elem?, lengths, set
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs use
-    Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, RoutesTo, StartsAbove, between, concat, find, keys_of,
-    put, without, zip, grown, shrunk
+    Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Node, Over, RoutesTo, Splits, StartsAbove, Stays, Under,
+    between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.bplustree.crate.proofs.Entries use without-absent
 
@@ -146,11 +146,6 @@ between-append lo hi (e ∷ a) b = grind (between-append lo hi a b)
 
 -- ---- A changed leaf stays inside its fences
 
--- `x`, in place of the leaf `l` where `key` goes, stays between the fences that held `l`.
-abbrev pub Stays : ℕ → List (ℕ × ℕ) → List (ℕ × ℕ) → Type 0
-Stays key l x = ((b : ℕ) → b ≤ key → AtLeast b (keys_of l) → AtLeast b (keys_of x))
-  × ((s : ℕ) → key < s → Below s (keys_of l) → Below s (keys_of x))
-
 pub atleast-put : (b key v : ℕ) (l : List (ℕ × ℕ)) → b ≤ key → AtLeast b (keys_of l) → AtLeast b (keys_of (put key v l))
 atleast-put b key v [] le _ = (le, tt)
 atleast-put b key v (e ∷ rest) le at =
@@ -213,150 +208,345 @@ below-without s key (e ∷ rest) below =
         subst⁻¹ (λ r. Below s (keys_of r)) is (below.0, below-without s key rest below.1)
   ]
 
-pub stays-put : (key v : ℕ) (l : List (ℕ × ℕ)) → Stays key l (put key v l)
-stays-put key v l = (λ b le at. atleast-put b key v l le at, λ s lt below. below-put s key v l lt below)
+pub stays-put : (key v : ℕ) (l : List (ℕ × ℕ)) → Stays key (leaf_node l) (leaf_node (put key v l))
+stays-put key v l =
+  (λ b le over. (atleast-put b key v l le over.0, tt), λ s lt under. (below-put s key v l lt under.0, tt))
 
-pub stays-without : (key : ℕ) (l : List (ℕ × ℕ)) → Stays key l (without key l)
-stays-without key l = (λ b _ at. atleast-without b key l at, λ s _ below. below-without s key l below)
+pub stays-without : (key : ℕ) (l : List (ℕ × ℕ)) → Stays key (leaf_node l) (leaf_node (without key l))
+stays-without key l =
+  (λ b _ over. (atleast-without b key l over.0, tt), λ s _ under. (below-without s key l under.0, tt))
 
--- ---- Leaves read in order
+-- A leaf that splits after a change stays inside the fences, with its separator.
+pub leaf-splits : (key sep : ℕ) (l m a r : List (ℕ × ℕ)) → Stays key (leaf_node l) (leaf_node m) → a ++ r ≡ m
+    → Leads sep (keys_of r) → Stays key (leaf_node l) (glue (leaf_node a) sep (leaf_node r))
+leaf-splits key sep l m a r stays parts leads =
+  let keys : keys_of m ≡ keys_of a ++ keys_of r = ap keys_of (sym parts) ∙ keys-append a r in
+  (λ b le over.
+     let at : AtLeast b (keys_of a ++ keys_of r) = subst (AtLeast b) keys (stays.0 b le over).0 in
+     (subst⁻¹ (AtLeast b) (keys-append a r) at,
+      (atleast-leads b sep (keys_of r) (atleast-back b (keys_of a) (keys_of r) at) leads, tt)),
+   λ s lt under.
+     let below : Below s (keys_of a ++ keys_of r) = subst (Below s) keys (stays.1 s lt under).0 in
+     (subst⁻¹ (Below s) (keys-append a r) below,
+      (below-leads s sep (keys_of r) (below-back s (keys_of a) (keys_of r) below) leads, tt)))
 
-pub concat-append : (xs ys : List (List (ℕ × ℕ))) → concat (xs ++ ys) ≡ concat xs ++ concat ys
-concat-append [] _ = refl
-concat-append (x ∷ xs) ys = grind (concat-append xs ys, append_assoc)
+-- ---- Children read in order
 
-pub concat-snoc : (xs : List (List (ℕ × ℕ))) (l : List (ℕ × ℕ)) → concat (xs ++ [ l ]) ≡ concat xs ++ l
-concat-snoc xs l = grind (concat-append xs [ l ], append-nil)
+pub entries-append : (xs ys : List Node) → entries_of (xs ++ ys) ≡ entries_of xs ++ entries_of ys
+entries-append [] _ = refl
+entries-append (x ∷ xs) ys = grind (entries-append xs ys, append_assoc)
 
-pub concat-at : (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ)) → get_elem? ls j ≡ Some l
-    → concat ls ≡ concat (take j ls) ++ (l ++ concat (drop (suc j) ls))
-concat-at [] _ _ found = absurd (grind only found)
-concat-at (y ∷ ys) zero l found = grind found
-concat-at (y ∷ ys) (suc j) l found = grind (concat-at ys j l found, append_assoc)
+pub entries-snoc : (xs : List Node) (c : Node) → entries_of (xs ++ [ c ]) ≡ entries_of xs ++ c.all
+entries-snoc xs c = grind (entries-append xs [ c ], append-nil)
 
-pub concat-set : (ls : List (List (ℕ × ℕ))) (j : ℕ) (x : List (ℕ × ℕ)) → j < length ls
-    → concat (set ls j x) ≡ concat (take j ls) ++ (x ++ concat (drop (suc j) ls))
-concat-set [] _ _ below = absurd (omega only below)
-concat-set (y ∷ ys) zero x _ = refl
-concat-set (y ∷ ys) (suc j) x below = grind (concat-set ys j x (omega only below), append_assoc)
+pub entries-at : (cs : List Node) (j : ℕ) (c : Node) → get_elem? cs j ≡ Some c
+    → entries_of cs ≡ entries_of (take j cs) ++ (c.all ++ entries_of (drop (suc j) cs))
+entries-at [] _ _ found = absurd (grind only found)
+entries-at (y ∷ ys) zero c found = grind found
+entries-at (y ∷ ys) (suc j) c found = grind (entries-at ys j c found, append_assoc)
+
+pub entries-set : (cs : List Node) (j : ℕ) (x : Node) → j < length cs
+    → entries_of (set cs j x) ≡ entries_of (take j cs) ++ (x.all ++ entries_of (drop (suc j) cs))
+entries-set [] _ _ below = absurd (omega only below)
+entries-set (y ∷ ys) zero x _ = refl
+entries-set (y ∷ ys) (suc j) x below = grind (entries-set ys j x (omega only below), append_assoc)
+
+pub entries-split : (cs : List Node) (j : ℕ) (a r : Node) → j < length cs
+    → entries_of (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a))
+      ≡ entries_of (take j cs) ++ ((a.all ++ r.all) ++ entries_of (drop (suc j) cs))
+entries-split [] _ _ _ below = absurd (omega only below)
+entries-split (y ∷ ys) zero a r _ = grind append_assoc
+entries-split (y ∷ ys) (suc j) a r below = grind (entries-split ys j a r (omega only below), append_assoc)
+
+pub size-at : (cs : List Node) (j : ℕ) (c : Node) → get_elem? cs j ≡ Some c → c.size < sizes cs
+size-at [] _ _ found = absurd (grind only found)
+size-at (y ∷ ys) zero c found = grind found
+size-at (y ∷ ys) (suc j) c found = omega only (size-at ys j c found)
 
 -- ---- Fences
 
-pub fenced-length : (lo : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) → Fenced lo seps ls
-    → length ls ≡ suc (length seps)
+pub atleast-zero : (xs : List ℕ) → AtLeast 0 xs
+atleast-zero [] = tt
+atleast-zero (x ∷ xs) = (omega, atleast-zero xs)
+
+pub fenced-length : (lo : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo seps cs → length cs ≡ suc (length seps)
 fenced-length _ _ [] f = absurd f
-fenced-length _ [] (l ∷ ls) f = ap (λ r. suc (length r)) f.1
-fenced-length _ (s ∷ ss) (l ∷ ls) f = ap suc (fenced-length s ss ls f.3)
+fenced-length _ [] (c ∷ cs) f = ap (λ r. suc (length r)) f.1
+fenced-length _ (s ∷ ss) (c ∷ cs) f = ap suc (fenced-length s ss cs f.3)
 
-pub fenced-atleast : (lo : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) → Fenced lo seps ls
-    → AtLeast lo (keys_of (concat ls))
+pub fenced-atleast : (lo : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo seps cs
+    → AtLeast lo (keys_of (entries_of cs))
 fenced-atleast _ _ [] f = absurd f
-fenced-atleast lo [] (l ∷ ls) f =
-  subst⁻¹ (λ r. AtLeast lo (keys_of (l ++ concat r))) f.1 (subst⁻¹ (λ r. AtLeast lo (keys_of r)) (append-nil l) f.0)
-fenced-atleast lo (s ∷ ss) (l ∷ ls) f =
-  subst⁻¹ (AtLeast lo) (keys-append l (concat ls))
-    (atleast-join lo (keys_of l) (keys_of (concat ls)) f.1
-      (atleast-lower s lo (keys_of (concat ls)) (fenced-atleast s ss ls f.3) f.0))
+fenced-atleast lo [] (c ∷ cs) f =
+  subst⁻¹ (λ r. AtLeast lo (keys_of (c.all ++ entries_of r))) f.1
+    (subst⁻¹ (λ r. AtLeast lo (keys_of r)) (append-nil c.all) f.0.0)
+fenced-atleast lo (s ∷ ss) (c ∷ cs) f =
+  subst⁻¹ (AtLeast lo) (keys-append c.all (entries_of cs))
+    (atleast-join lo (keys_of c.all) (keys_of (entries_of cs)) f.1.0
+      (atleast-lower s lo (keys_of (entries_of cs)) (fenced-atleast s ss cs f.3) f.0))
 
--- The leaves before the one where `key` goes have smaller keys, and the ones after it larger keys.
-pub fenced-view : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) → Fenced lo seps ls
+-- The children before the one where `key` goes have smaller keys, and the ones after it larger keys.
+pub fenced-view : (lo key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) → Fenced lo seps cs
     → RoutesTo key seps j
-    → Below key (keys_of (concat (take j ls))) × Above key (keys_of (concat (drop (suc j) ls)))
+    → Below key (keys_of (entries_of (take j cs))) × Above key (keys_of (entries_of (drop (suc j) cs)))
 fenced-view _ _ _ [] _ f _ = absurd f
-fenced-view _ key [] (l ∷ ls) zero f _ = (tt, subst⁻¹ (λ r. Above key (keys_of (concat r))) f.1 tt)
-fenced-view _ key (s ∷ ss) (l ∷ ls) zero f route =
-  (tt, above-from-atleast s key (keys_of (concat ls)) (fenced-atleast s ss ls f.3) route.2)
+fenced-view _ key [] (c ∷ cs) zero f _ = (tt, subst⁻¹ (λ r. Above key (keys_of (entries_of r))) f.1 tt)
+fenced-view _ key (s ∷ ss) (c ∷ cs) zero f route =
+  (tt, above-from-atleast s key (keys_of (entries_of cs)) (fenced-atleast s ss cs f.3) route.2)
 fenced-view _ _ [] (_ ∷ _) (suc _) _ route = absurd (omega only route.0)
-fenced-view lo key (s ∷ ss) (l ∷ ls) (suc j) f route =
-  let rest = fenced-view s key ss ls j f.3 (omega only route.0, route.1.1, route.2) in
-  (subst⁻¹ (Below key) (keys-append l (concat (take j ls)))
-     (below-join key (keys_of l) (keys_of (concat (take j ls))) (below-raise s key (keys_of l) f.2 route.1.0) rest.0),
+fenced-view lo key (s ∷ ss) (c ∷ cs) (suc j) f route =
+  let rest = fenced-view s key ss cs j f.3 (omega only route.0, route.1.1, route.2) in
+  (subst⁻¹ (Below key) (keys-append c.all (entries_of (take j cs)))
+     (below-join key (keys_of c.all) (keys_of (entries_of (take j cs)))
+       (below-raise s key (keys_of c.all) f.2.0 route.1.0) rest.0),
    rest.1)
 
--- Putting `x` where the leaf `l` was keeps the fences, if `x` stays inside them.
-pub fenced-set : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l x : List (ℕ × ℕ))
-    → Fenced lo seps ls → RoutesTo key seps j → lo ≤ key → get_elem? ls j ≡ Some l → Stays key l x
-    → Fenced lo seps (set ls j x)
+-- ---- The child where a key goes answers for the whole branch
+
+pub fenced-find : (lo key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c : Node)
+    → Fenced lo seps cs → RoutesTo key seps j → get_elem? cs j ≡ Some c → find (entries_of cs) key ≡ find c.all key
+fenced-find lo key seps cs j c f route found =
+  let view = fenced-view lo key seps cs j f route in
+  ap (λ r. find r key) (entries-at cs j c found)
+  ∙ find-past key (entries_of (take j cs)) (c.all ++ entries_of (drop (suc j) cs)) view.0
+  ∙ find-before key c.all (entries_of (drop (suc j) cs)) view.1
+
+pub fenced-put : (lo key v : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c : Node)
+    → Fenced lo seps cs → RoutesTo key seps j → get_elem? cs j ≡ Some c
+    → put key v (entries_of cs) ≡ entries_of (take j cs) ++ (put key v c.all ++ entries_of (drop (suc j) cs))
+fenced-put lo key v seps cs j c f route found =
+  let view = fenced-view lo key seps cs j f route in
+  ap (put key v) (entries-at cs j c found)
+  ∙ put-past key v (entries_of (take j cs)) (c.all ++ entries_of (drop (suc j) cs)) view.0
+  ∙ ap (λ r. entries_of (take j cs) ++ r) (put-before key v c.all (entries_of (drop (suc j) cs)) view.1)
+
+pub fenced-without : (lo key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c : Node)
+    → Fenced lo seps cs → RoutesTo key seps j → get_elem? cs j ≡ Some c
+    → without key (entries_of cs) ≡ entries_of (take j cs) ++ (without key c.all ++ entries_of (drop (suc j) cs))
+fenced-without lo key seps cs j c f route found =
+  let view = fenced-view lo key seps cs j f route in
+  ap (without key) (entries-at cs j c found)
+  ∙ without-past key (entries_of (take j cs)) (c.all ++ entries_of (drop (suc j) cs)) view.0
+  ∙ ap (λ r. entries_of (take j cs) ++ r) (without-before key c.all (entries_of (drop (suc j) cs)) view.1)
+
+-- ---- A changed child keeps the fences
+
+-- Putting `x` where the child `c` was keeps the fences, if `x` stays inside them.
+pub fenced-set : (lo key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c x : Node)
+    → Fenced lo seps cs → RoutesTo key seps j → lo ≤ key → get_elem? cs j ≡ Some c → Stays key c x
+    → Fenced lo seps (set cs j x)
 fenced-set _ _ _ [] _ _ _ f _ _ _ _ = absurd f
-fenced-set lo key [] (y ∷ ys) zero l x f _ le found stays =
-  let same : y ≡ l = grind found in
-  (stays.0 lo le (subst (λ r. AtLeast lo (keys_of r)) same f.0), f.1)
-fenced-set lo key (s ∷ ss) (y ∷ ys) zero l x f route le found stays =
-  let same : y ≡ l = grind found in
-  (f.0, stays.0 lo le (subst (λ r. AtLeast lo (keys_of r)) same f.1),
-   stays.1 s route.2 (subst (λ r. Below s (keys_of r)) same f.2), f.3)
+fenced-set lo key [] (y ∷ ys) zero c x f _ le found stays =
+  let same : y ≡ c = grind found in
+  (stays.0 lo le (subst (Over lo) same f.0), f.1)
+fenced-set lo key (s ∷ ss) (y ∷ ys) zero c x f route le found stays =
+  let same : y ≡ c = grind found in
+  (f.0, stays.0 lo le (subst (Over lo) same f.1), stays.1 s route.2 (subst (Under s) same f.2), f.3)
 fenced-set _ _ [] (_ ∷ _) (suc _) _ _ _ route _ _ _ = absurd (omega only route.0)
-fenced-set lo key (s ∷ ss) (y ∷ ys) (suc j) l x f route le found stays =
-  (f.0, f.1, f.2, fenced-set s key ss ys j l x f.3 (omega only route.0, route.1.1, route.2) route.1.0 found stays)
+fenced-set lo key (s ∷ ss) (y ∷ ys) (suc j) c x f route le found stays =
+  (f.0, f.1, f.2, fenced-set s key ss ys j c x f.3 (omega only route.0, route.1.1, route.2) route.1.0 found stays)
 
--- Splitting the leaf `l` into `a` and `b`, with `sep` between them, keeps the fences.
-pub fenced-split : (lo : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l a b : List (ℕ × ℕ)) (sep : ℕ)
-    → Fenced lo seps ls → get_elem? ls j ≡ Some l → l ≡ a ++ b
-    → Below sep (keys_of a) → AtLeast sep (keys_of b) → Leads sep (keys_of b)
-    → Fenced lo (take j seps ++ sep ∷ drop j seps) (take (suc j) (set ls j a) ++ b ∷ drop (suc j) (set ls j a))
-fenced-split _ _ [] _ _ _ _ _ f _ _ _ _ _ = absurd f
-fenced-split lo [] (y ∷ ys) zero l a b sep f found parts below above leads =
-  let keys : keys_of y ≡ keys_of a ++ keys_of b = grind (found, parts, keys-append a b) in
-  let at : AtLeast lo (keys_of a ++ keys_of b) = subst (AtLeast lo) keys f.0 in
-  (atleast-leads lo sep (keys_of b) (atleast-back lo (keys_of a) (keys_of b) at) leads,
-   atleast-front lo (keys_of a) (keys_of b) at, below, (above, f.1))
-fenced-split lo (s ∷ ss) (y ∷ ys) zero l a b sep f found parts below above leads =
-  let keys : keys_of y ≡ keys_of a ++ keys_of b = grind (found, parts, keys-append a b) in
-  let at : AtLeast lo (keys_of a ++ keys_of b) = subst (AtLeast lo) keys f.1 in
-  let under : Below s (keys_of b) = below-back s (keys_of a) (keys_of b) (subst (Below s) keys f.2) in
-  (atleast-leads lo sep (keys_of b) (atleast-back lo (keys_of a) (keys_of b) at) leads,
-   atleast-front lo (keys_of a) (keys_of b) at, below,
-   (omega only (below-leads s sep (keys_of b) under leads), above, under, f.3))
-fenced-split _ [] (_ ∷ ys) (suc j) l _ _ _ f found _ _ _ _ =
-  let gone : get_elem? ys j ≡ Some l = found in
-  absurd (grind only (subst (λ r. get_elem? r j ≡ Some l) f.1 gone))
-fenced-split lo (s ∷ ss) (y ∷ ys) (suc j) l a b sep f found parts below above leads =
-  (f.0, f.1, f.2, fenced-split s ss ys j l a b sep f.3 found parts below above leads)
+pub over-glue : (b sep : ℕ) (a r : Node) → Over b (glue a sep r) → Over b a × (b ≤ sep) × Over b r
+over-glue b sep a r over =
+  let keys : AtLeast b (keys_of a.all ++ keys_of r.all) = subst (AtLeast b) (keys-append a.all r.all) over.0 in
+  let rest : AtLeast b (sep ∷ r.marks) = atleast-back b a.marks (sep ∷ r.marks) over.1 in
+  ((atleast-front b (keys_of a.all) (keys_of r.all) keys, atleast-front b a.marks (sep ∷ r.marks) over.1),
+   rest.0,
+   (atleast-back b (keys_of a.all) (keys_of r.all) keys, rest.1))
 
--- Splitting a leaf keeps the entries.
-pub concat-split : (ls : List (List (ℕ × ℕ))) (j : ℕ) (l a b : List (ℕ × ℕ)) → get_elem? ls j ≡ Some l → l ≡ a ++ b
-    → concat (take (suc j) (set ls j a) ++ b ∷ drop (suc j) (set ls j a)) ≡ concat ls
-concat-split [] _ _ _ _ found _ = absurd (grind only found)
-concat-split (y ∷ ys) zero l a b found parts = grind (found, parts, append_assoc)
-concat-split (y ∷ ys) (suc j) l a b found parts = ap (λ r. y ++ r) (concat-split ys j l a b found parts)
+pub under-glue : (s sep : ℕ) (a r : Node) → Under s (glue a sep r) → Under s a × (sep < s) × Under s r
+under-glue s sep a r under =
+  let keys : Below s (keys_of a.all ++ keys_of r.all) = subst (Below s) (keys-append a.all r.all) under.0 in
+  let rest : Below s (sep ∷ r.marks) = below-back s a.marks (sep ∷ r.marks) under.1 in
+  ((below-front s (keys_of a.all) (keys_of r.all) keys, below-front s a.marks (sep ∷ r.marks) under.1),
+   rest.0,
+   (below-back s (keys_of a.all) (keys_of r.all) keys, rest.1))
 
--- ---- The leaf where a key goes answers for the whole branch
+-- Splitting the child `c` into `a` and `r`, with `sep` between them, keeps the fences.
+pub fenced-split : (lo key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c a r : Node) (sep : ℕ)
+    → Fenced lo seps cs → RoutesTo key seps j → lo ≤ key → get_elem? cs j ≡ Some c
+    → Stays key c (glue a sep r) → Under sep a → Over sep r
+    → Fenced lo (take j seps ++ sep ∷ drop j seps) (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a))
+fenced-split _ _ _ [] _ _ _ _ _ f _ _ _ _ _ _ = absurd f
+fenced-split lo key [] (y ∷ ys) zero c a r sep f _ le found stays under over =
+  let same : y ≡ c = grind found in
+  let o = over-glue lo sep a r (stays.0 lo le (subst (Over lo) same f.0)) in
+  (o.1, o.0, under, (over, f.1))
+fenced-split lo key (s ∷ ss) (y ∷ ys) zero c a r sep f route le found stays under over =
+  let same : y ≡ c = grind found in
+  let o = over-glue lo sep a r (stays.0 lo le (subst (Over lo) same f.1)) in
+  let u = under-glue s sep a r (stays.1 s route.2 (subst (Under s) same f.2)) in
+  (o.1, o.0, under, (omega only u.1, over, u.2, f.3))
+fenced-split _ _ [] (_ ∷ _) (suc _) _ _ _ _ _ route _ _ _ _ _ = absurd (omega only route.0)
+fenced-split lo key (s ∷ ss) (y ∷ ys) (suc j) c a r sep f route le found stays under over =
+  (f.0, f.1, f.2,
+   fenced-split s key ss ys j c a r sep f.3 (omega only route.0, route.1.1, route.2) route.1.0 found stays under over)
 
-pub fenced-find : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ))
-    → Fenced lo seps ls → RoutesTo key seps j → get_elem? ls j ≡ Some l → find (concat ls) key ≡ find l key
-fenced-find lo key seps ls j l f route found =
-  let view = fenced-view lo key seps ls j f route in
-  ap (λ r. find r key) (concat-at ls j l found)
-  ∙ find-past key (concat (take j ls)) (l ++ concat (drop (suc j) ls)) view.0
-  ∙ find-before key l (concat (drop (suc j) ls)) view.1
+-- ---- A changed child keeps the branch inside its own fences
 
-pub fenced-put : (lo key v : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ))
-    → Fenced lo seps ls → RoutesTo key seps j → get_elem? ls j ≡ Some l
-    → put key v (concat ls) ≡ concat (set ls j (put key v l))
-fenced-put lo key v seps ls j l f route found =
-  let view = fenced-view lo key seps ls j f route in
-  ap (put key v) (concat-at ls j l found)
-  ∙ put-past key v (concat (take j ls)) (l ++ concat (drop (suc j) ls)) view.0
-  ∙ ap (λ r. concat (take j ls) ++ r) (put-before key v l (concat (drop (suc j) ls)) view.1)
-  ∙ sym (concat-set ls j (put key v l) (at_bound ls j found))
+abbrev pub AllOver : ℕ → List Node → Type 0
+AllOver _ [] = ⊤
+AllOver b (c ∷ cs) = Over b c × AllOver b cs
 
-pub fenced-without : (lo key : ℕ) (seps : List ℕ) (ls : List (List (ℕ × ℕ))) (j : ℕ) (l : List (ℕ × ℕ))
-    → Fenced lo seps ls → RoutesTo key seps j → get_elem? ls j ≡ Some l
-    → without key (concat ls) ≡ concat (set ls j (without key l))
-fenced-without lo key seps ls j l f route found =
-  let view = fenced-view lo key seps ls j f route in
-  ap (without key) (concat-at ls j l found)
-  ∙ without-past key (concat (take j ls)) (l ++ concat (drop (suc j) ls)) view.0
-  ∙ ap (λ r. concat (take j ls) ++ r) (without-before key l (concat (drop (suc j) ls)) view.1)
-  ∙ sym (concat-set ls j (without key l) (at_bound ls j found))
+abbrev pub AllUnder : ℕ → List Node → Type 0
+AllUnder _ [] = ⊤
+AllUnder s (c ∷ cs) = Under s c × AllUnder s cs
+
+pub allover-from : (b : ℕ) (cs : List Node) → AtLeast b (keys_of (entries_of cs)) → AtLeast b (marks_of cs)
+    → AllOver b cs
+allover-from _ [] _ _ = tt
+allover-from b (c ∷ cs) keys marks =
+  let ks : AtLeast b (keys_of c.all ++ keys_of (entries_of cs)) =
+        subst (AtLeast b) (keys-append c.all (entries_of cs)) keys in
+  ((atleast-front b (keys_of c.all) (keys_of (entries_of cs)) ks, atleast-front b c.marks (marks_of cs) marks),
+   allover-from b cs (atleast-back b (keys_of c.all) (keys_of (entries_of cs)) ks)
+     (atleast-back b c.marks (marks_of cs) marks))
+
+pub allover-to : (b : ℕ) (cs : List Node) → AllOver b cs
+    → AtLeast b (keys_of (entries_of cs)) × AtLeast b (marks_of cs)
+allover-to _ [] _ = (tt, tt)
+allover-to b (c ∷ cs) all =
+  let rest = allover-to b cs all.1 in
+  (subst⁻¹ (AtLeast b) (keys-append c.all (entries_of cs))
+     (atleast-join b (keys_of c.all) (keys_of (entries_of cs)) all.0.0 rest.0),
+   atleast-join b c.marks (marks_of cs) all.0.1 rest.1)
+
+pub allunder-from : (s : ℕ) (cs : List Node) → Below s (keys_of (entries_of cs)) → Below s (marks_of cs)
+    → AllUnder s cs
+allunder-from _ [] _ _ = tt
+allunder-from s (c ∷ cs) keys marks =
+  let ks : Below s (keys_of c.all ++ keys_of (entries_of cs)) =
+        subst (Below s) (keys-append c.all (entries_of cs)) keys in
+  ((below-front s (keys_of c.all) (keys_of (entries_of cs)) ks, below-front s c.marks (marks_of cs) marks),
+   allunder-from s cs (below-back s (keys_of c.all) (keys_of (entries_of cs)) ks)
+     (below-back s c.marks (marks_of cs) marks))
+
+pub allunder-to : (s : ℕ) (cs : List Node) → AllUnder s cs
+    → Below s (keys_of (entries_of cs)) × Below s (marks_of cs)
+allunder-to _ [] _ = (tt, tt)
+allunder-to s (c ∷ cs) all =
+  let rest = allunder-to s cs all.1 in
+  (subst⁻¹ (Below s) (keys-append c.all (entries_of cs))
+     (below-join s (keys_of c.all) (keys_of (entries_of cs)) all.0.0 rest.0),
+   below-join s c.marks (marks_of cs) all.0.1 rest.1)
+
+pub over-branch : (b : ℕ) (seps : List ℕ) (cs : List Node) → Over b (branch_node seps cs)
+    → AtLeast b seps × AllOver b cs
+over-branch b seps cs over =
+  (atleast-front b seps (marks_of cs) over.1,
+   allover-from b cs over.0 (atleast-back b seps (marks_of cs) over.1))
+
+pub branch-over : (b : ℕ) (seps : List ℕ) (cs : List Node) → AtLeast b seps → AllOver b cs
+    → Over b (branch_node seps cs)
+branch-over b seps cs at all =
+  let both = allover-to b cs all in
+  (both.0, atleast-join b seps (marks_of cs) at both.1)
+
+pub under-branch : (s : ℕ) (seps : List ℕ) (cs : List Node) → Under s (branch_node seps cs)
+    → Below s seps × AllUnder s cs
+under-branch s seps cs under =
+  (below-front s seps (marks_of cs) under.1,
+   allunder-from s cs under.0 (below-back s seps (marks_of cs) under.1))
+
+pub branch-under : (s : ℕ) (seps : List ℕ) (cs : List Node) → Below s seps → AllUnder s cs
+    → Under s (branch_node seps cs)
+branch-under s seps cs below all =
+  let both = allunder-to s cs all in
+  (both.0, below-join s seps (marks_of cs) below both.1)
+
+pub allover-set : (b key : ℕ) (cs : List Node) (j : ℕ) (c x : Node) → AllOver b cs → get_elem? cs j ≡ Some c
+    → b ≤ key → Stays key c x → AllOver b (set cs j x)
+allover-set _ _ [] _ _ _ _ _ _ _ = tt
+allover-set b key (y ∷ ys) zero c x all found le stays =
+  let same : y ≡ c = grind found in
+  (stays.0 b le (subst (Over b) same all.0), all.1)
+allover-set b key (y ∷ ys) (suc j) c x all found le stays = (all.0, allover-set b key ys j c x all.1 found le stays)
+
+pub allunder-set : (s key : ℕ) (cs : List Node) (j : ℕ) (c x : Node) → AllUnder s cs → get_elem? cs j ≡ Some c
+    → key < s → Stays key c x → AllUnder s (set cs j x)
+allunder-set _ _ [] _ _ _ _ _ _ _ = tt
+allunder-set s key (y ∷ ys) zero c x all found lt stays =
+  let same : y ≡ c = grind found in
+  (stays.1 s lt (subst (Under s) same all.0), all.1)
+allunder-set s key (y ∷ ys) (suc j) c x all found lt stays = (all.0, allunder-set s key ys j c x all.1 found lt stays)
+
+pub allover-split : (b key : ℕ) (cs : List Node) (j : ℕ) (c a r : Node) (sep : ℕ) → AllOver b cs
+    → get_elem? cs j ≡ Some c → b ≤ key → Stays key c (glue a sep r)
+    → AllOver b (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a)) × (b ≤ sep)
+allover-split _ _ [] _ _ _ _ _ _ found _ _ = absurd (grind only found)
+allover-split b key (y ∷ ys) zero c a r sep all found le stays =
+  let same : y ≡ c = grind found in
+  let o = over-glue b sep a r (stays.0 b le (subst (Over b) same all.0)) in
+  ((o.0, (o.2, all.1)), o.1)
+allover-split b key (y ∷ ys) (suc j) c a r sep all found le stays =
+  let rest = allover-split b key ys j c a r sep all.1 found le stays in
+  ((all.0, rest.0), rest.1)
+
+pub allunder-split : (s key : ℕ) (cs : List Node) (j : ℕ) (c a r : Node) (sep : ℕ) → AllUnder s cs
+    → get_elem? cs j ≡ Some c → key < s → Stays key c (glue a sep r)
+    → AllUnder s (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a)) × (sep < s)
+allunder-split _ _ [] _ _ _ _ _ _ found _ _ = absurd (grind only found)
+allunder-split s key (y ∷ ys) zero c a r sep all found lt stays =
+  let same : y ≡ c = grind found in
+  let u = under-glue s sep a r (stays.1 s lt (subst (Under s) same all.0)) in
+  ((u.0, (u.2, all.1)), u.1)
+allunder-split s key (y ∷ ys) (suc j) c a r sep all found lt stays =
+  let rest = allunder-split s key ys j c a r sep all.1 found lt stays in
+  ((all.0, rest.0), rest.1)
+
+pub atleast-insert : (b sep j : ℕ) (seps : List ℕ) → AtLeast b seps → b ≤ sep
+    → AtLeast b (take j seps ++ sep ∷ drop j seps)
+atleast-insert b sep zero seps at le = (le, at)
+atleast-insert b sep (suc _) [] _ le = (le, tt)
+atleast-insert b sep (suc j) (x ∷ xs) at le = (at.0, atleast-insert b sep j xs at.1 le)
+
+pub below-insert : (s sep j : ℕ) (seps : List ℕ) → Below s seps → sep < s
+    → Below s (take j seps ++ sep ∷ drop j seps)
+below-insert s sep zero seps below lt = (lt, below)
+below-insert s sep (suc _) [] _ lt = (lt, tt)
+below-insert s sep (suc j) (x ∷ xs) below lt = (below.0, below-insert s sep j xs below.1 lt)
+
+pub branch-stays-set : (key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c x : Node) → get_elem? cs j ≡ Some c
+    → Stays key c x → Stays key (branch_node seps cs) (branch_node seps (set cs j x))
+branch-stays-set key seps cs j c x found stays =
+  (λ b le over.
+     let o = over-branch b seps cs over in
+     branch-over b seps (set cs j x) o.0 (allover-set b key cs j c x o.1 found le stays),
+   λ s lt under.
+     let u = under-branch s seps cs under in
+     branch-under s seps (set cs j x) u.0 (allunder-set s key cs j c x u.1 found lt stays))
+
+pub branch-stays-split : (key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c a r : Node) (sep : ℕ)
+    → get_elem? cs j ≡ Some c → Stays key c (glue a sep r)
+    → Stays key (branch_node seps cs)
+        (branch_node (take j seps ++ sep ∷ drop j seps) (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a)))
+branch-stays-split key seps cs j c a r sep found stays =
+  (λ b le over.
+     let o = over-branch b seps cs over in
+     let all = allover-split b key cs j c a r sep o.1 found le stays in
+     branch-over b (take j seps ++ sep ∷ drop j seps) (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a))
+       (atleast-insert b sep j seps o.0 all.1) all.0,
+   λ s lt under.
+     let u = under-branch s seps cs under in
+     let all = allunder-split s key cs j c a r sep u.1 found lt stays in
+     branch-under s (take j seps ++ sep ∷ drop j seps) (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a))
+       (below-insert s sep j seps u.0 all.1) all.0)
 
 -- ---- Lengths
 
-pub concat-set-length : (ls : List (List (ℕ × ℕ))) (j : ℕ) (l x : List (ℕ × ℕ)) → get_elem? ls j ≡ Some l
-    → length (concat (set ls j x)) + length l ≡ length (concat ls) + length x
-concat-set-length ls j l x found =
-  let before = ap length (concat-at ls j l found) in
-  let after = ap length (concat-set ls j x (at_bound ls j found)) in
+pub entries-set-length : (cs : List Node) (j : ℕ) (c x : Node) → get_elem? cs j ≡ Some c
+    → length (entries_of (set cs j x)) + length c.all ≡ length (entries_of cs) + length x.all
+entries-set-length cs j c x found =
+  let before = ap length (entries-at cs j c found) in
+  let after = ap length (entries-set cs j x (at_bound cs j found)) in
+  grind (before, after, lengths)
+
+pub entries-split-length : (cs : List Node) (j : ℕ) (c a r : Node) → get_elem? cs j ≡ Some c
+    → length (entries_of (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a))) + length c.all
+      ≡ length (entries_of cs) + length (a.all ++ r.all)
+entries-split-length cs j c a r found =
+  let before = ap length (entries-at cs j c found) in
+  let after = ap length (entries-split cs j a r (at_bound cs j found)) in
   grind (before, after, lengths)
 
 pub grown-swap : (was : Option ℕ) (a b c d : ℕ) → a + b ≡ c + d → d ≡ grown was b → a ≡ grown was c
@@ -371,3 +561,13 @@ shrunk-swap (Some n) _ _ _ _ sum is some = omega only (sum, is, some n refl)
 pub find-some-length : (l : List (ℕ × ℕ)) (key n : ℕ) → find l key ≡ Some n → 0 < length l
 find-some-length [] _ _ found = absurd (grind only found)
 find-some-length (_ ∷ _) _ _ _ = omega
+
+-- ---- Moving facts between equal nodes
+
+pub stays-at : (key : ℕ) {o o' n n' : Node} → o ≡ o' → n ≡ n' → Stays key o' n' → Stays key o n
+stays-at key {o} {o'} {n} {n'} po pn s = subst⁻¹ (λ x. Stays key x n) po (subst⁻¹ (Stays key o') pn s)
+
+pub splits-at : (key : ℕ) {o o' n n' : Node} {v : Option (ℕ × Node)} → o ≡ o' → n ≡ n' → Splits key o' n' v
+    → Splits key o n v
+splits-at key {o} {o'} {n} {n'} {v} po pn s =
+  subst⁻¹ (λ x. Splits key x n v) po (subst⁻¹ (λ x. Splits key o' x v) pn s)
