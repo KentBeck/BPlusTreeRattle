@@ -1,0 +1,31 @@
+-- The specs, for keys of any type `K` in any order. `Keys K` says how keys compare; `nat_keys` is ℕ's own order,
+-- under which these are the specs as first written for `u64` keys.
+
+from RattleGenerated.Prelude use Bool, List, [], eqb, leb, ltb, ℕ, ⊤, ◌<◌, ◌∷◌, ◌≤◌
+
+-- How keys compare: below, at most, and the same as tests.
+pub record Keys (K : Type 0) : Type 1 where
+  pub lt : K → K → Type 0
+  pub le : K → K → Type 0
+  pub ltb : K → K → Bool
+  pub leb : K → K → Bool
+  pub eqb : K → K → Bool
+
+abbrev pub nat_keys : Keys ℕ
+nat_keys = record { lt = λ x y. x < y; le = λ x y. x ≤ y; ltb = ltb; leb = leb; eqb = eqb; }
+
+mod _ {K : Type 0} (O : Keys K) where
+  -- Every item of the list is larger than `k`.
+  abbrev pub Above : K → List K → Type 0
+  Above _ [] = ⊤
+  Above k (x ∷ xs) = O.lt k x × Above k xs
+
+  -- Every item of the list is smaller than `k`.
+  abbrev pub Below : K → List K → Type 0
+  Below _ [] = ⊤
+  Below k (x ∷ xs) = O.lt x k × Below k xs
+
+  -- No item of the list is smaller than `k`.
+  abbrev pub AtLeast : K → List K → Type 0
+  AtLeast _ [] = ⊤
+  AtLeast k (x ∷ xs) = O.le k x × AtLeast k xs

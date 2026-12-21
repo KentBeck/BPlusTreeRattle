@@ -1,3 +1,5 @@
+pub mod Keyed
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
@@ -7,24 +9,23 @@ from native.List use get_elem?
 from RattleOwnership.References use RefValue
 
 pub use Rattle.core.specs.Traits.Iterator as iter
+from Rattle.bplustree.specs.Keyed use nat_keys
+from Rattle.bplustree.specs.Keyed use Above as KAbove, Below as KBelow, AtLeast as KAtLeast
 pub use Rattle.core.specs.Traits.Iterator.Remaining as remaining
 
 -- A map is the list of its entries, (key, value), whose keys ascend.
 
 -- Every item of the list is larger than `k`.
 abbrev pub Above : ℕ → List ℕ → Type 0
-Above _ [] = ⊤
-Above k (x ∷ xs) = (k < x) × Above k xs
+Above = KAbove nat_keys
 
 -- Every item of the list is smaller than `k`.
 abbrev pub Below : ℕ → List ℕ → Type 0
-Below _ [] = ⊤
-Below k (x ∷ xs) = (x < k) × Below k xs
+Below = KBelow nat_keys
 
 -- No item of the list is smaller than `k`.
 abbrev pub AtLeast : ℕ → List ℕ → Type 0
-AtLeast _ [] = ⊤
-AtLeast k (x ∷ xs) = (k ≤ x) × AtLeast k xs
+AtLeast = KAtLeast nat_keys
 
 -- The list doesn't start with an item smaller than `k`.
 abbrev pub StartsAtLeast : ℕ → List ℕ → Type 0
