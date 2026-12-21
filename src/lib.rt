@@ -180,6 +180,7 @@ struct Branch {
     children: Vec<Node>,
     ghost fenced: { specs.Fenced 0 seps children },
     ghost even: { specs.Even children },
+    ghost full: { specs.Full children },
 }
 
 impl Model for Branch {
@@ -240,7 +241,9 @@ impl Node {
     }
 
     /// How many entries a leaf has, or how many children a branch has.
-    fn fill(&self) -> usize {
+    fn fill(&self) -> usize
+        ensures { result ≡ self.now.fill }
+    {
         match self {
             Node::Leaf(leaf) => leaf.len(),
             Node::Branch(branch) => branch.children.len(),
@@ -261,7 +264,10 @@ impl Node {
 impl Branch {
     /// Takes `right`'s separators and children after its own, with `sep` between them.
     fn merge(&mut self, sep: u64, right: Branch)
-        requires { specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) }
+        requires {
+            specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × (2 ≤ self.old.fill)
+                × (2 ≤ right.fill)
+        }
         ensures all { self.new.all ≡ self.old.all ++ right.all }
         ensures narrower { specs.Narrower (specs.glue self.old sep right) self.new }
         ensures tall { self.new.height ≡ self.old.height }
@@ -275,7 +281,10 @@ impl Branch {
 
     /// Takes `right`, a branch whose keys are all at least `sep`, and splits the result again if it is too full.
     fn absorb(&mut self, sep: u64, right: Node) -> Option<(u64, Node)>
-        requires { specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) }
+        requires {
+            specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × (2 ≤ self.old.fill)
+                × (2 ≤ right.fill)
+        }
         ensures all { specs.joined self.new result ≡ self.old.all ++ right.all }
         ensures fits { specs.Fits (specs.glue self.old sep right) self.new result }
         ensures tall { specs.Tall self.old self.new result }
@@ -332,39 +341,10 @@ impl Branch {
         ensures tall { self.new.height ≡ self.old.height }
         ensures fills { self.old.fill ≤ self.new.fill + 1 }
     {
-        let was = self.remove_below(key);
-        self.rebalance(key);
+        let j = route(&self.seps, key);
+        let was = self.children[j].remove(key);
+        rebalance(&mut self.seps, &mut self.children, j);
         was
-    }
-
-    /// Returns the value that `key` had, taking it out of the child where it goes.
-    fn remove_below(&mut self, key: u64) -> Option<u64>
-        ensures was { result ≡ specs.find self.old.all key }
-        ensures takes { self.new.all ≡ specs.without key self.old.all }
-        ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
-        ensures stays { specs.Stays key self.old self.new }
-        ensures tall { self.new.height ≡ self.old.height }
-        ensures fills { self.new.fill ≡ self.old.fill }
-    {
-        let j = route(&self.seps, key);
-        self.children[j].remove(key)
-    }
-
-    /// Merges the child where `key` goes with a neighbour, if it has too few entries or children.
-    fn rebalance(&mut self, key: u64)
-        ensures all { self.new.all ≡ self.old.all }
-        ensures narrower { specs.Narrower self.old self.new }
-        ensures tall { self.new.height ≡ self.old.height }
-        ensures fills { self.old.fill ≤ self.new.fill + 1 }
-    {
-        let j = route(&self.seps, key);
-        if self.children[j].fill() < FEWEST {
-            if j < self.seps.len() {
-                merge_children(&mut self.seps, &mut self.children, j);
-            } else if j > 0 {
-                merge_children(&mut self.seps, &mut self.children, j - 1);
-            }
-        }
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order. It starts at the child where `lo`
@@ -487,9 +467,12 @@ fn lift(root: Node) -> Node
 
 /// Keeps the lower children and separators, and returns the middle separator and a branch of the upper ones.
 fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
-    requires { (1 ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old }
+    requires {
+        (1 ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old × specs.Full children.old
+    }
     ensures fenced { specs.Fenced 0 seps.new children.new }
     ensures even { specs.Even children.new }
+    ensures full { specs.Full children.new }
     ensures tall {
         (specs.top children.new ≡ specs.top children.old) × (result.1.height ≡ specs.top children.old + 1)
     }
@@ -509,12 +492,40 @@ fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
     (sep, Branch { seps: upper_seps, children: upper_children })
 }
 
+/// Merges child `j` of a branch with a neighbour, if it has too few entries or children.
+fn rebalance(seps: &mut Vec<u64>, children: &mut Vec<Node>, j: usize)
+    requires {
+        (j ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old
+            × specs.Short j children.old
+    }
+    ensures fenced { specs.Fenced 0 seps.new children.new }
+    ensures even { specs.Even children.new }
+    ensures full { specs.Full children.new }
+    ensures all { specs.entries_of children.new ≡ specs.entries_of children.old }
+    ensures narrower {
+        specs.Narrower (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new)
+    }
+    ensures tall { specs.top children.new ≡ specs.top children.old }
+    ensures fills { length children.old ≤ length children.new + 1 }
+{
+    if children[j].fill() < FEWEST {
+        if j < seps.len() {
+            merge_children(seps, children, j);
+        } else if j > 0 {
+            merge_children(seps, children, j - 1);
+        }
+    }
+}
+
 /// Merges child `i` with the child after it, dropping the separator between them, and puts back the node split
 /// off the result if it was too full.
 fn merge_children(seps: &mut Vec<u64>, children: &mut Vec<Node>, i: usize)
-    requires { (i < length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old }
+    requires {
+        (i < length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old × specs.Pair i children.old
+    }
     ensures fenced { specs.Fenced 0 seps.new children.new }
     ensures even { specs.Even children.new }
+    ensures full { specs.Full children.new }
     ensures all { specs.entries_of children.new ≡ specs.entries_of children.old }
     ensures narrower {
         specs.Narrower (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new)
@@ -537,7 +548,10 @@ fn merge_children(seps: &mut Vec<u64>, children: &mut Vec<Node>, i: usize)
 /// Puts `right`, whose keys are all at least `sep`, after `left`, and splits the result again if it is too full.
 /// The two have the same height, so they are both leaves or both branches.
 fn merge_nodes(left: &mut Node, sep: u64, right: Node) -> Option<(u64, Node)>
-    requires { specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) }
+    requires {
+        specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) × (2 ≤ left.old.fill)
+            × (2 ≤ right.fill)
+    }
     ensures all { specs.joined left.new result ≡ left.old.all ++ right.all }
     ensures fits { specs.Fits (specs.glue left.old sep right) left.new result }
     ensures tall { specs.Tall left.old left.new result }
@@ -551,7 +565,7 @@ fn merge_nodes(left: &mut Node, sep: u64, right: Node) -> Option<(u64, Node)>
 
 /// A root over the two halves of the old one.
 fn new_root(left: Node, sep: u64, right: Node) -> Branch
-    requires { specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) }
+    requires { specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) × (4 ≤ left.fill) × (4 ≤ right.fill) }
     ensures { result.all ≡ left.all ++ right.all }
 {
     let mut seps = Vec::new();

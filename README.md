@@ -17,6 +17,7 @@ Invariants that hold after every operation:
 - Each leaf's keys ascend, and it has as many values as keys.
 - In each branch the separators fence the children: every key in a child is at least the separator before it and below the one after it, every separator in it is between those two, and there is one more child than separators. So `get`, `insert` and `remove` go down one path.
 - In each branch the children have the same height, so every leaf is the same distance from the root.
+- Below the root, each node has at least 4 entries or children (at most 8). After a removal leaves a child with too few, it is merged with a neighbour and split again if that makes it too full; a root branch with one child is replaced by that child.
 - The map's stored count is the number of entries, so `len` takes constant time. See `CLAUDE.md` for the plan.
 
 ## Building

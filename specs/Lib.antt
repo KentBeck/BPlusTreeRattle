@@ -201,6 +201,21 @@ Full [] = ⊤
 Full (_ ∷ []) = ⊤
 Full (c ∷ d ∷ cs) = AllFull (c ∷ d ∷ cs)
 
+-- The fill of node `j`, or 0 if there is none.
+abbrev pub fill_at : List Node → ℕ → ℕ
+fill_at [] _ = 0
+fill_at (c ∷ _) zero = c.fill
+fill_at (_ ∷ cs) (suc j) = fill_at cs j
+
+-- After a removal from node `j`: there is only one node, or every node but `j` has at least 4 entries or children
+-- and `j` has at least 3.
+abbrev pub Short : ℕ → List Node → Type 0
+Short j cs = (length cs ≡ 1) ⊎ (AllFull (take j cs) × AllFull (drop (suc j) cs) × (3 ≤ fill_at cs j))
+
+-- Nodes `i` and `i + 1` have at least 3 entries or children, and every other node at least 4.
+abbrev pub Pair : ℕ → List Node → Type 0
+Pair i cs = AllFull (take i cs) × AllFull (drop (suc (suc i)) cs) × (3 ≤ fill_at cs i) × (3 ≤ fill_at cs (suc i))
+
 -- Inserting didn't make the node smaller, and if it split, both halves have at least 4 entries or children.
 abbrev pub Grows : Node → Node → Option (ℕ × Node) → Type 0
 Grows old new None = old.fill ≤ new.fill

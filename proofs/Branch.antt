@@ -9,7 +9,7 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs use
     Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits, StartsAbove,
-    Stays, Under, Level, Even, top, Fits,
+    Stays, Under, Level, Even, top, Fits, AllFull, Full, Short, Pair, fill_at,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at, drop_next
 from Rattle.bplustree.crate.proofs.Entries use without-absent
@@ -1074,3 +1074,150 @@ pub entries-single : (cs : List Node) (c : Node) → length cs ≡ 1 → get_ele
 entries-single [] _ one _ = absurd (omega only one)
 entries-single (d ∷ []) c _ found = grind (found, append-nil)
 entries-single (d ∷ e ∷ _) _ one _ = absurd (omega only one)
+
+-- ---- Occupancy
+
+pub allfull-full : (cs : List Node) → AllFull cs → Full cs
+allfull-full [] _ = tt
+allfull-full (c ∷ []) _ = tt
+allfull-full (c ∷ d ∷ cs) all = all
+
+pub full-allfull : (cs : List Node) → Full cs → 2 ≤ length cs → AllFull cs
+full-allfull [] _ n = absurd (omega only n)
+full-allfull (c ∷ []) _ n = absurd (omega only n)
+full-allfull (c ∷ d ∷ cs) f _ = f
+
+pub full-one : (cs : List Node) → length cs ≡ 1 → Full cs
+full-one [] n = absurd (omega only n)
+full-one (c ∷ []) _ = tt
+full-one (c ∷ d ∷ cs) n = absurd (omega only n)
+
+pub allfull-append : (xs ys : List Node) → AllFull xs → AllFull ys → AllFull (xs ++ ys)
+allfull-append [] _ _ ay = ay
+allfull-append (c ∷ cs) ys ax ay = (ax.0, allfull-append cs ys ax.1 ay)
+
+pub allfull-take : (n : ℕ) (cs : List Node) → AllFull cs → AllFull (take n cs)
+allfull-take zero _ _ = tt
+allfull-take (suc _) [] _ = tt
+allfull-take (suc n) (c ∷ cs) all = (all.0, allfull-take n cs all.1)
+
+pub allfull-drop : (n : ℕ) (cs : List Node) → AllFull cs → AllFull (drop n cs)
+allfull-drop zero _ all = all
+allfull-drop (suc _) [] _ = tt
+allfull-drop (suc n) (c ∷ cs) all = allfull-drop n cs all.1
+
+pub allfull-at : (cs : List Node) (i : ℕ) (c : Node) → AllFull cs → get_elem? cs i ≡ Some c → 4 ≤ c.fill
+allfull-at [] _ _ _ found = absurd (grind only found)
+allfull-at (d ∷ cs) zero c all found = grind (found, all.0)
+allfull-at (d ∷ cs) (suc i) c all found = allfull-at cs i c all.1 found
+
+pub fill-at : (cs : List Node) (i : ℕ) (c : Node) → get_elem? cs i ≡ Some c → fill_at cs i ≡ c.fill
+fill-at [] _ _ found = absurd (grind only found)
+fill-at (d ∷ cs) zero c found = grind found
+fill-at (d ∷ cs) (suc i) c found = fill-at cs i c found
+
+pub allfull-set : (cs : List Node) (j : ℕ) (x : Node) → AllFull cs → 4 ≤ x.fill → AllFull (set cs j x)
+allfull-set [] _ _ _ _ = tt
+allfull-set (d ∷ cs) zero x all h = (h, all.1)
+allfull-set (d ∷ cs) (suc j) x all h = (all.0, allfull-set cs j x all.1 h)
+
+-- A child that got no smaller keeps its branch full.
+pub full-set : (cs : List Node) (j : ℕ) (c x : Node) → Full cs → get_elem? cs j ≡ Some c → c.fill ≤ x.fill
+    → Full (set cs j x)
+full-set [] _ _ _ _ _ _ = tt
+full-set (d ∷ []) zero _ _ _ _ _ = tt
+full-set (d ∷ []) (suc _) _ _ _ _ _ = tt
+full-set (d ∷ e ∷ cs) j c x f found le =
+  allfull-full (set (d ∷ e ∷ cs) j x)
+    (allfull-set (d ∷ e ∷ cs) j x f (omega only (allfull-at (d ∷ e ∷ cs) j c f found, le)))
+
+pub allfull-set-any : (cs : List Node) (j : ℕ) (c x : Node) → Full cs → get_elem? cs j ≡ Some c → 4 ≤ x.fill
+    → AllFull (set cs j x)
+allfull-set-any [] _ _ _ _ _ _ = tt
+allfull-set-any (d ∷ []) zero _ _ _ _ h = (h, tt)
+allfull-set-any (d ∷ []) (suc _) _ _ _ found _ = absurd (grind only found)
+allfull-set-any (d ∷ e ∷ cs) j c x f found h = allfull-set (d ∷ e ∷ cs) j x f h
+
+-- A child that split into two full halves keeps its branch full.
+pub full-split : (cs : List Node) (j : ℕ) (c x r : Node) → Full cs → get_elem? cs j ≡ Some c → 4 ≤ x.fill
+    → 4 ≤ r.fill → Full (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
+full-split cs j c x r f found hx hr =
+  let all = allfull-set-any cs j c x f found hx in
+  allfull-full (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
+    (allfull-append (take (suc j) (set cs j x)) (r ∷ drop (suc j) (set cs j x))
+      (allfull-take (suc j) (set cs j x) all) (hr, allfull-drop (suc j) (set cs j x) all))
+
+pub short-set : (cs : List Node) (j : ℕ) (c x : Node) → AllFull cs → get_elem? cs j ≡ Some c → c.fill ≤ x.fill + 1
+    → AllFull (take j (set cs j x)) × AllFull (drop (suc j) (set cs j x)) × (3 ≤ fill_at (set cs j x) j)
+short-set [] _ _ _ _ found _ = absurd (grind only found)
+short-set (d ∷ cs) zero c x all found le =
+  let dc : d.fill ≡ c.fill = grind found in
+  (tt, all.1, omega only (all.0, dc, le))
+short-set (d ∷ cs) (suc j) c x all found le =
+  let r = short-set cs j c x all.1 found le in
+  ((all.0, r.0), r.1, r.2)
+
+pub set-one : (d x : Node) (j : ℕ) → length (set (d ∷ []) j x) ≡ 1
+set-one _ _ zero = refl
+set-one _ _ (suc _) = refl
+
+-- After a removal from child `j`, only `j` may be short, by one.
+pub short-of : (cs : List Node) (j : ℕ) (c x : Node) → Full cs → get_elem? cs j ≡ Some c → c.fill ≤ x.fill + 1
+    → Short j (set cs j x)
+short-of [] _ _ _ _ found _ = absurd (grind only found)
+short-of (d ∷ []) j c x _ _ _ = inl (set-one d x j)
+short-of (d ∷ e ∷ cs) j c x f found le = inr (short-set (d ∷ e ∷ cs) j c x f found le)
+
+pub full-around : (cs : List Node) (j : ℕ) → AllFull (take j cs) → AllFull (drop (suc j) cs) → 4 ≤ fill_at cs j
+    → AllFull cs
+full-around [] _ _ _ _ = tt
+full-around (c ∷ cs) zero _ back h = (h, back)
+full-around (c ∷ cs) (suc j) front back h = (front.0, full-around cs j front.1 back h)
+
+pub short-full : (cs : List Node) (j : ℕ) → Short j cs → 4 ≤ fill_at cs j → Full cs
+short-full cs j sh h = elim sh [
+  | inl one ↦ full-one cs one
+  | inr s ↦ allfull-full cs (full-around cs j s.0 s.1 h)
+]
+
+pub allfull-drop-head : (n : ℕ) (cs : List Node) → AllFull (drop n cs) → n < length cs → 4 ≤ fill_at cs n
+allfull-drop-head _ [] _ lt = absurd (omega only lt)
+allfull-drop-head zero (c ∷ cs) all _ = all.0
+allfull-drop-head (suc n) (c ∷ cs) all lt = allfull-drop-head n cs all (omega only lt)
+
+pub allfull-take-last : (n : ℕ) (cs : List Node) → AllFull (take (suc n) cs) → n < length cs → 4 ≤ fill_at cs n
+allfull-take-last _ [] _ lt = absurd (omega only lt)
+allfull-take-last zero (c ∷ cs) all _ = all.0
+allfull-take-last (suc n) (c ∷ cs) all lt = allfull-take-last n cs all.1 (omega only lt)
+
+pub allfull-take-less : (n : ℕ) (cs : List Node) → AllFull (take (suc n) cs) → AllFull (take n cs)
+allfull-take-less zero _ _ = tt
+allfull-take-less (suc _) [] _ = tt
+allfull-take-less (suc n) (c ∷ cs) all = (all.0, allfull-take-less n cs all.1)
+
+pub allfull-drop-next : (n : ℕ) (cs : List Node) → AllFull (drop n cs) → AllFull (drop (suc n) cs)
+allfull-drop-next zero [] _ = tt
+allfull-drop-next zero (c ∷ cs) all = all.1
+allfull-drop-next (suc _) [] _ = tt
+allfull-drop-next (suc n) (c ∷ cs) all = allfull-drop-next n cs all
+
+-- A short child with a neighbour after it can merge with it.
+pub pair-right : (cs : List Node) (j : ℕ) → Short j cs → suc j < length cs → Pair j cs
+pair-right cs j sh lt = elim sh [
+  | inl one ↦ absurd (omega only (one, lt))
+  | inr s ↦ (s.0, allfull-drop-next (suc j) cs s.1, s.2, omega only (allfull-drop-head (suc j) cs s.1 lt))
+]
+
+-- A short last child can merge with the one before it.
+pub pair-left : (cs : List Node) (k : ℕ) → Short (suc k) cs → suc k < length cs → Pair k cs
+pair-left cs k sh lt = elim sh [
+  | inl one ↦ absurd (omega only (one, lt))
+  | inr s ↦ (allfull-take-less k cs s.0, s.1, omega only (allfull-take-last k cs s.0 (omega only lt)), s.2)
+]
+
+pub full-merge : (Q D : List Node) (m : Node) → AllFull Q → AllFull D → 4 ≤ m.fill → Full (Q ++ m ∷ D)
+full-merge Q D m q d h = allfull-full (Q ++ m ∷ D) (allfull-append Q (m ∷ D) q (h, d))
+
+pub full-merge-split : (Q D : List Node) (m u : Node) → AllFull Q → AllFull D → 4 ≤ m.fill → 4 ≤ u.fill
+    → Full (Q ++ m ∷ u ∷ D)
+full-merge-split Q D m u q d hm hu = allfull-full (Q ++ m ∷ u ∷ D) (allfull-append Q (m ∷ u ∷ D) q (hm, (hu, d)))
