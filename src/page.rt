@@ -1,6 +1,7 @@
 //! A page of bytes: a node's entries, opaque from outside, with no pointers inside. See `specs/Page.antt` for the
 //! layout. Contracts see a page as its list of cells, (key, value), both byte strings.
 
+use core::cmp::Ordering;
 use core::marker::Model;
 
 const PAGE: usize = 4096;
@@ -24,6 +25,26 @@ fn rd(bytes: &Vec<u8>, at: usize) -> usize
     ensures { result ≡ specs.page.u16_at bytes.now at }
 {
     (bytes[at] as usize) + (bytes[at + 1] as usize) * 256
+}
+
+/// How the key of the cell at `off` compares with `key`.
+#[total]
+fn cmp_at(bytes: &Vec<u8>, off: usize, key: &[u8]) -> Ordering
+    requires { off + 4 + specs.page.klen_at bytes.now off ≤ length bytes.now }
+    ensures { result ≡ specs.bytes.key_cmp (specs.page.key_at bytes.now off) key.now }
+{
+    let len = rd(bytes, off);
+    let start = off + 4;
+    let mut k = 0;
+    while k < len && k < key.len() {
+        let a = bytes[start + k];
+        let b = key[k];
+        if a != b {
+            return if a < b { Ordering::Less } else { Ordering::Greater };
+        }
+        k += 1;
+    }
+    len.cmp(&key.len())
 }
 
 impl Page {

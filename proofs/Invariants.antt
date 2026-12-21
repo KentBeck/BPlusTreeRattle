@@ -3,13 +3,13 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
     Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
-    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given
+    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given, page-cmp_at-given
 from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.core.contracts use ops-Drop-Members
 from Prim.Native.Nat use suc
-from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?, length-map
 from Rattle.bplustree.crate.proofs.Shapes use level-alike, belowcap-alike, keys-leaf-alike, levels-alike, rung-alike, capped-alike, cap-alike, strip-level, branch-alike, holds-alike, leaf-alike, length-alike, strip-children, Alike, CasesAlike, Stripped, stripped, together
 from Rattle.bplustree.contracts use Rung-read, Branch-Value, Branch-cases, Branch-ring-cases, Node-cases
@@ -17,6 +17,7 @@ from RattleGenerated.Logic use cons, nil
 from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from Rattle.bplustree.specs use leaf_node
 from Rattle.bplustree.specs use until
+from Rattle.bplustree.specs.Page use klen_at, key_at
 from RattleDescriptions.Function use no_ends
 from RattleDescriptions.Reader use Member, Reader, Readers, member_at, mutually
 from RattleDescriptions.Rings use Each, Leaf
@@ -188,3 +189,12 @@ Range-is_parametric D V e r m =
         (unlisted (left_of (right_of m))) in
   (λ it. record { lower = record { capped = capped-alike _ _ _ to_v it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_v) (keys-leaf-alike _ _ _ _) it.lower.under } },
     λ it. record { lower = record { capped = capped-alike _ _ _ to_m it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_m) (keys-leaf-alike _ _ _ _) it.lower.under } })
+
+-- The first `k` bytes of the cell's key and of `key` are the same.
+abbrev pub page-cmp_at {𝓁} : page-cmp_at-given {𝓁, _}
+page-cmp_at = record {
+  loop-k = λ now.
+    (now.len ≡ klen_at now.bytes.now now.off) × (now.start ≡ now.off + 4) × (now.k ≤ now.len)
+      × (now.k ≤ length now.key.now) × (take now.k (key_at now.bytes.now now.off) ≡ take now.k now.key.now);
+  loop-k-measure = λ now. now.len - now.k;
+}

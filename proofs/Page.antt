@@ -9,7 +9,14 @@ from native.List use get_elem?, replicate, set
 from std.Path use subst⁻¹
 from Rattle.bplustree.contracts use page-Page-make-Page
 from Rattle.bplustree.specs.Page use WellFormed, byte_at, cells_from, cells_of, count_of, u16_at
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, nat_cmp, text_cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_total
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, take_at
+from RattleGenerated.Prelude use drop, take, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
+from std.Path use ap, sym, ◌∙◌
+from Rattle.bplustree.specs.Page use key_at, klen_at
 from Rattle.bplustree.crate.needs use
+    page-cmp_at-returns-then-a-b-goal, page-cmp_at-loop-k-preserved-goal, page-cmp_at-returns-goal,
     page-rd-returns-goal, page-impl-Page-new-invariant_of-result-goal, page-impl-Page-new-returns-goal,
     page-impl-Page-len-returns-goal
 
@@ -33,7 +40,113 @@ pub fresh-empty : cells_of (set (replicate 4096 0) 3 16) ≡ []
 unfolding replicate
 fresh-empty = grind
 
+-- ---- Comparing byte strings a byte at a time
+
+pub elem-drop : (l : List ℕ) (n i : ℕ) → get_elem? (drop n l) i ≡ get_elem? l (n + i)
+elem-drop l zero i = let e : i ≡ 0 + i = omega in ap (get_elem? l) e
+elem-drop [] (suc _) _ = refl
+elem-drop (_ ∷ l) (suc n) i = grind only (elem-drop l n i)
+
+pub length-take : (l : List ℕ) (n : ℕ) → n ≤ length l → length (take n l) ≡ n
+length-take _ zero _ = refl
+length-take [] (suc _) le = absurd (omega only le)
+length-take (_ ∷ l) (suc n) le = grind only (length-take l n (omega only le))
+
+pub length-drop : (l : List ℕ) (n : ℕ) → length (drop n l) ≡ length l - n
+length-drop _ zero = omega
+length-drop [] (suc _) = omega
+length-drop (_ ∷ l) (suc n) = grind only (length-drop l n)
+
+-- A key that fits in the bytes has its stated length.
+pub length-key : (bs : List ℕ) (off : ℕ) → off + 4 + klen_at bs off ≤ length bs → length (key_at bs off) ≡ klen_at bs off
+length-key bs off le = length-take (drop (off + 4) bs) (klen_at bs off) (grind (length-drop bs (off + 4), le))
+
+-- Byte `k` of the key of the cell at `off`.
+pub key-elem : (bs : List ℕ) (off k a : ℕ) → k < klen_at bs off → get_elem? bs (off + 4 + k) ≡ Some a
+    → get_elem? (key_at bs off) k ≡ Some a
+key-elem bs off k a lt e = at_take (drop (off + 4) bs) (klen_at bs off) k lt ∙ elem-drop bs (off + 4) k ∙ e
+
+-- Strings that agree before byte `k` and differ there compare as those bytes do.
+pub cmp-mismatch : (xs ys : List ℕ) (k a b : ℕ) → take k xs ≡ take k ys → get_elem? xs k ≡ Some a
+    → get_elem? ys k ≡ Some b → (a ≡ b → ⊥) → text_cmp xs ys ≡ nat_cmp a b
+cmp-mismatch [] _ _ _ _ _ ea _ _ = absurd (grind only ea)
+cmp-mismatch (_ ∷ _) [] _ _ _ _ _ eb _ = absurd (grind only eb)
+cmp-mismatch (x ∷ _) (y ∷ _) zero a b _ ea eb ne =
+  let xa : x ≡ a = grind only ea in
+  let yb : y ≡ b = grind only eb in
+  by_ordering (nat_cmp x y)
+    (λ e. grind only (e, xa, yb))
+    (λ e. absurd (ne (grind (e, xa, yb))))
+    (λ e. grind only (e, xa, yb))
+cmp-mismatch (x ∷ xs) (y ∷ ys) (suc k) a b t ea eb ne =
+  let same : x ≡ y = grind only t in
+  let rest : take k xs ≡ take k ys = grind only t in
+  grind only (same, equals_itself nat_total y, cmp-mismatch xs ys k a b rest ea eb ne)
+
+-- Strings that agree up to the end of one of them compare as their lengths do.
+pub cmp-end : (xs ys : List ℕ) (k : ℕ) → take k xs ≡ take k ys → k ≤ length xs → k ≤ length ys
+    → (length xs ≤ k) ⊎ (length ys ≤ k) → text_cmp xs ys ≡ nat_cmp (length xs) (length ys)
+cmp-end [] [] _ _ _ _ _ = refl
+cmp-end [] (_ ∷ _) _ _ _ _ _ = grind
+cmp-end (_ ∷ _) [] _ _ _ _ _ = grind
+cmp-end (_ ∷ _) (_ ∷ _) zero _ _ _ e = absurd (grind only e)
+cmp-end (x ∷ xs) (y ∷ ys) (suc k) t lx ly e =
+  let same : x ≡ y = grind only t in
+  let rest : take k xs ≡ take k ys = grind only t in
+  let shorter : (length xs ≤ k) ⊎ (length ys ≤ k) = elim e [ | inl l ↦ inl (omega only l) | inr l ↦ inr (omega only l) ] in
+  grind (same, equals_itself nat_total y, cmp-end xs ys k rest (omega only lx) (omega only ly) shorter)
+
+-- One more byte in common.
+pub take-step : (xs ys : List ℕ) (k a : ℕ) → take k xs ≡ take k ys → get_elem? xs k ≡ Some a → get_elem? ys k ≡ Some a
+    → take (suc k) xs ≡ take (suc k) ys
+take-step xs ys k a t ea eb = take_at xs k ea ∙ ap (λ l. l ++ (a ∷ [])) t ∙ sym (take_at ys k eb)
+
 -- ---- Goals
+
+pub page-cmp_at-returns-then-a-b {𝓁} : page-cmp_at-returns-then-a-b-goal {𝓁}
+page-cmp_at-returns-then-a-b known =
+  let I = known.loop-k.invariant in
+  let bs = known.args.bytes.now in
+  let off = known.args.off in
+  let k = known.loop-k.k in
+  let ea : get_elem? (key_at bs off) k ≡ Some known.element-value.value =
+        key-elem bs off k _ (grind (I.0, known.if-k-len.is))
+          (grind (known.deref-a.ensures.value, known.element-value.is, I.1)) in
+  let m = cmp-mismatch (key_at bs off) known.args.key.now k _ _ I.4 ea known.element-key.is known.if-a-b.is in
+  elim known.if-a-b-then-a-b.branch [
+    | inl way ↦ grind (way.value-is, m, way.if-a-b-then-a-b.is)
+    | inr way ↦ grind (way.value-is, m, way.if-a-b-then-a-b.is, known.if-a-b.is)
+  ]
+
+pub page-cmp_at-loop-k-preserved {𝓁} : page-cmp_at-loop-k-preserved-goal {𝓁}
+page-cmp_at-loop-k-preserved known =
+  let I = known.loop-k.invariant in
+  let bs = known.args.bytes.now in
+  let off = known.args.off in
+  let k = known.loop-k.k in
+  let ea : get_elem? (key_at bs off) k ≡ Some known.element-value.value =
+        key-elem bs off k _ (grind (I.0, known.if-k-len.is))
+          (grind (known.deref-a.ensures.value, known.element-value.is, I.1)) in
+  let eb : get_elem? known.args.key.now k ≡ Some known.element-value.value = grind (known.element-key.is, known.if-a-b.is) in
+  (I.0, I.1, grind (known.k.is, known.if-k-len.is), grind (known.k.is, known.if-k-len-then-k-len.is, known.len.ensures.value),
+   let next : known.k.result ≡ suc k = grind (known.k.is) in
+   subst⁻¹ (λ n. take n (key_at bs off) ≡ take n known.args.key.now) next
+     (take-step (key_at bs off) known.args.key.now k _ I.4 ea eb))
+
+pub page-cmp_at-returns {𝓁} : page-cmp_at-returns-goal {𝓁}
+page-cmp_at-returns known =
+  let I = known.loop-k.invariant in
+  let bs = known.args.bytes.now in
+  let off = known.args.off in
+  let k = known.loop-k.k in
+  let lens : length (key_at bs off) ≡ klen_at bs off = length-key bs off (grind (known.requires)) in
+  let shorter : (length (key_at bs off) ≤ k) ⊎ (length known.args.key.now ≤ k) = elim known.not-then-k-len.branch [
+    | inl way ↦ inl (grind (way.if-k-len.is, I.0, lens))
+    | inr way ↦ inr (grind (way.if-k-len-then-k-len.is, known.len-2.ensures.value))
+  ] in
+  let e = cmp-end (key_at bs off) known.args.key.now k I.4 (grind (I.2, I.0, lens)) I.3 shorter in
+  grind (known.cmp.ensures.value, e, lens, I.0, known.len-2.ensures.value, known.rd-len.ensures.value)
+
 
 pub page-rd-returns {𝓁} : page-rd-returns-goal {𝓁}
 page-rd-returns known =

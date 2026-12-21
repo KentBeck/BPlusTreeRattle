@@ -25,3 +25,7 @@ common (x ∷ xs) (y ∷ ys) = one_more (nat_cmp x y) (common xs ys)
 -- The start of `right` one byte past what it has in common with `left`.
 abbrev pub shortest : List ℕ → List ℕ → List ℕ
 shortest left right = take (suc (common left right)) right
+
+-- How two byte strings compare.
+abbrev pub key_cmp : List ℕ → List ℕ → Ordering
+key_cmp = text_cmp
