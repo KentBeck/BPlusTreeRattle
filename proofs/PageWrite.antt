@@ -1,15 +1,20 @@
 -- Writing a page: what each write changes, what it leaves alone, and what reads back.
 
+from RattleGenerated.Prelude use ThisTarget
+mod PageWrite ⦃this_target : ThisTarget⦄ where
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    List, Some, [], drop, length, refl, take, ℕ, ◌%◌, ◌/◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌,
+    List, Some, [], drop, length, refl, take, ℕ, ⊤, ◌%◌, ◌/◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌,
     inl, inr
 from native.List use set, length-set
 from std.List use map
 from std.Path use ap, sym, subst, subst⁻¹, ◌∙◌
 from Rattle.bplustree.specs.Page use
     HDR, PAGE, Same, byte_at, bytes_from, cell_of, cell_size, klen_at, vlen_at, key_at, value_at, overwrite, put16,
-    shift, slot_at, slots, u16_at, CellsIn
+    shift, slot_at, slots, u16_at, CellsIn, WellFormed, cells_of, count_of, garbage_of, insert_at, top_of, weight,
+    with_cell
+from Rattle.bplustree.crate.proofs.Page use length-overwrite, length-slots
 
 -- ---- One byte
 
@@ -164,3 +169,174 @@ shift-slots bs i (suc n) lt =
         ap (u16_at (shift c i n)) pos ∙ u16-same c (shift c i n) (HDR + 2 * suc i) (HDR + 2 * suc (i + n)) at (same-shift c i n) (inr (omega))
           ∙ put16-read bs at (slot_at bs (i + n)) (omega only lt) in
   slots-snoc (shift c i n) (suc i) n ∙ grind only (front, last) ∙ sym (slots-snoc bs i n)
+
+-- ---- Lists
+
+mod _ {A : Type 0} where
+  pub take-app : (xs ys : List A) → take (length xs) (xs ++ ys) ≡ xs
+  take-app [] _ = refl
+  take-app (x ∷ xs) ys = λ k. x ∷ take-app xs ys k
+
+  pub drop-app : (xs ys : List A) → drop (length xs) (xs ++ ys) ≡ ys
+  drop-app [] _ = refl
+  drop-app (_ ∷ xs) ys = drop-app xs ys
+
+  pub insert-app : (xs ys : List A) (x : A) → insert_at (xs ++ ys) (length xs) x ≡ xs ++ x ∷ ys
+  insert-app xs ys x = λ k. take-app xs ys k ++ x ∷ drop-app xs ys k
+
+mod _ {A B : Type 0} where
+  pub map-app : (f : A → B) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys
+  map-app _ [] _ = refl
+  map-app f (x ∷ xs) ys = λ k. f x ∷ map-app f xs ys k
+
+  pub length-map' : (f : A → B) (xs : List A) → length (map f xs) ≡ length xs
+  length-map' _ [] = refl
+  length-map' f (_ ∷ xs) = ap suc (length-map' f xs)
+
+pub weight-app : (xs ys : List (List ℕ × List ℕ)) → weight (xs ++ ys) ≡ weight xs + weight ys
+weight-app [] _ = omega
+weight-app (_ ∷ xs) ys = grind only (weight-app xs ys)
+
+pub slots-split : (bs : List ℕ) (j a b : ℕ) → slots bs j (a + b) ≡ slots bs j a ++ slots bs (j + a) b
+slots-split bs j zero b = grind
+slots-split bs j (suc a) b = grind only (slots-split bs (suc j) a b)
+
+pub cellsin-split : (bs : List ℕ) (top : ℕ) (xs ys : List ℕ) → CellsIn bs top (xs ++ ys)
+    → CellsIn bs top xs × CellsIn bs top ys
+cellsin-split _ _ [] _ c = (tt, c)
+cellsin-split bs top (_ ∷ xs) ys c = let r = cellsin-split bs top xs ys c.2 in ((c.0, c.1, r.0), r.1)
+
+pub cellsin-join : (bs : List ℕ) (top : ℕ) (xs ys : List ℕ) → CellsIn bs top xs → CellsIn bs top ys
+    → CellsIn bs top (xs ++ ys)
+cellsin-join _ _ [] _ _ b = b
+cellsin-join bs top (_ ∷ xs) ys a b = (a.0, a.1, cellsin-join bs top xs ys a.2 b)
+
+pub cellsin-lower : (bs : List ℕ) (lo top : ℕ) (offs : List ℕ) → lo ≤ top → CellsIn bs top offs → CellsIn bs lo offs
+cellsin-lower _ _ _ [] _ _ = tt
+cellsin-lower bs lo top (_ ∷ offs) le c = (omega only (le, c.0), c.1, cellsin-lower bs lo top offs le c.2)
+
+-- ---- Putting a cell in
+
+-- The cell goes at `t`, just below `top`; the slots after `i` move up one, slot `i` names the cell, and the header
+-- counts one more cell and the lower top. The page stays well formed, and its cells gain `(key, value)` at `i`.
+pub with-cell : (bs : List ℕ) (i t : ℕ) (key value : List ℕ) → WellFormed bs → i ≤ count_of bs
+    → HDR + 2 * suc (count_of bs) ≤ t → t + 4 + length key + length value ≡ top_of bs
+    → WellFormed (with_cell bs i t key value)
+      × (cells_of (with_cell bs i t key value) ≡ insert_at (cells_of bs) i (key, value))
+      × (garbage_of (with_cell bs i t key value) ≡ garbage_of bs)
+with-cell bs i t key value wf le room fit =
+  let count = count_of bs in
+  let top = top_of bs in
+  let lk = length key in
+  let lv = length value in
+  let b1 = put16 bs t lk in
+  let b2 = put16 b1 (t + 2) lv in
+  let b3 = overwrite b2 (t + 4) key in
+  let b4 = overwrite b3 (t + 4 + lk) value in
+  let b5 = shift b4 i (count - i) in
+  let b6 = put16 b5 (HDR + 2 * i) t in
+  let b7 = put16 b6 2 t in
+  let b8 = put16 b7 0 (suc count) in
+  let inpage : top ≤ PAGE = wf.2 in
+  -- Every write keeps the length.
+  let l1 : length b1 ≡ PAGE = length-put16 bs t lk ∙ wf.0 in
+  let l2 : length b2 ≡ PAGE = length-put16 b1 (t + 2) lv ∙ l1 in
+  let l3 : length b3 ≡ PAGE = length-overwrite b2 (t + 4) key ∙ l2 in
+  let l4 : length b4 ≡ PAGE = length-overwrite b3 (t + 4 + lk) value ∙ l3 in
+  let l5 : length b5 ≡ PAGE = length-shift b4 i (count - i) ∙ l4 in
+  let l6 : length b6 ≡ PAGE = length-put16 b5 (HDR + 2 * i) t ∙ l5 in
+  let l7 : length b7 ≡ PAGE = length-put16 b6 2 t ∙ l6 in
+  let l8 : length b8 ≡ PAGE = length-put16 b7 0 (suc count) ∙ l7 in
+  -- What each write may change.
+  let f1 : Same bs b1 t (t + 2) = same-put16 bs t lk t (t + 2) (omega) (omega) in
+  let f2 : Same b1 b2 (t + 2) (t + 4) = same-put16 b1 (t + 2) lv (t + 2) (t + 4) (omega) (omega) in
+  let f3 : Same b2 b3 (t + 4) (t + 4 + lk) = same-overwrite b2 (t + 4) key (t + 4) (t + 4 + lk) (omega) (omega) in
+  let f4 : Same b3 b4 (t + 4 + lk) (t + 4 + lk + lv) =
+        same-overwrite b3 (t + 4 + lk) value (t + 4 + lk) (t + 4 + lk + lv) (omega) (omega) in
+  let f5 : Same b4 b5 (HDR + 2 * suc i) (HDR + 2 * suc (i + (count - i))) = same-shift b4 i (count - i) in
+  let f6 : Same b5 b6 (HDR + 2 * i) (HDR + 2 * i + 2) = same-put16 b5 (HDR + 2 * i) t _ _ (omega) (omega) in
+  let f7 : Same b6 b7 2 4 = same-put16 b6 2 t 2 4 (omega) (omega) in
+  let f8 : Same b7 b8 0 2 = same-put16 b7 0 (suc count) 0 2 (omega) (omega) in
+  let cell : Same bs b4 t top =
+        same-trans bs b2 b4 t top
+          (same-trans bs b1 b2 t top (same-widen bs b1 _ _ t top f1 (omega) (omega only fit))
+             (same-widen b1 b2 _ _ t top f2 (omega) (omega only fit)))
+          (same-trans b2 b3 b4 t top (same-widen b2 b3 _ _ t top f3 (omega) (omega only fit))
+             (same-widen b3 b4 _ _ t top f4 (omega) (omega only fit))) in
+  let head : Same b4 b8 0 t =
+        same-trans b4 b6 b8 0 t
+          (same-trans b4 b5 b6 0 t (same-widen b4 b5 _ _ 0 t f5 (omega) (omega only (room, le)))
+             (same-widen b5 b6 _ _ 0 t f6 (omega) (omega only (room, le))))
+          (same-trans b6 b7 b8 0 t (same-widen b6 b7 _ _ 0 t f7 (omega) (omega only room))
+             (same-widen b7 b8 _ _ 0 t f8 (omega) (omega only room))) in
+  let whole : Same bs b8 0 top =
+        same-trans bs b4 b8 0 top (same-widen bs b4 _ _ 0 top cell (omega) (omega))
+          (same-widen b4 b8 _ _ 0 top head (omega) (omega only fit)) in
+  -- The header.
+  let c8 : count_of b8 ≡ suc count = put16-read b7 0 (suc count) (omega only l7) in
+  let top8 : top_of b8 ≡ t = u16-same b7 b8 0 2 2 f8 (inr (omega)) ∙ put16-read b6 2 t (omega only l6) in
+  let g8 : garbage_of b8 ≡ garbage_of bs =
+        u16-same b7 b8 0 2 4 f8 (inr (omega)) ∙ u16-same b6 b7 2 4 4 f7 (inr (omega))
+          ∙ u16-same b5 b6 _ _ 4 f6 (inl (omega)) ∙ u16-same b4 b5 _ _ 4 f5 (inl (omega))
+          ∙ u16-same bs b4 t top 4 cell (inl (omega only room)) in
+  -- The new cell.
+  let kl4 : klen_at b4 t ≡ lk =
+        u16-same b3 b4 _ _ t f4 (inl (omega)) ∙ u16-same b2 b3 _ _ t f3 (inl (omega))
+          ∙ u16-same b1 b2 _ _ t f2 (inl (omega)) ∙ put16-read bs t lk (omega only (wf.0, fit, inpage)) in
+  let vl4 : vlen_at b4 t ≡ lv =
+        u16-same b3 b4 _ _ (t + 2) f4 (inl (omega)) ∙ u16-same b2 b3 _ _ (t + 2) f3 (inl (omega))
+          ∙ put16-read b1 (t + 2) lv (omega only (l1, fit, inpage)) in
+  let k4 : key_at b4 t ≡ key =
+        ap (bytes_from b4 (t + 4)) kl4 ∙ bytes-from-same b3 b4 _ _ (t + 4) lk f4 (inl (omega))
+          ∙ overwrite-read b2 (t + 4) key (omega only (l2, fit, inpage)) in
+  let v4 : value_at b4 t ≡ value =
+        (λ k. bytes_from b4 (t + 4 + kl4 k) (vl4 k)) ∙ overwrite-read b3 (t + 4 + lk) value (omega only (l3, fit, inpage)) in
+  let at8 = cell-same b4 b8 0 t t head (omega) in
+  let cellT : cell_of b8 t ≡ (key, value) = at8.0 ∙ (λ k. (k4 k, v4 k)) in
+  let sizeT : cell_size b8 t ≡ 4 + lk + lv = at8.1 ∙ (λ k. 4 + kl4 k + vl4 k) in
+  -- The slots.
+  let A = slots bs 0 i in
+  let B = slots bs i (count - i) in
+  let low : slots b8 0 i ≡ A =
+        slots-same b7 b8 0 2 0 i f8 (inr (omega)) ∙ slots-same b6 b7 2 4 0 i f7 (inr (omega))
+          ∙ slots-same b5 b6 _ _ 0 i f6 (inl (omega)) ∙ slots-same b4 b5 _ _ 0 i f5 (inl (omega))
+          ∙ slots-same bs b4 t top 0 i cell (inl (omega only (room, le))) in
+  let mid : slot_at b8 i ≡ t =
+        u16-same b7 b8 0 2 (HDR + 2 * i) f8 (inr (omega)) ∙ u16-same b6 b7 2 4 (HDR + 2 * i) f7 (inr (omega))
+          ∙ put16-read b5 (HDR + 2 * i) t (omega only (l5, room, le, fit, inpage)) in
+  let high : slots b8 (suc i) (count - i) ≡ B =
+        slots-same b7 b8 0 2 (suc i) (count - i) f8 (inr (omega))
+          ∙ slots-same b6 b7 2 4 (suc i) (count - i) f7 (inr (omega))
+          ∙ slots-same b5 b6 _ _ (suc i) (count - i) f6 (inr (omega))
+          ∙ shift-slots b4 i (count - i) (omega only (l4, room, le, fit, inpage))
+          ∙ slots-same bs b4 t top i (count - i) cell (inl (omega only (room, le))) in
+  let newS : slots b8 0 (count_of b8) ≡ A ++ t ∷ B =
+        let en : count_of b8 ≡ i + suc (count - i) = c8 ∙ omega only le in
+        ap (slots b8 0) en ∙ slots-split b8 0 i (suc (count - i)) ∙ grind only (low, mid, high) in
+  let oldS : slots bs 0 count ≡ A ++ B =
+        let en : count ≡ i + (count - i) = omega only le in
+        ap (slots bs 0) en ∙ grind only (slots-split bs 0 i (count - i)) in
+  -- The cells.
+  let olds = cellsin-split bs top A B (subst⁻¹ (λ s. CellsIn bs top s) (sym oldS) wf.3) in
+  let sa = cells-same bs b8 0 top top A whole (omega) olds.0 in
+  let sb = cells-same bs b8 0 top top B whole (omega) olds.1 in
+  let MA = map (cell_of bs) A in
+  let MB = map (cell_of bs) B in
+  let kv : List ℕ × List ℕ = (key, value) in
+  let cellsNew : cells_of b8 ≡ MA ++ kv ∷ MB =
+        ap (map (cell_of b8)) newS ∙ map-app (cell_of b8) A (t ∷ B) ∙ (λ k. sa.0 k ++ cellT k ∷ sb.0 k) in
+  let cellsOld : cells_of bs ≡ MA ++ MB = ap (map (cell_of bs)) oldS ∙ map-app (cell_of bs) A B in
+  let lenMA : length MA ≡ i = length-map' (cell_of bs) A ∙ length-slots bs 0 i in
+  let ins : insert_at (cells_of bs) i kv ≡ MA ++ kv ∷ MB =
+        ap (λ cs. insert_at cs i kv) cellsOld ∙ ap (λ n. insert_at (MA ++ MB) n kv) (sym lenMA) ∙ insert-app MA MB kv in
+  -- Still well formed.
+  let cin : CellsIn b8 t (A ++ t ∷ B) =
+        cellsin-join b8 t A (t ∷ B) (cellsin-lower b8 t top A (omega only fit) sa.1)
+          (omega, subst⁻¹ (λ n. t + n ≤ PAGE) sizeT (omega only (fit, inpage)),
+           cellsin-lower b8 t top B (omega only fit) sb.1) in
+  let w1 : weight (cells_of b8) ≡ weight MA + (6 + lk + lv + weight MB) = ap weight cellsNew ∙ weight-app MA (kv ∷ MB) in
+  let w0 : weight (cells_of bs) ≡ weight MA + weight MB = ap weight cellsOld ∙ weight-app MA MB in
+  ((l8, omega only (c8, top8, room), omega only (top8, fit, inpage),
+    subst⁻¹ (λ x. CellsIn b8 x (slots b8 0 (count_of b8))) top8 (subst⁻¹ (λ s. CellsIn b8 t s) newS cin),
+    omega only (g8, w1, w0, wf.4, fit, inpage, c8, top8)),
+   cellsNew ∙ sym ins, g8)
