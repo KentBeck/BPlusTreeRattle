@@ -1,0 +1,53 @@
+-- The steps of order that the proofs take, for any total order `cmp` on keys, and how `nat_cmp` agrees with `<`
+-- and `≤` on ℕ, so that `u64` keys can use the same facts.
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use refl, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsTotalOrder, Less, Ordering, nat_cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use
+    at_most_itself, at_most_trans, at_most_unless_less, by_ordering, equals_itself, flipped, less_of_at_most,
+    less_then_at_most
+
+mod _ {K : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
+  pub lt-trans : (x y z : K) → cmp x y ≡ Less → cmp y z ≡ Less → cmp x z ≡ Less
+  lt-trans = order.trans
+
+  pub lt-le-trans : (x y z : K) → cmp x y ≡ Less → IsAtMost cmp y z → cmp x z ≡ Less
+  lt-le-trans = less_then_at_most order
+
+  pub le-lt-trans : (x y z : K) → IsAtMost cmp x y → cmp y z ≡ Less → cmp x z ≡ Less
+  le-lt-trans = less_of_at_most order
+
+  pub le-trans : (x y z : K) → IsAtMost cmp x y → IsAtMost cmp y z → IsAtMost cmp x z
+  le-trans = at_most_trans order
+
+  pub le-refl : (x : K) → IsAtMost cmp x x
+  le-refl = at_most_itself order
+
+  pub lt-irrefl : (x : K) → cmp x x ≡ Less → ⊥
+  lt-irrefl x lt = let same = equals_itself order x in cc only (lt, same)
+
+  pub lt-le : (x y : K) → cmp x y ≡ Less → IsAtMost cmp x y
+  lt-le _ _ lt gt = cc only (lt, gt)
+
+  -- What isn't below is at least.
+  pub not-lt-le : (x y : K) → (cmp x y ≡ Less → ⊥) → IsAtMost cmp y x
+  not-lt-le x y not_less = at_most_unless_less order y x not_less
+
+  -- Nothing is both below and at least.
+  pub lt-not-le : (x y : K) → cmp x y ≡ Less → IsAtMost cmp y x → ⊥
+  lt-not-le x y lt le = le (flipped order lt)
+
+-- ---- ℕ
+
+pub nat-lt : (x y : ℕ) → x < y → nat_cmp x y ≡ Less
+nat-lt x y lt = grind only lt
+
+pub lt-nat : (x y : ℕ) → nat_cmp x y ≡ Less → x < y
+lt-nat x y e = grind only e
+
+pub nat-le : (x y : ℕ) → x ≤ y → IsAtMost nat_cmp x y
+nat-le x y le gt = grind only (le, gt)
+
+pub le-nat : (x y : ℕ) → IsAtMost nat_cmp x y → x ≤ y
+le-nat x y le = by_ordering (nat_cmp x y) (λ e. omega only (lt-nat x y e)) (λ e. grind only e) λ e. absurd (le e)

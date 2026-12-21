@@ -59,6 +59,20 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 
 Tests check `len` after every `insert` and `remove`.
 
+### Step 9c: keys of any `K: Ord + Clone`, std's way
+
+What we found:
+- A type invariant can't name `K-Ord.cmp`: a struct's bounds don't bring the trait into its ghost fields. So "keys ascend" and the fences can't stay type invariants. Rattle's `BTreeMap` keeps only shape facts as invariants and states every contract as "if `IsValid K-Ord.cmp self`, then …", with each operation keeping the map valid; `new` makes a valid one. We do the same (decided: std's way, over a trait that ranks keys into ℕ, which would refuse `String`).
+- `Ord` carries its laws: `K-Ord.total : IsTotalOrder cmp`. Keys that are `Equal` need not be identical, so lookups find the key that ties with the one sought, as std's `lookup (cmp key)` does, and `insert` keeps the stored key.
+- std's map is a B-tree, so its validity is only that the entries ascend. Ours is a B+ tree: separators are not entries and may outlive deleted keys, so validity must see them. A node's model is a summary without children, so it gains the tree's in-order walk, keys and separators tagged; valid means the walk ascends (key < later key, key < later separator, separator ≤ later key, separator ≤ later separator). A bridge lemma turns that into today's per-branch `Fenced`, so the proofs keep their shape.
+
+Phases, each leaving the build green:
+1. Order kit (`proofs/Order.antt`, done): the steps the proofs take, from core's `IsTotalOrder` lemmas, and `nat_cmp` agreeing with `<` and `≤`.
+2. Specs over any order, keys still `u64`: each key predicate takes `cmp` (`Lt cmp x y` is `cmp x y ≡ Less`, `IsAtMost` for ≤), entries are `List (K × V)`, `find`, `put`, `without` and `between` go by `cmp`. New definitions stand beside the old ones; proof modules move to them one at a time, bottom up (Sorted, Lookups, Entries, Leaf, Ranges, Branch, Cursor, Shapes, Lib), each `omega` on keys becoming an order step; the type invariants and contracts use `nat_cmp` until phase 4. Then the old definitions go.
+3. Validity in the model: the tagged walk, `Valid cmp`, and the bridge to `Fenced` and `Ascending`.
+4. Keys generic: order facts leave the type invariants for `requires`/`ensures` on `Valid K-Ord.cmp`; the code compares with `cmp`; separators are cloned keys.
+5. Tests with `String` keys, the bench, docs.
+
 ### Risks
 
 - Rebalancing (step 7) is most of the proof work.

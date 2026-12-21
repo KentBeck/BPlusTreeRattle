@@ -8,6 +8,7 @@ pub mod Leaf
 pub mod Ranges
 pub mod Branch
 pub mod Shapes
+pub mod Order
 pub mod Cursor
 
 from Rattle.bplustree.specs use BelowCap, Capped, Node, Rung, UnderCap, cap_after, cap_of, trail
