@@ -59,6 +59,16 @@ impl Page {
         Page { bytes }
     }
 
+    /// How the key of cell `i` compares with `key`.
+    #[total]
+    pub(crate) fn cmp_key(&self, i: usize, key: &[u8]) -> Ordering
+        requires { i < length self.now }
+        ensures { result ≡ specs.bytes.key_cmp (specs.page.key_of_cell self.now i) key.now }
+    {
+        let off = rd(&self.bytes, HDR + 2 * i);
+        cmp_at(&self.bytes, off, key)
+    }
+
     /// How many cells the page holds.
     #[total]
     pub(crate) fn len(&self) -> usize

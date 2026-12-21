@@ -12,10 +12,13 @@ from Rattle.bplustree.specs.Page use WellFormed, byte_at, cells_from, cells_of, 
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, nat_cmp, text_cmp
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_total
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, take_at
-from RattleGenerated.Prelude use drop, take, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
+from RattleGenerated.Prelude use drop, take, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
 from std.Path use ap, sym, ◌∙◌
-from Rattle.bplustree.specs.Page use key_at, klen_at
+from Rattle.bplustree.specs.Page use key_at, klen_at, CellsIn, PAGE, HDR, cell_size, slot_at, key_of_cell, top_of
 from Rattle.bplustree.crate.needs use
+    page-impl-Page-cmp_key-overflow_mul-off-goal, page-impl-Page-cmp_key-overflow_add-off-goal,
+    page-impl-Page-cmp_key-rd-off-requires-goal, page-impl-Page-cmp_key-cmp_at-requires-goal,
+    page-impl-Page-cmp_key-returns-goal,
     page-cmp_at-returns-then-a-b-goal, page-cmp_at-loop-k-preserved-goal, page-cmp_at-returns-goal,
     page-rd-returns-goal, page-impl-Page-new-invariant_of-result-goal, page-impl-Page-new-returns-goal,
     page-impl-Page-len-returns-goal
@@ -101,7 +104,28 @@ pub take-step : (xs ys : List ℕ) (k a : ℕ) → take k xs ≡ take k ys → g
     → take (suc k) xs ≡ take (suc k) ys
 take-step xs ys k a t ea eb = take_at xs k ea ∙ ap (λ l. l ++ (a ∷ [])) t ∙ sym (take_at ys k eb)
 
+-- ---- Cells and slots
+
+pub cellsin-at : (bs : List ℕ) (top j n i : ℕ) → CellsIn bs top j n → i < n
+    → (top ≤ slot_at bs (j + i)) × (slot_at bs (j + i) + cell_size bs (slot_at bs (j + i)) ≤ PAGE)
+cellsin-at _ _ _ zero _ _ lt = absurd (omega only lt)
+cellsin-at bs top j (suc n) zero c _ = grind only (c.0, c.1)
+cellsin-at bs top j (suc n) (suc i) c lt = grind only (cellsin-at bs top (suc j) n i c.2 (omega only lt))
+
+pub key-cells-from : (bs : List ℕ) (j n i : ℕ) → i < n → key_of_cell (cells_from bs j n) i ≡ key_at bs (slot_at bs (j + i))
+key-cells-from _ _ zero _ lt = absurd (omega only lt)
+key-cells-from bs j (suc n) zero _ = grind
+key-cells-from bs j (suc n) (suc i) lt = grind only (key-cells-from bs (suc j) n i (omega only lt))
+
+-- What a well formed page gives about slot `i`: it can be read, and so can its cell.
+pub slot-ok : (bs : List ℕ) (i : ℕ) → WellFormed bs → i < count_of bs
+    → (HDR + 2 * i + 1 < length bs) × (slot_at bs i + 4 + klen_at bs (slot_at bs i) ≤ length bs)
+slot-ok bs i w lt =
+  let c = cellsin-at bs (top_of bs) 0 (count_of bs) i w.3 lt in
+  (grind (w.0, w.1, w.2, lt), grind (w.0, c.1))
+
 -- ---- Goals
+
 
 pub page-cmp_at-returns-then-a-b {𝓁} : page-cmp_at-returns-then-a-b-goal {𝓁}
 page-cmp_at-returns-then-a-b known =
@@ -175,3 +199,49 @@ page-impl-Page-new-returns known =
 pub page-impl-Page-len-returns {𝓁} : page-impl-Page-len-returns-goal {𝓁}
 page-impl-Page-len-returns known =
   grind (known.rd.ensures.value, known.fields_of-self.is, length-cells-from known.fields_of-self.bytes 0 (count_of known.fields_of-self.bytes))
+
+pub page-impl-Page-cmp_key-overflow_mul-off {𝓁} : page-impl-Page-cmp_key-overflow_mul-off-goal {𝓁}
+page-impl-Page-cmp_key-overflow_mul-off known =
+  let bs = known.fields_of-self.bytes in
+  let w = known.invariant_of-self.formed in
+  let lt : known.args.i < count_of bs =
+        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
+  let ok = slot-ok bs known.args.i w lt in
+  grind (ok.0, w.0)
+
+pub page-impl-Page-cmp_key-overflow_add-off {𝓁} : page-impl-Page-cmp_key-overflow_add-off-goal {𝓁}
+page-impl-Page-cmp_key-overflow_add-off known =
+  let bs = known.fields_of-self.bytes in
+  let w = known.invariant_of-self.formed in
+  let lt : known.args.i < count_of bs =
+        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
+  let ok = slot-ok bs known.args.i w lt in
+  grind (ok.0, w.0)
+
+pub page-impl-Page-cmp_key-rd-off-requires {𝓁} : page-impl-Page-cmp_key-rd-off-requires-goal {𝓁}
+page-impl-Page-cmp_key-rd-off-requires known =
+  let bs = known.fields_of-self.bytes in
+  let w = known.invariant_of-self.formed in
+  let lt : known.args.i < count_of bs =
+        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
+  let ok = slot-ok bs known.args.i w lt in
+  grind (ok.0)
+
+pub page-impl-Page-cmp_key-cmp_at-requires {𝓁} : page-impl-Page-cmp_key-cmp_at-requires-goal {𝓁}
+page-impl-Page-cmp_key-cmp_at-requires known =
+  let bs = known.fields_of-self.bytes in
+  let w = known.invariant_of-self.formed in
+  let lt : known.args.i < count_of bs =
+        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
+  let ok = slot-ok bs known.args.i w lt in
+  grind (ok.1, known.rd-off.ensures.value)
+
+pub page-impl-Page-cmp_key-returns {𝓁} : page-impl-Page-cmp_key-returns-goal {𝓁}
+page-impl-Page-cmp_key-returns known =
+  let bs = known.fields_of-self.bytes in
+  let w = known.invariant_of-self.formed in
+  let lt : known.args.i < count_of bs =
+        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
+  let ok = slot-ok bs known.args.i w lt in
+  grind (known.cmp_at.ensures.value, known.rd-off.ensures.value, known.fields_of-self.is,
+    key-cells-from bs 0 (count_of bs) known.args.i lt)
