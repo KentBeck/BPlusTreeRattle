@@ -1,4 +1,4 @@
-//! A B+ tree map from `u64` keys to `u64` values.
+//! A B+ tree map from `u64` keys to values of any type.
 //!
 //! A node splits when it is too full, and its parent takes the new half. A root that splits gets a new root.
 
@@ -8,22 +8,22 @@ use core::marker::Model;
 
 /// A leaf: parallel lists of keys and values, whose keys ascend.
 #[derive(Drop)]
-struct Leaf {
+struct Leaf<V> {
     keys: Vec<u64>,
-    values: Vec<u64>,
+    values: Vec<V>,
     ghost same_length: { length keys ≡ length values },
     ghost ascending: { specs.Ascending keys },
 }
 
 /// Contracts see a leaf as the list of its entries, (key, value).
-impl Model for Leaf {
-    ghost Value = { List (ℕ × ℕ) };
+impl<V> Model for Leaf<V> {
+    ghost Value = { List (ℕ × V) };
     ghost Leaf = { λ keys values. specs.zip keys values };
 }
 
-impl Leaf {
+impl<V: Drop> Leaf<V> {
     #[total]
-    fn new() -> Leaf
+    fn new() -> Leaf<V>
         ensures { result ≡ [] }
     {
         Leaf { keys: Vec::new(), values: Vec::new() }
@@ -44,26 +44,25 @@ impl Leaf {
     }
 
     #[total]
-    fn get(&self, key: u64) -> Option<u64>
-        ensures { result ≡ specs.find self.now key }
+    fn get(&self, key: u64) -> Option<&V>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.find self.now key }
     {
         let i = count_below(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
-            return Some(self.values[i]);
+            return Some(&self.values[i]);
         }
         None
     }
 
     /// Returns the value that `key` had.
-    fn insert(&mut self, key: u64, value: u64) -> Option<u64>
+    fn insert(&mut self, key: u64, value: V) -> Option<V>
         ensures was { result ≡ specs.find self.old key }
         ensures puts { self.new ≡ specs.put key value self.old }
         ensures grows { length self.new ≡ specs.grown result (length self.old) }
     {
         let i = search(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
-            let old = self.values[i];
-            self.values[i] = value;
+            let old = core::mem::replace(&mut self.values[i], value);
             return Some(old);
         }
         self.keys.insert(i, key);
@@ -72,7 +71,7 @@ impl Leaf {
     }
 
     /// Returns the value that `key` had.
-    fn remove(&mut self, key: u64) -> Option<u64>
+    fn remove(&mut self, key: u64) -> Option<V>
         ensures was { result ≡ specs.find self.old key }
         ensures takes { self.new ≡ specs.without key self.old }
         ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
@@ -86,7 +85,9 @@ impl Leaf {
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order.
-    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, u64)>)
+    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, V)>)
+    where
+        V: Copy,
         ensures { found.new ≡ found.old ++ specs.between lo hi self.now }
     {
         let mut i = search(&self.keys, lo);
@@ -97,7 +98,7 @@ impl Leaf {
     }
 
     /// Keeps the smaller half of the entries, and returns the larger half with its first key.
-    fn split(&mut self) -> (u64, Leaf)
+    fn split(&mut self) -> (u64, Leaf<V>)
         requires { 2 ≤ length self.old }
         ensures parts { self.new ++ result.1 ≡ self.old }
         ensures below { specs.Below result.0 (specs.keys_of self.new) }
@@ -113,7 +114,7 @@ impl Leaf {
     }
 
     /// Takes every entry of `right`, whose keys are all at least `sep` while its own are below it.
-    fn merge(&mut self, right: Leaf, sep: u64)
+    fn merge(&mut self, right: Leaf<V>, sep: u64)
         requires { specs.Below sep (specs.keys_of self.old) × specs.AtLeast sep (specs.keys_of right) }
         ensures { self.new ≡ self.old ++ right }
     {
@@ -123,7 +124,7 @@ impl Leaf {
     }
 
     /// Takes `right`, a leaf whose keys are all at least `sep`, and splits the result again if it is too full.
-    fn absorb(&mut self, sep: u64, right: Node) -> Option<(u64, Node)>
+    fn absorb(&mut self, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
         requires {
             specs.Under sep (specs.leaf_node self.old) × specs.Over sep right × (right.height ≡ 0)
         }
@@ -154,14 +155,14 @@ const FEWEST: usize = 32;
 
 /// A node of the tree: a leaf, or a branch over other nodes.
 #[derive(Drop)]
-enum Node {
-    Leaf(Leaf),
-    Branch(Branch),
+enum Node<V> {
+    Leaf(Leaf<V>),
+    Branch(Branch<V>),
 }
 
 /// Contracts see a node as its entries in order, the separators in it and below it, and its size.
-impl Model for Node {
-    ghost Value = { specs.Node };
+impl<V> Model for Node<V> {
+    ghost Value = { specs.Node V };
     ghost Leaf = { λ leaf. specs.leaf_node leaf };
     ghost Branch = { λ branch. branch };
     ghost any = { specs.leaf_node [] };
@@ -170,24 +171,24 @@ impl Model for Node {
 /// Children and the separators between them. Separator `i` is above every key and separator in child `i`, and
 /// at most every key and separator in the children after it.
 #[derive(Drop)]
-struct Branch {
+struct Branch<V> {
     seps: Vec<u64>,
-    children: Vec<Node>,
+    children: Vec<Node<V>>,
     ghost fenced: { specs.Fenced 0 seps children },
     ghost even: { specs.Even children },
     ghost full: { specs.Full children },
 }
 
-impl Model for Branch {
-    ghost Value = { specs.Node };
+impl<V> Model for Branch<V> {
+    ghost Value = { specs.Node V };
     ghost Branch = { λ seps children. specs.branch_node seps children };
     ghost any = { specs.leaf_node [] };
 }
 
-impl Node {
+impl<V: Drop> Node<V> {
     #[total]
-    fn get(&self, key: u64) -> Option<u64>
-        ensures { result ≡ specs.find self.now.all key }
+    fn get(&self, key: u64) -> Option<&V>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.find self.now.all key }
     {
         match self {
             Node::Leaf(leaf) => leaf.get(key),
@@ -199,7 +200,7 @@ impl Node {
     }
 
     /// Returns the value that `key` had, and, if the node grew too full, a separator and the node split off it.
-    fn insert(&mut self, key: u64, value: u64) -> (Option<u64>, Option<(u64, Node)>)
+    fn insert(&mut self, key: u64, value: V) -> (Option<V>, Option<(u64, Node<V>)>)
         ensures was { result.0 ≡ specs.find self.old.all key }
         ensures puts { specs.joined self.new result.1 ≡ specs.put key value self.old.all }
         ensures grows { length (specs.joined self.new result.1) ≡ specs.grown result.0 (length self.old.all) }
@@ -221,7 +222,7 @@ impl Node {
     }
 
     /// Returns the value that `key` had.
-    fn remove(&mut self, key: u64) -> Option<u64>
+    fn remove(&mut self, key: u64) -> Option<V>
         ensures was { result ≡ specs.find self.old.all key }
         ensures takes { self.new.all ≡ specs.without key self.old.all }
         ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
@@ -246,7 +247,9 @@ impl Node {
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order.
-    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, u64)>)
+    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, V)>)
+    where
+        V: Copy,
         ensures { found.new ≡ found.old ++ specs.between lo hi self.now.all }
     {
         match self {
@@ -256,9 +259,9 @@ impl Node {
     }
 }
 
-impl Branch {
+impl<V: Drop> Branch<V> {
     /// Takes `right`'s separators and children after its own, with `sep` between them.
-    fn merge(&mut self, sep: u64, right: Branch)
+    fn merge(&mut self, sep: u64, right: Branch<V>)
         requires {
             specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × (2 ≤ self.old.fill)
                 × (2 ≤ right.fill)
@@ -275,7 +278,7 @@ impl Branch {
     }
 
     /// Takes `right`, a branch whose keys are all at least `sep`, and splits the result again if it is too full.
-    fn absorb(&mut self, sep: u64, right: Node) -> Option<(u64, Node)>
+    fn absorb(&mut self, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
         requires {
             specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × (2 ≤ self.old.fill)
                 × (2 ≤ right.fill)
@@ -303,7 +306,7 @@ impl Branch {
     }
 
     /// Returns the value that `key` had, and, if the branch grew too full, a separator and the branch split off it.
-    fn insert(&mut self, key: u64, value: u64) -> (Option<u64>, Option<(u64, Node)>)
+    fn insert(&mut self, key: u64, value: V) -> (Option<V>, Option<(u64, Node<V>)>)
         ensures was { result.0 ≡ specs.find self.old.all key }
         ensures puts { specs.joined self.new result.1 ≡ specs.put key value self.old.all }
         ensures grows { length (specs.joined self.new result.1) ≡ specs.grown result.0 (length self.old.all) }
@@ -328,7 +331,7 @@ impl Branch {
     }
 
     /// Returns the value that `key` had, and merges the child it came from with a neighbour if it got too small.
-    fn remove(&mut self, key: u64) -> Option<u64>
+    fn remove(&mut self, key: u64) -> Option<V>
         ensures was { result ≡ specs.find self.old.all key }
         ensures takes { self.new.all ≡ specs.without key self.old.all }
         ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
@@ -344,7 +347,9 @@ impl Branch {
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order. It starts at the child where `lo`
     /// goes, and stops at the separator that isn't below `hi`.
-    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, u64)>)
+    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, V)>)
+    where
+        V: Copy,
         ensures { found.new ≡ found.old ++ specs.between lo hi self.now.all }
     {
         let mut i = route(&self.seps, lo);
@@ -356,23 +361,23 @@ impl Branch {
     }
 }
 
-/// A map from `u64` keys to `u64` values, kept in key order.
+/// A map from `u64` keys to values of any type, kept in key order.
 #[derive(Drop)]
-pub struct BPlusTreeMap {
-    root: Node,
+pub struct BPlusTreeMap<V> {
+    root: Node<V>,
     count: usize,
     ghost counts: { count ≡ length root.all },
 }
 
 /// Contracts see a map as the list of its entries, (key, value), whose keys ascend.
-impl Model for BPlusTreeMap {
-    ghost Value = { List (ℕ × ℕ) };
+impl<V> Model for BPlusTreeMap<V> {
+    ghost Value = { List (ℕ × V) };
     ghost BPlusTreeMap = { λ root count. root.all };
 }
 
-impl BPlusTreeMap {
+impl<V: Drop> BPlusTreeMap<V> {
     #[total]
-    pub fn new() -> BPlusTreeMap
+    pub fn new() -> BPlusTreeMap<V>
         ensures { result ≡ [] }
     {
         BPlusTreeMap { root: Node::Leaf(Leaf::new()), count: 0 }
@@ -393,14 +398,14 @@ impl BPlusTreeMap {
     }
 
     #[total]
-    pub fn get(&self, key: u64) -> Option<u64>
-        ensures { result ≡ specs.find self.now key }
+    pub fn get(&self, key: u64) -> Option<&V>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.find self.now key }
     {
         self.root.get(key)
     }
 
     /// Returns the value that `key` had.
-    pub fn insert(&mut self, key: u64, value: u64) -> Option<u64>
+    pub fn insert(&mut self, key: u64, value: V) -> Option<V>
         ensures was { result ≡ specs.find self.old key }
         ensures puts { self.new ≡ specs.put key value self.old }
         ensures grows { length self.new ≡ specs.grown result (length self.old) }
@@ -420,7 +425,7 @@ impl BPlusTreeMap {
     }
 
     /// Returns the value that `key` had.
-    pub fn remove(&mut self, key: u64) -> Option<u64>
+    pub fn remove(&mut self, key: u64) -> Option<V>
         ensures was { result ≡ specs.find self.old key }
         ensures takes { self.new ≡ specs.without key self.old }
         ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
@@ -435,7 +440,9 @@ impl BPlusTreeMap {
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order.
-    pub fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
+    pub fn range(&self, lo: u64, hi: u64) -> Vec<(u64, V)>
+    where
+        V: Copy,
         ensures { result ≡ specs.between lo hi self.now }
     {
         let mut found = Vec::new();
@@ -445,7 +452,7 @@ impl BPlusTreeMap {
 }
 
 /// A root branch with one child gives way to that child.
-fn lift(root: Node) -> Node
+fn lift<V: Drop>(root: Node<V>) -> Node<V>
     ensures { result.all ≡ root.all }
 {
     match root {
@@ -461,7 +468,7 @@ fn lift(root: Node) -> Node
 }
 
 /// Keeps the lower children and separators, and returns the middle separator and a branch of the upper ones.
-fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
+fn split_branch<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>) -> (u64, Branch<V>)
     requires {
         (1 ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old × specs.Full children.old
     }
@@ -488,7 +495,7 @@ fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
 }
 
 /// Merges child `j` of a branch with a neighbour, if it has too few entries or children.
-fn rebalance(seps: &mut Vec<u64>, children: &mut Vec<Node>, j: usize)
+fn rebalance<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, j: usize)
     requires {
         (j ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old
             × specs.Short j children.old
@@ -514,7 +521,7 @@ fn rebalance(seps: &mut Vec<u64>, children: &mut Vec<Node>, j: usize)
 
 /// Merges child `i` with the child after it, dropping the separator between them, and puts back the node split
 /// off the result if it was too full.
-fn merge_children(seps: &mut Vec<u64>, children: &mut Vec<Node>, i: usize)
+fn merge_children<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, i: usize)
     requires {
         (i < length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old × specs.Pair i children.old
     }
@@ -542,7 +549,7 @@ fn merge_children(seps: &mut Vec<u64>, children: &mut Vec<Node>, i: usize)
 
 /// Puts `right`, whose keys are all at least `sep`, after `left`, and splits the result again if it is too full.
 /// The two have the same height, so they are both leaves or both branches.
-fn merge_nodes(left: &mut Node, sep: u64, right: Node) -> Option<(u64, Node)>
+fn merge_nodes<V: Drop>(left: &mut Node<V>, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
     requires {
         specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) × (2 ≤ left.old.fill)
             × (2 ≤ right.fill)
@@ -559,7 +566,7 @@ fn merge_nodes(left: &mut Node, sep: u64, right: Node) -> Option<(u64, Node)>
 }
 
 /// A root over the two halves of the old one.
-fn new_root(left: Node, sep: u64, right: Node) -> Branch
+fn new_root<V: Drop>(left: Node<V>, sep: u64, right: Node<V>) -> Branch<V>
     requires { specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) × (32 ≤ left.fill) × (32 ≤ right.fill) }
     ensures { result.all ≡ left.all ++ right.all }
 {
@@ -635,7 +642,7 @@ mod tests {
 
     #[test]
     fn empty_has_nothing() {
-        let map = BPlusTreeMap::new();
+        let map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         assert!(map.len() == 0);
         assert!(map.is_empty());
         assert!(map.get(7).is_none());
@@ -643,62 +650,62 @@ mod tests {
 
     #[test]
     fn insert_then_get() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         assert!(map.insert(7, 70).is_none());
-        assert!(map.get(7) == Some(70));
+        assert!(map.get(7).copied() == Some(70));
         assert!(map.len() == 1);
         assert!(!map.is_empty());
     }
 
     #[test]
     fn insert_replaces() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         map.insert(7, 70);
         assert!(map.insert(7, 71) == Some(70));
-        assert!(map.get(7) == Some(71));
+        assert!(map.get(7).copied() == Some(71));
         assert!(map.len() == 1);
     }
 
     #[test]
     fn keys_stay_apart() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         map.insert(3, 30);
         assert!(map.len() == 1);
         map.insert(1, 10);
         assert!(map.len() == 2);
         map.insert(2, 20);
-        assert!(map.get(1) == Some(10));
-        assert!(map.get(2) == Some(20));
-        assert!(map.get(3) == Some(30));
+        assert!(map.get(1).copied() == Some(10));
+        assert!(map.get(2).copied() == Some(20));
+        assert!(map.get(3).copied() == Some(30));
         assert!(map.get(4).is_none());
         assert!(map.len() == 3);
     }
 
     #[test]
     fn remove_takes_it_out() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         map.insert(1, 10);
         map.insert(2, 20);
         map.insert(3, 30);
         assert!(map.remove(2) == Some(20));
         assert!(map.len() == 2);
         assert!(map.get(2).is_none());
-        assert!(map.get(1) == Some(10));
-        assert!(map.get(3) == Some(30));
+        assert!(map.get(1).copied() == Some(10));
+        assert!(map.get(3).copied() == Some(30));
     }
 
     #[test]
     fn remove_missing_changes_nothing() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         map.insert(1, 10);
         assert!(map.remove(2).is_none());
         assert!(map.len() == 1);
-        assert!(map.get(1) == Some(10));
+        assert!(map.get(1).copied() == Some(10));
     }
 
     #[test]
     fn remove_last_leaves_empty() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         map.insert(1, 10);
         assert!(map.remove(1) == Some(10));
         assert!(map.is_empty());
@@ -707,7 +714,7 @@ mod tests {
 
     #[test]
     fn range_is_half_open_and_ordered() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         map.insert(4, 40);
         map.insert(1, 10);
         map.insert(3, 30);
@@ -720,7 +727,7 @@ mod tests {
 
     #[test]
     fn range_outside_is_empty() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         map.insert(1, 10);
         map.insert(5, 50);
         assert!(map.range(2, 5).len() == 0);
@@ -729,8 +736,8 @@ mod tests {
     }
 
     /// Puts keys 0 to 99 in, in a scrambled order, so leaves split.
-    fn hundred() -> BPlusTreeMap {
-        let mut map = BPlusTreeMap::new();
+    fn hundred() -> BPlusTreeMap<u64> {
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         let mut n: u64 = 0;
         while n < 100 {
             let key = (n * 37) % 100;
@@ -746,7 +753,7 @@ mod tests {
         let map = hundred();
         let mut key: u64 = 0;
         while key < 100 {
-            assert!(map.get(key) == Some(key * 10));
+            assert!(map.get(key).copied() == Some(key * 10));
             key += 1;
         }
         assert!(map.get(100).is_none());
@@ -756,7 +763,7 @@ mod tests {
     fn many_keys_replace() {
         let mut map = hundred();
         assert!(map.insert(42, 1) == Some(420));
-        assert!(map.get(42) == Some(1));
+        assert!(map.get(42).copied() == Some(1));
         assert!(map.len() == 100);
     }
 
@@ -784,13 +791,13 @@ mod tests {
         }
         assert!(map.len() == 50);
         assert!(map.get(10).is_none());
-        assert!(map.get(11) == Some(110));
+        assert!(map.get(11).copied() == Some(110));
         assert!(map.range(0, 10).len() == 5);
     }
 
     /// Puts keys 0 to 9999 in, in a scrambled order, so branches split too and the tree is several levels deep.
-    fn many() -> BPlusTreeMap {
-        let mut map = BPlusTreeMap::new();
+    fn many() -> BPlusTreeMap<u64> {
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         let mut n: u64 = 0;
         while n < 10000 {
             let key = (n * 3777) % 10000;
@@ -806,7 +813,7 @@ mod tests {
         let map = many();
         let mut key: u64 = 0;
         while key < 10000 {
-            assert!(map.get(key) == Some(key + 1));
+            assert!(map.get(key).copied() == Some(key + 1));
             key += 1;
         }
         assert!(map.get(10000).is_none());
@@ -821,15 +828,15 @@ mod tests {
 
     #[test]
     fn ascending_inserts_build_a_deep_tree() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         let mut key: u64 = 0;
         while key < 10000 {
             assert!(map.insert(key, key).is_none());
             key += 1;
         }
         assert!(map.len() == 10000);
-        assert!(map.get(0) == Some(0));
-        assert!(map.get(9999) == Some(9999));
+        assert!(map.get(0).copied() == Some(0));
+        assert!(map.get(9999).copied() == Some(9999));
         assert!(map.range(500, 510).len() == 10);
     }
 
@@ -843,10 +850,10 @@ mod tests {
         }
         assert!(map.len() == 5000);
         assert!(map.get(5001).is_none());
-        assert!(map.get(5000) == Some(5001));
+        assert!(map.get(5000).copied() == Some(5001));
         assert!(map.range(100, 200).len() == 50);
         assert!(map.insert(5001, 7).is_none());
-        assert!(map.get(5001) == Some(7));
+        assert!(map.get(5001).copied() == Some(7));
         assert!(map.len() == 5001);
     }
 
@@ -862,7 +869,7 @@ mod tests {
         }
         while n < 10000 {
             let key = n * 3777 % 10000;
-            assert!(map.get(key) == Some(key + 1));
+            assert!(map.get(key).copied() == Some(key + 1));
             n += 1;
         }
         assert!(map.range(0, 10000).len() == 10);
@@ -874,12 +881,12 @@ mod tests {
         }
         assert!(map.is_empty());
         assert!(map.insert(5, 6).is_none());
-        assert!(map.get(5) == Some(6));
+        assert!(map.get(5).copied() == Some(6));
     }
 
     #[test]
     fn removing_from_the_left_keeps_order() {
-        let mut map = BPlusTreeMap::new();
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
         let mut key: u64 = 0;
         while key < 3000 {
             map.insert(key, key * 2);

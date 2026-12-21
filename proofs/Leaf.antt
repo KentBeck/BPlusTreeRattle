@@ -13,16 +13,16 @@ from Rattle.bplustree.crate.proofs.Entries use
     put-above, put-past-below, put-same-head, without-past-below, without-same-head, zip-append
 from Rattle.bplustree.crate.proofs.Sorted use above-lower, ascending-put, ascending-remove
 
-pub split : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ Some x → xs ≡ take i xs ++ x ∷ drop (suc i) xs
+pub split : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → xs ≡ take i xs ++ x ∷ drop (suc i) xs
 split xs i x found = sym (take-append-drop i xs) ∙ ap (λ rest. take i xs ++ rest) (drop_at xs i found)
 
-pub set-split : (vs : List ℕ) (i v w : ℕ) → get_elem? vs i ≡ Some v
+pub set-split : {A : Type 0} (vs : List A) (i : ℕ) (v w : A) → get_elem? vs i ≡ Some v
     → set vs i w ≡ take i vs ++ w ∷ drop (suc i) vs
 set-split [] _ _ _ found = absurd (grind only found)
 set-split (u ∷ us) zero _ _ _ = refl
 set-split (u ∷ us) (suc i) v w found = ap (λ l. u ∷ l) (set-split us i v w found)
 
-pub same-take-length : (ks vs : List ℕ) (i : ℕ) → length ks ≡ length vs → length (take i ks) ≡ length (take i vs)
+pub same-take-length : {A B : Type 0} (ks : List A) (vs : List B) (i : ℕ) → length ks ≡ length vs → length (take i ks) ≡ length (take i vs)
 same-take-length ks vs i lengths_equal = grind (lengths, lengths_equal)
 
 pub above-from : (key i : ℕ) (ks : List ℕ) → Ascending ks → StartsAtLeast key (drop i ks)
@@ -34,79 +34,83 @@ above-from key zero (y ∷ ys) asc starts differs =
 above-from _ (suc _) [] _ _ _ = tt
 above-from key (suc i) (_ ∷ ys) asc starts differs = above-from key i ys asc.1 starts differs
 
--- The key was there, at `i`, with value `v`.
-pub hit-was : (key v i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
-    → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v → lookup ks vs key ≡ Some v
-hit-was key v i ks vs same below at_k at_v =
-  ap (λ l. lookup l vs key) (split ks i key at_k)
-  ∙ ap (λ l. lookup (take i ks ++ key ∷ drop (suc i) ks) l key) (split vs i v at_v)
-  ∙ lookup-put-same key v (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs) below
-      (same-take-length ks vs i same)
+mod _ {V : Type 0} where
 
--- The key wasn't there: every key before `i` is smaller, and every key from `i` on is larger.
-pub miss-was : (key i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
-    → Above key (drop i ks) → lookup ks vs key ≡ None
-miss-was key i ks vs same below above =
-  ap (λ l. lookup l vs key) (sym (take-append-drop i ks))
-  ∙ ap (λ l. lookup (take i ks ++ drop i ks) l key) (sym (take-append-drop i vs))
-  ∙ lookup-past-below key (take i ks) (take i vs) (drop i ks) (drop i vs) below (same-take-length ks vs i same)
-  ∙ lookup-above key (drop i ks) (drop i vs) above
+  -- The key was there, at `i`, with value `v`.
+  pub hit-was : (key : ℕ) (v : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v → lookup ks vs key ≡ Some v
+  hit-was key v i ks vs same below at_k at_v =
+    ap (λ l. lookup l vs key) (split ks i key at_k)
+    ∙ ap (λ l. lookup (take i ks ++ key ∷ drop (suc i) ks) l key) (split vs i v at_v)
+    ∙ lookup-put-same key v (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs) below
+        (same-take-length ks vs i same)
+
+  -- The key wasn't there: every key before `i` is smaller, and every key from `i` on is larger.
+  pub miss-was : (key i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → Above key (drop i ks) → lookup ks vs key ≡ None
+  miss-was key i ks vs same below above =
+    ap (λ l. lookup l vs key) (sym (take-append-drop i ks))
+    ∙ ap (λ l. lookup (take i ks ++ drop i ks) l key) (sym (take-append-drop i vs))
+    ∙ lookup-past-below key (take i ks) (take i vs) (drop i ks) (drop i vs) below (same-take-length ks vs i same)
+    ∙ lookup-above key (drop i ks) (drop i vs) above
 
 pub miss-ascending : (key i : ℕ) (ks : List ℕ) → Ascending ks → Below key (take i ks)
     → Above key (drop i ks) → Ascending (take i ks ++ key ∷ drop i ks)
 miss-ascending key i ks asc below above =
   ascending-put key (take i ks) (drop i ks) (subst⁻¹ Ascending (take-append-drop i ks) asc) below above
 
--- What insert does to the entries, when the key is at `i` already.
-pub hit-put : (key v w i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
-    → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v → zip ks (set vs i w) ≡ put key w (zip ks vs)
-hit-put key v w i ks vs same below at_k at_v =
-  let lens = same-take-length ks vs i same in
-  let new : zip ks (set vs i w) ≡ zip (take i ks) (take i vs) ++ (key, w) ∷ zip (drop (suc i) ks) (drop (suc i) vs) =
-        ap (λ l. zip l (set vs i w)) (split ks i key at_k)
-        ∙ ap (λ l. zip (take i ks ++ key ∷ drop (suc i) ks) l) (set-split vs i v w at_v)
-        ∙ zip-append (take i ks) (take i vs) (key ∷ drop (suc i) ks) (w ∷ drop (suc i) vs) lens in
-  let old : put key w (zip ks vs) ≡ zip (take i ks) (take i vs) ++ (key, w) ∷ zip (drop (suc i) ks) (drop (suc i) vs) =
-        ap (λ l. put key w (zip l vs)) (split ks i key at_k)
-        ∙ ap (λ l. put key w (zip (take i ks ++ key ∷ drop (suc i) ks) l)) (split vs i v at_v)
-        ∙ ap (put key w) (zip-append (take i ks) (take i vs) (key ∷ drop (suc i) ks) (v ∷ drop (suc i) vs) lens)
-        ∙ put-past-below key w (take i ks) (take i vs) ((key, v) ∷ zip (drop (suc i) ks) (drop (suc i) vs)) below lens
-        ∙ ap (λ r. zip (take i ks) (take i vs) ++ r) (put-same-head key v w (zip (drop (suc i) ks) (drop (suc i) vs))) in
-  new ∙ sym old
+mod _ {V : Type 0} where
 
--- What insert does to the entries, when the key is new and belongs at `i`.
-pub miss-put : (key w i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
-    → Above key (drop i ks)
-    → zip (take i ks ++ key ∷ drop i ks) (take i vs ++ w ∷ drop i vs) ≡ put key w (zip ks vs)
-miss-put key w i ks vs same below above =
-  let lens = same-take-length ks vs i same in
-  let new = zip-append (take i ks) (take i vs) (key ∷ drop i ks) (w ∷ drop i vs) lens in
-  let old : put key w (zip ks vs) ≡ zip (take i ks) (take i vs) ++ (key, w) ∷ zip (drop i ks) (drop i vs) =
-        ap (λ l. put key w (zip l vs)) (sym (take-append-drop i ks))
-        ∙ ap (λ l. put key w (zip (take i ks ++ drop i ks) l)) (sym (take-append-drop i vs))
-        ∙ ap (put key w) (zip-append (take i ks) (take i vs) (drop i ks) (drop i vs) lens)
-        ∙ put-past-below key w (take i ks) (take i vs) (zip (drop i ks) (drop i vs)) below lens
-        ∙ ap (λ r. zip (take i ks) (take i vs) ++ r) (put-above key w (drop i ks) (drop i vs) above) in
-  new ∙ sym old
+  -- What insert does to the entries, when the key is at `i` already.
+  pub hit-put : (key : ℕ) (v w : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v → zip ks (set vs i w) ≡ put key w (zip ks vs)
+  hit-put key v w i ks vs same below at_k at_v =
+    let lens = same-take-length ks vs i same in
+    let new : zip ks (set vs i w) ≡ zip (take i ks) (take i vs) ++ (key, w) ∷ zip (drop (suc i) ks) (drop (suc i) vs) =
+          ap (λ l. zip l (set vs i w)) (split ks i key at_k)
+          ∙ ap (λ l. zip (take i ks ++ key ∷ drop (suc i) ks) l) (set-split vs i v w at_v)
+          ∙ zip-append (take i ks) (take i vs) (key ∷ drop (suc i) ks) (w ∷ drop (suc i) vs) lens in
+    let old : put key w (zip ks vs) ≡ zip (take i ks) (take i vs) ++ (key, w) ∷ zip (drop (suc i) ks) (drop (suc i) vs) =
+          ap (λ l. put key w (zip l vs)) (split ks i key at_k)
+          ∙ ap (λ l. put key w (zip (take i ks ++ key ∷ drop (suc i) ks) l)) (split vs i v at_v)
+          ∙ ap (put key w) (zip-append (take i ks) (take i vs) (key ∷ drop (suc i) ks) (v ∷ drop (suc i) vs) lens)
+          ∙ put-past-below key w (take i ks) (take i vs) ((key, v) ∷ zip (drop (suc i) ks) (drop (suc i) vs)) below lens
+          ∙ ap (λ r. zip (take i ks) (take i vs) ++ r) (put-same-head key v w (zip (drop (suc i) ks) (drop (suc i) vs))) in
+    new ∙ sym old
 
--- What remove does to the entries, when the key is at `i`.
-pub hit-without : (key v i : ℕ) (ks vs : List ℕ) → length ks ≡ length vs → Below key (take i ks)
-    → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v
-    → zip (take i ks ++ drop (i + 1) ks) (take i vs ++ drop (i + 1) vs) ≡ without key (zip ks vs)
-hit-without key v i ks vs same below at_k at_v =
-  let lens = same-take-length ks vs i same in
-  let next : i + 1 ≡ suc i = omega in
-  let new : zip (take i ks ++ drop (i + 1) ks) (take i vs ++ drop (i + 1) vs)
-        ≡ zip (take i ks) (take i vs) ++ zip (drop (suc i) ks) (drop (suc i) vs) =
-        ap (λ n. zip (take i ks ++ drop n ks) (take i vs ++ drop n vs)) next
-        ∙ zip-append (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs) lens in
-  let old : without key (zip ks vs) ≡ zip (take i ks) (take i vs) ++ zip (drop (suc i) ks) (drop (suc i) vs) =
-        ap (λ l. without key (zip l vs)) (split ks i key at_k)
-        ∙ ap (λ l. without key (zip (take i ks ++ key ∷ drop (suc i) ks) l)) (split vs i v at_v)
-        ∙ ap (without key) (zip-append (take i ks) (take i vs) (key ∷ drop (suc i) ks) (v ∷ drop (suc i) vs) lens)
-        ∙ without-past-below key (take i ks) (take i vs) ((key, v) ∷ zip (drop (suc i) ks) (drop (suc i) vs)) below lens
-        ∙ ap (λ r. zip (take i ks) (take i vs) ++ r) (without-same-head key v (zip (drop (suc i) ks) (drop (suc i) vs))) in
-  new ∙ sym old
+  -- What insert does to the entries, when the key is new and belongs at `i`.
+  pub miss-put : (key : ℕ) (w : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → Above key (drop i ks)
+      → zip (take i ks ++ key ∷ drop i ks) (take i vs ++ w ∷ drop i vs) ≡ put key w (zip ks vs)
+  miss-put key w i ks vs same below above =
+    let lens = same-take-length ks vs i same in
+    let new = zip-append (take i ks) (take i vs) (key ∷ drop i ks) (w ∷ drop i vs) lens in
+    let old : put key w (zip ks vs) ≡ zip (take i ks) (take i vs) ++ (key, w) ∷ zip (drop i ks) (drop i vs) =
+          ap (λ l. put key w (zip l vs)) (sym (take-append-drop i ks))
+          ∙ ap (λ l. put key w (zip (take i ks ++ drop i ks) l)) (sym (take-append-drop i vs))
+          ∙ ap (put key w) (zip-append (take i ks) (take i vs) (drop i ks) (drop i vs) lens)
+          ∙ put-past-below key w (take i ks) (take i vs) (zip (drop i ks) (drop i vs)) below lens
+          ∙ ap (λ r. zip (take i ks) (take i vs) ++ r) (put-above key w (drop i ks) (drop i vs) above) in
+    new ∙ sym old
+
+  -- What remove does to the entries, when the key is at `i`.
+  pub hit-without : (key : ℕ) (v : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v
+      → zip (take i ks ++ drop (i + 1) ks) (take i vs ++ drop (i + 1) vs) ≡ without key (zip ks vs)
+  hit-without key v i ks vs same below at_k at_v =
+    let lens = same-take-length ks vs i same in
+    let next : i + 1 ≡ suc i = omega in
+    let new : zip (take i ks ++ drop (i + 1) ks) (take i vs ++ drop (i + 1) vs)
+          ≡ zip (take i ks) (take i vs) ++ zip (drop (suc i) ks) (drop (suc i) vs) =
+          ap (λ n. zip (take i ks ++ drop n ks) (take i vs ++ drop n vs)) next
+          ∙ zip-append (take i ks) (take i vs) (drop (suc i) ks) (drop (suc i) vs) lens in
+    let old : without key (zip ks vs) ≡ zip (take i ks) (take i vs) ++ zip (drop (suc i) ks) (drop (suc i) vs) =
+          ap (λ l. without key (zip l vs)) (split ks i key at_k)
+          ∙ ap (λ l. without key (zip (take i ks ++ key ∷ drop (suc i) ks) l)) (split vs i v at_v)
+          ∙ ap (without key) (zip-append (take i ks) (take i vs) (key ∷ drop (suc i) ks) (v ∷ drop (suc i) vs) lens)
+          ∙ without-past-below key (take i ks) (take i vs) ((key, v) ∷ zip (drop (suc i) ks) (drop (suc i) vs)) below lens
+          ∙ ap (λ r. zip (take i ks) (take i vs) ++ r) (without-same-head key v (zip (drop (suc i) ks) (drop (suc i) vs))) in
+    new ∙ sym old
 
 pub hit-ascending : (key i : ℕ) (ks : List ℕ) → Ascending ks → get_elem? ks i ≡ Some key
     → Ascending (take i ks ++ drop (i + 1) ks)

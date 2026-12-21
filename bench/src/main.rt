@@ -20,10 +20,10 @@ trait Timed: Drop {
     fn size(&self) -> usize;
 }
 
-impl Timed for BPlusTreeMap {
+impl Timed for BPlusTreeMap<u64> {
     fn make() -> Self { BPlusTreeMap::new() }
     fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
-    fn find(&self, key: u64) -> Option<u64> { self.get(key) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
     fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.range(lo, hi) }
     fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
     fn size(&self) -> usize { self.len() }
@@ -243,25 +243,25 @@ fn main() {
     if env::args().nth(2).is_some_and(|mode| mode == "get") {
         // `bench N get`: the fastest of ten passes of lookups, for this map and BTreeMap.
         let keys = shuffled(n);
-        lookups::<BPlusTreeMap>("bplustree", &keys);
+        lookups::<BPlusTreeMap<u64>>("bplustree", &keys);
         lookups::<BTreeMap<u64, u64>>("BTreeMap", &keys);
         return;
     }
     if env::args().nth(2).is_some() {
         // `bench N quick`: only this map and BTreeMap, with no check, for trying changes.
         let keys = shuffled(n);
-        time::<BPlusTreeMap>("bplustree", &keys, n);
+        time::<BPlusTreeMap<u64>>("bplustree", &keys, n);
         time::<BTreeMap<u64, u64>>("BTreeMap", &keys, n);
         return;
     }
-    check::<BPlusTreeMap>("bplustree");
+    check::<BPlusTreeMap<u64>>("bplustree");
     check::<Down<Vec<u64>>>("arena-vec");
     check::<Linked<Vec<u64>>>("arena-vec-link");
     check::<Down<Inline>>("arena-inl");
     check::<Linked<Inline>>("arena-inl-link");
     let keys = shuffled(n);
     println!("{n} keys, in random order; every map agreed with BTreeMap on 400,000 random operations");
-    time::<BPlusTreeMap>("bplustree", &keys, n);
+    time::<BPlusTreeMap<u64>>("bplustree", &keys, n);
     time::<Down<Vec<u64>>>("arena-vec", &keys, n);
     time::<Linked<Vec<u64>>>("arena-vec-link", &keys, n);
     time::<Down<Inline>>("arena-inl", &keys, n);

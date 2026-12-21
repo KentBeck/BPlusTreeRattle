@@ -7,49 +7,6 @@ from native.List use get_elem?
 
 -- A map is the list of its entries, (key, value), whose keys ascend.
 
--- The entries of parallel lists of keys and values.
-abbrev pub zip : List ℕ → List ℕ → List (ℕ × ℕ)
-zip [] _ = []
-zip (_ ∷ _) [] = []
-zip (k ∷ ks) (v ∷ vs) = (k, v) ∷ zip ks vs
-
--- The value of `key`.
-abbrev pub find : List (ℕ × ℕ) → ℕ → Option ℕ
-find [] _ = None
-find (e ∷ rest) key = cond (eqb e.0 key) (Some e.1) (find rest key)
-
--- The entries with `key` set to `v`: it replaces an entry with that key, or goes before the first larger key.
-abbrev pub put : ℕ → ℕ → List (ℕ × ℕ) → List (ℕ × ℕ)
-put key v [] = [ (key, v) ]
-put key v (e ∷ rest) =
-  cond (ltb key e.0) ((key, v) ∷ e ∷ rest) (cond (eqb key e.0) ((key, v) ∷ rest) (e ∷ put key v rest))
-
--- The entries without the one whose key is `key`, if there is one.
-abbrev pub without : ℕ → List (ℕ × ℕ) → List (ℕ × ℕ)
-without _ [] = []
-without key (e ∷ rest) = cond (eqb e.0 key) rest (e ∷ without key rest)
-
--- How long a map of length `n` is after removing a key whose value was `was`.
-abbrev pub shrunk : Option ℕ → ℕ → ℕ
-shrunk None n = n
-shrunk (Some _) n = n - 1
-
--- The entries whose keys are at least `lo` and below `hi`, in order.
-abbrev pub between : ℕ → ℕ → List (ℕ × ℕ) → List (ℕ × ℕ)
-between _ _ [] = []
-between lo hi (e ∷ rest) = cond (leb lo e.0 && ltb e.0 hi) (e ∷ between lo hi rest) (between lo hi rest)
-
--- How long a map of length `n` is after a put whose key had the value `was`.
-abbrev pub grown : Option ℕ → ℕ → ℕ
-grown None n = suc n
-grown (Some _) n = n
-
--- The value of `key` in parallel lists of keys and values.
-abbrev pub lookup : List ℕ → List ℕ → ℕ → Option ℕ
-lookup [] _ _ = None
-lookup (_ ∷ _) [] _ = None
-lookup (k ∷ ks) (v ∷ vs) key = cond (eqb k key) (Some v) (lookup ks vs key)
-
 -- Every item of the list is larger than `k`.
 abbrev pub Above : ℕ → List ℕ → Type 0
 Above _ [] = ⊤
@@ -94,159 +51,10 @@ below_count k (x ∷ xs) = cond (ltb x k) 1 0 + below_count k xs
 abbrev pub BelongsAt : ℕ → List ℕ → ℕ → Type 0
 BelongsAt key keys i = (i ≤ length keys) × Below key (take i keys) × StartsAtLeast key (drop i keys)
 
--- The keys of entries, in order.
-abbrev pub keys_of : List (ℕ × ℕ) → List ℕ
-keys_of [] = []
-keys_of (e ∷ rest) = e.0 ∷ keys_of rest
-
 -- No item of the list is larger than `k`.
 abbrev pub AtMost : ℕ → List ℕ → Type 0
 AtMost _ [] = ⊤
 AtMost k (x ∷ xs) = (x ≤ k) × AtMost k xs
-
--- A node of the tree, as contracts see it.
-pub record Node : Type 0 where
-  -- Its entries, in order.
-  pub all : List (ℕ × ℕ)
-  -- The separators in it and below it.
-  pub marks : List ℕ
-  -- How many nodes are below it.
-  pub size : ℕ
-  -- How many levels of branches are above its leaves: 0 for a leaf.
-  pub height : ℕ
-  -- How many entries a leaf has, or how many children a branch has.
-  pub fill : ℕ
-
-abbrev pub leaf_node : List (ℕ × ℕ) → Node
-leaf_node entries = record { all = entries; marks = []; size = 0; height = 0; fill = length entries; }
-
--- The entries of the nodes, one node after another.
-abbrev pub entries_of : List Node → List (ℕ × ℕ)
-entries_of [] = []
-entries_of (c ∷ cs) = c.all ++ entries_of cs
-
-abbrev pub marks_of : List Node → List ℕ
-marks_of [] = []
-marks_of (c ∷ cs) = c.marks ++ marks_of cs
-
-abbrev pub sizes : List Node → ℕ
-sizes [] = 0
-sizes (c ∷ cs) = suc (c.size + sizes cs)
-
--- The height of the first node.
-abbrev pub top : List Node → ℕ
-top [] = 0
-top (c ∷ _) = c.height
-
-abbrev pub branch_node : List ℕ → List Node → Node
-branch_node seps children = record {
-  all = entries_of children;
-  marks = seps ++ marks_of children;
-  size = sizes children;
-  height = suc (top children);
-  fill = length children;
-}
-
--- Every node has height `h`.
-abbrev pub Level : ℕ → List Node → Type 0
-Level _ [] = ⊤
-Level h (c ∷ cs) = (c.height ≡ h) × Level h cs
-
--- The nodes all have the same height, so every leaf below a branch is the same distance down.
-abbrev pub Even : List Node → Type 0
-Even [] = ⊤
-Even (c ∷ cs) = Level c.height cs
-
--- Changing a node kept its height, and the node split off it, if any, has that height too.
-abbrev pub Tall : Node → Node → Option (ℕ × Node) → Type 0
-Tall old new None = new.height ≡ old.height
-Tall old new (Some split) = (new.height ≡ old.height) × (split.1.height ≡ old.height)
-
--- Every key and separator in the node is at least `b`.
-abbrev pub Over : ℕ → Node → Type 0
-Over b n = AtLeast b (keys_of n.all) × AtLeast b n.marks
-
--- Every key in the node is below `s`, and no separator in it is above `s`.
-abbrev pub Under : ℕ → Node → Type 0
-Under s n = Below s (keys_of n.all) × AtMost s n.marks
-
--- Separators fence children. Each child's keys and separators are at least the fence before it (`lo` for the
--- first) and below the separator after it, and the fences don't go down. There is one more child than separators.
-abbrev pub Fenced : ℕ → List ℕ → List Node → Type 0
-Fenced _ _ [] = ⊥
-Fenced lo [] (c ∷ cs) = Over lo c × (cs ≡ [])
-Fenced lo (s ∷ ss) (c ∷ cs) = (lo ≤ s) × Over lo c × Under s c × Fenced s ss cs
-
--- `x`, in place of the node `old` where `key` goes, stays inside any fences that held `old` and `key`.
-abbrev pub Stays : ℕ → Node → Node → Type 0
-Stays key old x = ((b : ℕ) → b ≤ key → Over b old → Over b x) × ((s : ℕ) → key < s → Under s old → Under s x)
-
--- Two nodes side by side, with a separator between them.
-abbrev pub glue : Node → ℕ → Node → Node
-glue left sep right = record {
-  all = left.all ++ right.all;
-  marks = left.marks ++ sep ∷ right.marks;
-  size = suc (left.size + right.size);
-  height = left.height;
-  fill = left.fill + right.fill;
-}
-
--- The entries of a node, and of the node split off it, if any.
-abbrev pub joined : Node → Option (ℕ × Node) → List (ℕ × ℕ)
-joined n None = n.all
-joined n (Some split) = n.all ++ split.1.all
-
--- Any fence that holds `old` holds `x`.
-abbrev pub Narrower : Node → Node → Type 0
-Narrower old x = ((b : ℕ) → Over b old → Over b x) × ((s : ℕ) → Under s old → Under s x)
-
--- What changing the node where `key` goes left: the node, and the node split off it with a separator, if any.
-abbrev pub Splits : ℕ → Node → Node → Option (ℕ × Node) → Type 0
-Splits key old new None = Stays key old new
-Splits key old new (Some split) = Stays key old (glue new split.0 split.1) × Under split.0 new × Over split.0 split.1
-
--- Each node has at least 32 entries or children.
-abbrev pub AllFull : List Node → Type 0
-AllFull [] = ⊤
-AllFull (c ∷ cs) = (32 ≤ c.fill) × AllFull cs
-
--- Below a branch, each node has at least 32 entries or children, unless it is the only one.
-abbrev pub Full : List Node → Type 0
-Full [] = ⊤
-Full (_ ∷ []) = ⊤
-Full (c ∷ d ∷ cs) = AllFull (c ∷ d ∷ cs)
-
--- The fill of node `j`, or 0 if there is none.
-abbrev pub fill_at : List Node → ℕ → ℕ
-fill_at [] _ = 0
-fill_at (c ∷ _) zero = c.fill
-fill_at (_ ∷ cs) (suc j) = fill_at cs j
-
--- After a removal from node `j`: there is only one node, or every node but `j` has at least 32 entries or children
--- and `j` has at least 31.
-abbrev pub Short : ℕ → List Node → Type 0
-Short j cs = (length cs ≡ 1) ⊎ (AllFull (take j cs) × AllFull (drop (suc j) cs) × (31 ≤ fill_at cs j))
-
--- Nodes `i` and `i + 1` have at least 31 entries or children, and every other node at least 32.
-abbrev pub Pair : ℕ → List Node → Type 0
-Pair i cs = AllFull (take i cs) × AllFull (drop (suc (suc i)) cs) × (31 ≤ fill_at cs i) × (31 ≤ fill_at cs (suc i))
-
--- Inserting didn't make the node smaller, and if it split, both halves have at least 32 entries or children.
-abbrev pub Grows : Node → Node → Option (ℕ × Node) → Type 0
-Grows old new None = old.fill ≤ new.fill
-Grows old new (Some split) = (32 ≤ new.fill) × (32 ≤ split.1.fill)
-
--- Merging `old` and `right` kept all their entries or children in one node, or split them into two halves with at
--- least 32 each.
-abbrev pub Merged : Node → Node → Node → Option (ℕ × Node) → Type 0
-Merged old right new None = new.fill ≡ old.fill + right.fill
-Merged old right new (Some split) = (32 ≤ new.fill) × (32 ≤ split.1.fill)
-
--- What merging left in place of `old`, which may be two nodes glued: the node, and the node split off it, if any.
--- Any fence that held `old` holds them.
-abbrev pub Fits : Node → Node → Option (ℕ × Node) → Type 0
-Fits old new None = Narrower old new
-Fits old new (Some split) = Narrower old (glue new split.0 split.1) × Under split.0 new × Over split.0 split.1
 
 -- The list doesn't start with an item that is `k` or smaller.
 abbrev pub StartsAbove : ℕ → List ℕ → Type 0
@@ -261,3 +69,199 @@ RoutesTo key seps j = (j ≤ length seps) × AtMost key (take j seps) × StartsA
 abbrev pub Leads : ℕ → List ℕ → Type 0
 Leads _ [] = ⊥
 Leads k (x ∷ _) = x ≡ k
+
+-- ---- Entries and nodes, whose values have any type `V`.
+
+-- A node of the tree, as contracts see it.
+pub record Node (V : Type 0) : Type 0 where
+  -- Its entries, in order.
+  pub all : List (ℕ × V)
+  -- The separators in it and below it.
+  pub marks : List ℕ
+  -- How many nodes are below it.
+  pub size : ℕ
+  -- How many levels of branches are above its leaves: 0 for a leaf.
+  pub height : ℕ
+  -- How many entries a leaf has, or how many children a branch has.
+  pub fill : ℕ
+
+mod _ {V : Type 0} where
+
+  -- The entries of parallel lists of keys and values.
+  abbrev pub zip : List ℕ → List V → List (ℕ × V)
+  zip [] _ = []
+  zip (_ ∷ _) [] = []
+  zip (k ∷ ks) (v ∷ vs) = (k, v) ∷ zip ks vs
+
+  -- The value of `key`.
+  abbrev pub find : List (ℕ × V) → ℕ → Option V
+  find [] _ = None
+  find (e ∷ rest) key = cond (eqb e.0 key) (Some e.1) (find rest key)
+
+  -- The entries with `key` set to `v`: it replaces an entry with that key, or goes before the first larger key.
+  abbrev pub put : ℕ → V → List (ℕ × V) → List (ℕ × V)
+  put key v [] = [ (key, v) ]
+  put key v (e ∷ rest) =
+    cond (ltb key e.0) ((key, v) ∷ e ∷ rest) (cond (eqb key e.0) ((key, v) ∷ rest) (e ∷ put key v rest))
+
+  -- The entries without the one whose key is `key`, if there is one.
+  abbrev pub without : ℕ → List (ℕ × V) → List (ℕ × V)
+  without _ [] = []
+  without key (e ∷ rest) = cond (eqb e.0 key) rest (e ∷ without key rest)
+
+  -- How long a map of length `n` is after removing a key whose value was `was`.
+  abbrev pub shrunk : Option V → ℕ → ℕ
+  shrunk None n = n
+  shrunk (Some _) n = n - 1
+
+  -- The entries whose keys are at least `lo` and below `hi`, in order.
+  abbrev pub between : ℕ → ℕ → List (ℕ × V) → List (ℕ × V)
+  between _ _ [] = []
+  between lo hi (e ∷ rest) = cond (leb lo e.0 && ltb e.0 hi) (e ∷ between lo hi rest) (between lo hi rest)
+
+  -- How long a map of length `n` is after a put whose key had the value `was`.
+  abbrev pub grown : Option V → ℕ → ℕ
+  grown None n = suc n
+  grown (Some _) n = n
+
+  -- The value of `key` in parallel lists of keys and values.
+  abbrev pub lookup : List ℕ → List V → ℕ → Option V
+  lookup [] _ _ = None
+  lookup (_ ∷ _) [] _ = None
+  lookup (k ∷ ks) (v ∷ vs) key = cond (eqb k key) (Some v) (lookup ks vs key)
+
+  -- The keys of entries, in order.
+  abbrev pub keys_of : List (ℕ × V) → List ℕ
+  keys_of [] = []
+  keys_of (e ∷ rest) = e.0 ∷ keys_of rest
+
+  abbrev pub leaf_node : List (ℕ × V) → (Node V)
+  leaf_node entries = record { all = entries; marks = []; size = 0; height = 0; fill = length entries; }
+
+  -- The entries of the nodes, one node after another.
+  abbrev pub entries_of : List (Node V) → List (ℕ × V)
+  entries_of [] = []
+  entries_of (c ∷ cs) = c.all ++ entries_of cs
+
+  abbrev pub marks_of : List (Node V) → List ℕ
+  marks_of [] = []
+  marks_of (c ∷ cs) = c.marks ++ marks_of cs
+
+  abbrev pub sizes : List (Node V) → ℕ
+  sizes [] = 0
+  sizes (c ∷ cs) = suc (c.size + sizes cs)
+
+  -- The height of the first node.
+  abbrev pub top : List (Node V) → ℕ
+  top [] = 0
+  top (c ∷ _) = c.height
+
+  abbrev pub branch_node : List ℕ → List (Node V) → (Node V)
+  branch_node seps children = record {
+    all = entries_of children;
+    marks = seps ++ marks_of children;
+    size = sizes children;
+    height = suc (top children);
+    fill = length children;
+  }
+
+  -- Every node has height `h`.
+  abbrev pub Level : ℕ → List (Node V) → Type 0
+  Level _ [] = ⊤
+  Level h (c ∷ cs) = (c.height ≡ h) × Level h cs
+
+  -- The nodes all have the same height, so every leaf below a branch is the same distance down.
+  abbrev pub Even : List (Node V) → Type 0
+  Even [] = ⊤
+  Even (c ∷ cs) = Level c.height cs
+
+  -- Changing a node kept its height, and the node split off it, if any, has that height too.
+  abbrev pub Tall : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Tall old new None = new.height ≡ old.height
+  Tall old new (Some split) = (new.height ≡ old.height) × (split.1.height ≡ old.height)
+
+  -- Every key and separator in the node is at least `b`.
+  abbrev pub Over : ℕ → (Node V) → Type 0
+  Over b n = AtLeast b (keys_of n.all) × AtLeast b n.marks
+
+  -- Every key in the node is below `s`, and no separator in it is above `s`.
+  abbrev pub Under : ℕ → (Node V) → Type 0
+  Under s n = Below s (keys_of n.all) × AtMost s n.marks
+
+  -- Separators fence children. Each child's keys and separators are at least the fence before it (`lo` for the
+  -- first) and below the separator after it, and the fences don't go down. There is one more child than separators.
+  abbrev pub Fenced : ℕ → List ℕ → List (Node V) → Type 0
+  Fenced _ _ [] = ⊥
+  Fenced lo [] (c ∷ cs) = Over lo c × (cs ≡ [])
+  Fenced lo (s ∷ ss) (c ∷ cs) = (lo ≤ s) × Over lo c × Under s c × Fenced s ss cs
+
+  -- `x`, in place of the node `old` where `key` goes, stays inside any fences that held `old` and `key`.
+  abbrev pub Stays : ℕ → (Node V) → (Node V) → Type 0
+  Stays key old x = ((b : ℕ) → b ≤ key → Over b old → Over b x) × ((s : ℕ) → key < s → Under s old → Under s x)
+
+  -- Two nodes side by side, with a separator between them.
+  abbrev pub glue : (Node V) → ℕ → (Node V) → (Node V)
+  glue left sep right = record {
+    all = left.all ++ right.all;
+    marks = left.marks ++ sep ∷ right.marks;
+    size = suc (left.size + right.size);
+    height = left.height;
+    fill = left.fill + right.fill;
+  }
+
+  -- The entries of a node, and of the node split off it, if any.
+  abbrev pub joined : (Node V) → Option (ℕ × (Node V)) → List (ℕ × V)
+  joined n None = n.all
+  joined n (Some split) = n.all ++ split.1.all
+
+  -- Any fence that holds `old` holds `x`.
+  abbrev pub Narrower : (Node V) → (Node V) → Type 0
+  Narrower old x = ((b : ℕ) → Over b old → Over b x) × ((s : ℕ) → Under s old → Under s x)
+
+  -- What changing the node where `key` goes left: the node, and the node split off it with a separator, if any.
+  abbrev pub Splits : ℕ → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Splits key old new None = Stays key old new
+  Splits key old new (Some split) = Stays key old (glue new split.0 split.1) × Under split.0 new × Over split.0 split.1
+
+  -- Each node has at least 32 entries or children.
+  abbrev pub AllFull : List (Node V) → Type 0
+  AllFull [] = ⊤
+  AllFull (c ∷ cs) = (32 ≤ c.fill) × AllFull cs
+
+  -- Below a branch, each node has at least 32 entries or children, unless it is the only one.
+  abbrev pub Full : List (Node V) → Type 0
+  Full [] = ⊤
+  Full (_ ∷ []) = ⊤
+  Full (c ∷ d ∷ cs) = AllFull (c ∷ d ∷ cs)
+
+  -- The fill of node `j`, or 0 if there is none.
+  abbrev pub fill_at : List (Node V) → ℕ → ℕ
+  fill_at [] _ = 0
+  fill_at (c ∷ _) zero = c.fill
+  fill_at (_ ∷ cs) (suc j) = fill_at cs j
+
+  -- After a removal from node `j`: there is only one node, or every node but `j` has at least 32 entries or children
+  -- and `j` has at least 31.
+  abbrev pub Short : ℕ → List (Node V) → Type 0
+  Short j cs = (length cs ≡ 1) ⊎ (AllFull (take j cs) × AllFull (drop (suc j) cs) × (31 ≤ fill_at cs j))
+
+  -- Nodes `i` and `i + 1` have at least 31 entries or children, and every other node at least 32.
+  abbrev pub Pair : ℕ → List (Node V) → Type 0
+  Pair i cs = AllFull (take i cs) × AllFull (drop (suc (suc i)) cs) × (31 ≤ fill_at cs i) × (31 ≤ fill_at cs (suc i))
+
+  -- Inserting didn't make the node smaller, and if it split, both halves have at least 32 entries or children.
+  abbrev pub Grows : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Grows old new None = old.fill ≤ new.fill
+  Grows old new (Some split) = (32 ≤ new.fill) × (32 ≤ split.1.fill)
+
+  -- Merging `old` and `right` kept all their entries or children in one node, or split them into two halves with at
+  -- least 32 each.
+  abbrev pub Merged : (Node V) → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Merged old right new None = new.fill ≡ old.fill + right.fill
+  Merged old right new (Some split) = (32 ≤ new.fill) × (32 ≤ split.1.fill)
+
+  -- What merging left in place of `old`, which may be two nodes glued: the node, and the node split off it, if any.
+  -- Any fence that held `old` holds them.
+  abbrev pub Fits : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Fits old new None = Narrower old new
+  Fits old new (Some split) = Narrower old (glue new split.0 split.1) × Under split.0 new × Over split.0 split.1

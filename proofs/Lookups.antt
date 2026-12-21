@@ -9,49 +9,51 @@ from Rattle.bplustree.specs use Above, Below
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at, has_some
 from Rattle.bplustree.specs use lookup
 
-pub lookup-hit : (ks vs : List ℕ) (i k v key : ℕ)
-    → get_elem? ks i ≡ Some k → get_elem? vs i ≡ Some v → k ≡ key
-    → lookup (drop i ks) (drop i vs) key ≡ Some v
-lookup-hit ks vs i k v key at_k at_v same =
-  let dk = drop_at ks i at_k in
-  let dv = drop_at vs i at_v in
-  grind (dk, dv, same)
+mod _ {V : Type 0} where
 
-pub lookup-miss : (ks vs : List ℕ) (i k key : ℕ)
-    → length ks ≡ length vs → get_elem? ks i ≡ Some k → k ≢ key
-    → lookup (drop i ks) (drop i vs) key ≡ lookup (drop (i + 1) ks) (drop (i + 1) vs) key
-lookup-miss ks vs i k key lengths at_k differ =
-  let below = at_bound ks i at_k in
-  let found = has_some vs i (omega only (below, lengths)) in
-  let dk = drop_at ks i at_k in
-  let dv = drop_at vs i found.1 in
-  grind (dk, dv, differ)
+  pub lookup-hit : (ks : List ℕ) (vs : List V) (i k : ℕ) (v : V) (key : ℕ)
+      → get_elem? ks i ≡ Some k → get_elem? vs i ≡ Some v → k ≡ key
+      → lookup (drop i ks) (drop i vs) key ≡ Some v
+  lookup-hit ks vs i k v key at_k at_v same =
+    let dk = drop_at ks i at_k in
+    let dv = drop_at vs i at_v in
+    grind (dk, dv, same)
 
--- Looking past keys that are all smaller.
-pub lookup-past-below : (key : ℕ) (xs us ys ws : List ℕ) → Below key xs → length xs ≡ length us
-    → lookup (xs ++ ys) (us ++ ws) key ≡ lookup ys ws key
-lookup-past-below key [] [] ys ws _ _ = refl
-lookup-past-below key [] (_ ∷ _) _ _ _ lengths = absurd (omega only lengths)
-lookup-past-below key (_ ∷ _) [] _ _ _ lengths = absurd (omega only lengths)
-lookup-past-below key (x ∷ xs) (u ∷ us) ys ws below lengths =
-  grind (lookup-past-below key xs us ys ws below.1 (omega only lengths), below.0)
+  pub lookup-miss : (ks : List ℕ) (vs : List V) (i k key : ℕ)
+      → length ks ≡ length vs → get_elem? ks i ≡ Some k → k ≢ key
+      → lookup (drop i ks) (drop i vs) key ≡ lookup (drop (i + 1) ks) (drop (i + 1) vs) key
+  lookup-miss ks vs i k key lengths at_k differ =
+    let below = at_bound ks i at_k in
+    let found = has_some vs i (omega only (below, lengths)) in
+    let dk = drop_at ks i at_k in
+    let dv = drop_at vs i found.1 in
+    grind (dk, dv, differ)
 
--- No key is found among larger keys.
-pub lookup-above : (key : ℕ) (ys ws : List ℕ) → Above key ys → lookup ys ws key ≡ None
-lookup-above _ [] _ _ = refl
-lookup-above _ (_ ∷ _) [] _ = refl
-lookup-above key (y ∷ ys) (w ∷ ws) above = grind (lookup-above key ys ws above.1, above.0)
+  -- Looking past keys that are all smaller.
+  pub lookup-past-below : (key : ℕ) (xs : List ℕ) (us : List V) (ys : List ℕ) (ws : List V) → Below key xs → length xs ≡ length us
+      → lookup (xs ++ ys) (us ++ ws) key ≡ lookup ys ws key
+  lookup-past-below key [] [] ys ws _ _ = refl
+  lookup-past-below key [] (_ ∷ _) _ _ _ lengths = absurd (omega only lengths)
+  lookup-past-below key (_ ∷ _) [] _ _ _ lengths = absurd (omega only lengths)
+  lookup-past-below key (x ∷ xs) (u ∷ us) ys ws below lengths =
+    grind (lookup-past-below key xs us ys ws below.1 (omega only lengths), below.0)
 
--- A key put after smaller keys is found.
-pub lookup-put-same : (key v : ℕ) (xs us ys ws : List ℕ) → Below key xs → length xs ≡ length us
-    → lookup (xs ++ key ∷ ys) (us ++ v ∷ ws) key ≡ Some v
-lookup-put-same key v xs us ys ws below lengths =
-  grind (lookup-past-below key xs us (key ∷ ys) (v ∷ ws) below lengths)
+  -- No key is found among larger keys.
+  pub lookup-above : (key : ℕ) (ys : List ℕ) (ws : List V) → Above key ys → lookup ys ws key ≡ None
+  lookup-above _ [] _ _ = refl
+  lookup-above _ (_ ∷ _) [] _ = refl
+  lookup-above key (y ∷ ys) (w ∷ ws) above = grind (lookup-above key ys ws above.1, above.0)
 
--- Nothing is found past the end.
-pub lookup-past-end : (key i : ℕ) (ks vs : List ℕ) → length ks ≤ i → lookup (drop i ks) (drop i vs) key ≡ None
-lookup-past-end _ zero [] _ _ = refl
-lookup-past-end _ zero (_ ∷ _) _ le = absurd (omega only le)
-lookup-past-end _ (suc _) [] _ _ = refl
-lookup-past-end _ (suc _) (_ ∷ _) [] _ = grind
-lookup-past-end key (suc i) (_ ∷ ks) (_ ∷ vs) le = lookup-past-end key i ks vs (omega only le)
+  -- A key put after smaller keys is found.
+  pub lookup-put-same : (key : ℕ) (v : V) (xs : List ℕ) (us : List V) (ys : List ℕ) (ws : List V) → Below key xs → length xs ≡ length us
+      → lookup (xs ++ key ∷ ys) (us ++ v ∷ ws) key ≡ Some v
+  lookup-put-same key v xs us ys ws below lengths =
+    grind (lookup-past-below key xs us (key ∷ ys) (v ∷ ws) below lengths)
+
+  -- Nothing is found past the end.
+  pub lookup-past-end : (key i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≤ i → lookup (drop i ks) (drop i vs) key ≡ None
+  lookup-past-end _ zero [] _ _ = refl
+  lookup-past-end _ zero (_ ∷ _) _ le = absurd (omega only le)
+  lookup-past-end _ (suc _) [] _ _ = refl
+  lookup-past-end _ (suc _) (_ ∷ _) [] _ = grind
+  lookup-past-end key (suc i) (_ ∷ ks) (_ ∷ vs) le = lookup-past-end key i ks vs (omega only le)

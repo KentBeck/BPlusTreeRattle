@@ -2,13 +2,30 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
-    impl-Branch-range-given, impl-Leaf-range-given, route-given, search-given, count_below-given
+    Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
+    impl-Branch-V-range-given, impl-Leaf-V-range-given, route-given, search-given, count_below-given
 from Rattle.bplustree.specs use AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
+from Rattle.core.contracts use ops-Drop-Members
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
-from native.List use get_elem?
+from native.List use get_elem?, length-map
+from Rattle.bplustree.crate.proofs.Shapes use branch-alike, holds-alike, leaf-alike, length-alike, strip-children, Alike, CasesAlike, Stripped, stripped, together
+from Rattle.bplustree.contracts use Branch-Value, Branch-cases, Branch-ring-cases, Node-cases
+from RattleGenerated.Logic use cons, nil
+from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
+from Rattle.bplustree.specs use leaf_node
+from RattleDescriptions.Function use no_ends
+from RattleDescriptions.Reader use Member, Reader, Readers, member_at, mutually
+from RattleDescriptions.Rings use Each, Leaf
+from RattleLanguage.Types use Declarations
+from RattleOwnership.Model use Model, left_of, right_of
+from RattleGenerated.Linking use no_declarations
+from RattleGenerated.Prelude use List, [], ◌∷◌
+from RattleOwnership.Ends use Ends
+from Prim.Native.Nat use zero
+from std.Path use ap, refl
 
 -- Every key before position `i` is smaller than `key`.
 abbrev pub search {𝓁} : search-given {𝓁, _}
@@ -18,8 +35,8 @@ search = record {
 }
 
 -- What is found so far, then the entries from `i` on that are in range, are all the entries in range.
-abbrev pub impl-Leaf-range {𝓁} : impl-Leaf-range-given {𝓁, _}
-impl-Leaf-range = record {
+abbrev pub impl-Leaf-V-range {𝓁} : (generics : _) → impl-Leaf-V-range-given {𝓁, _} generics
+impl-Leaf-V-range _ = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.keys)
     × AtLeast now.lo (drop now.i now.fields_of-self.keys)
     × (now.found.old ++ between now.lo now.hi (zip (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values))
@@ -41,12 +58,106 @@ count_below = record {
 }
 
 -- What is found so far is what is in range in the children up to `i`.
-abbrev pub impl-Branch-range {𝓁} : impl-Branch-range-given {𝓁, _}
-impl-Branch-range = record {
+abbrev pub impl-Branch-V-range {𝓁} : (generics : _) → impl-Branch-V-range-given {𝓁, _} generics
+impl-Branch-V-range _ = record {
   loop-i = λ now. (now.i < length now.fields_of-self.children)
     × (now.found.old ≡ now.args.found.old ++ between now.lo now.hi (entries_of (take (suc now.i) now.fields_of-self.children)));
 }
 
+-- ---- The ring of a branch and a node, read with any reader of values
+
+abbrev pub NN : Type 0 → List (Type 0)
+NN V = Node V ∷ Node V ∷ []
+
+abbrev pub ring {𝓁} : Declarations → (V : Type 0) → Ends → (Model → V) → Each (Member (NN V)) (NN V)
+ring D V ends read =
+    (record { fallback = leaf_node []; each = Branch-cases {𝓁} D V ends read },
+      (record { fallback = leaf_node []; each = Node-cases {𝓁} D V ends read }, tt))
+
+mod _ {𝓁} (D : Declarations) (V W : Type 0) (π ρ : Ends) (rv : Model → V) (rw : Model → W) where
+  abbrev Alike2 : (i : ℕ) → Reader (Leaf (NN V) i) → Reader (Leaf (NN W) i) → Type 0
+  Alike2 = Alike (NN V) (NN W) (ring {𝓁} D V π rv) (ring {𝓁} D W ρ rw) Stripped stripped stripped
+
+  step : (r : Readers (NN V)) (s : Readers (NN W)) → ((j : ℕ) → Alike2 j (r j) (s j))
+      → (i : ℕ) → CasesAlike (NN V) (NN W) (ring {𝓁} D V π rv) (ring {𝓁} D W ρ rw) Stripped stripped stripped i
+          ((member_at (NN V) (NN V) (ring {𝓁} D V π rv) i).each r) ((member_at (NN W) (NN W) (ring {𝓁} D W ρ rw) i).each s)
+  step r s h zero = λ _. branch-alike _ _ _ (strip-children (r 1) (s 1) (h 1) _)
+  step _ _ h (suc zero) = (λ _. leaf-alike _ _ _ _, λ _. h 0 _)
+  step _ _ _ (suc (suc _)) = λ _. refl
+
+  -- Two readings of a node, whatever they read its values as, erase to the same node.
+  pub stripped-alike : (i : ℕ) → Alike2 i (mutually (NN V) (ring {𝓁} D V π rv) i) (mutually (NN W) (ring {𝓁} D W ρ rw) i)
+  stripped-alike = together (NN V) (NN W) (ring {𝓁} D V π rv) (ring {𝓁} D W ρ rw) Stripped stripped stripped
+    (λ i. base i) step
+    where
+      base : (i : ℕ) → stripped i (member_at (NN V) (NN V) (ring {𝓁} D V π rv) i).fallback
+          ≡ stripped i (member_at (NN W) (NN W) (ring {𝓁} D W ρ rw) i).fallback
+      base zero = refl
+      base (suc zero) = refl
+      base (suc (suc _)) = refl
+
+  pub length-alike-1 : (x : Model)
+      → length (mutually (NN V) (ring {𝓁} D V π rv) 1 x).all ≡ length (mutually (NN W) (ring {𝓁} D W ρ rw) 1 x).all
+  length-alike-1 x = length-alike _ _ (stripped-alike 1 x)
+
+-- The same, for the ring that a branch's own reader uses.
+abbrev pub ring-2 {𝓁} : Declarations → (V : Type 0) → Ends → (Model → V) → Each (Member (NN V)) (NN V)
+ring-2 D V ends read = Branch-ring-cases {𝓁} D V ends read
+
+mod _ {𝓁} (D : Declarations) (V W : Type 0) (π ρ : Ends) (rv : Model → V) (rw : Model → W) where
+  abbrev Alike3 : (i : ℕ) → Reader (Leaf (NN V) i) → Reader (Leaf (NN W) i) → Type 0
+  Alike3 = Alike (NN V) (NN W) (ring-2 {𝓁} D V π rv) (ring-2 {𝓁} D W ρ rw) Stripped stripped stripped
+
+  step-2 : (r : Readers (NN V)) (s : Readers (NN W)) → ((j : ℕ) → Alike3 j (r j) (s j))
+      → (i : ℕ) → CasesAlike (NN V) (NN W) (ring-2 {𝓁} D V π rv) (ring-2 {𝓁} D W ρ rw) Stripped stripped stripped i
+          ((member_at (NN V) (NN V) (ring-2 {𝓁} D V π rv) i).each r) ((member_at (NN W) (NN W) (ring-2 {𝓁} D W ρ rw) i).each s)
+  step-2 r s h zero = λ _. branch-alike _ _ _ (strip-children (r 1) (s 1) (h 1) _)
+  step-2 _ _ h (suc zero) = (λ _. leaf-alike _ _ _ _, λ _. h 0 _)
+  step-2 _ _ _ (suc (suc _)) = λ _. refl
+
+  pub stripped-alike-2 : (i : ℕ)
+      → Alike3 i (mutually (NN V) (ring-2 {𝓁} D V π rv) i) (mutually (NN W) (ring-2 {𝓁} D W ρ rw) i)
+  stripped-alike-2 = together (NN V) (NN W) (ring-2 {𝓁} D V π rv) (ring-2 {𝓁} D W ρ rw) Stripped stripped stripped
+    (λ i. base i) step-2
+    where
+      base : (i : ℕ) → stripped i (member_at (NN V) (NN V) (ring-2 {𝓁} D V π rv) i).fallback
+          ≡ stripped i (member_at (NN W) (NN W) (ring-2 {𝓁} D W ρ rw) i).fallback
+      base zero = refl
+      base (suc zero) = refl
+      base (suc (suc _)) = refl
+
 -- Each call goes to a smaller node.
-abbrev pub impl-Node-get-size : RefValue Node-Value → ℕ → ℕ
-impl-Node-get-size self _ = self.now.size
+abbrev pub impl-Node-V-get-size {𝓁} : (V : Type 0) → ops-Drop-Members {𝓁, 𝓁} V → RefValue (Node-Value V) → ℕ → ℕ
+impl-Node-V-get-size _ _ self _ = self.now.size
+
+pub impl-Node-V-get-size-settled {𝓁} : impl-Node-V-get-size-settled-goal {𝓁} impl-Node-V-get-size
+impl-Node-V-get-size-settled g π m =
+  let same = stripped-alike {𝓁} (no_declarations {𝓁}) g.V.Value g.V.Value (no_ends {𝓁}) π (g.V.decode (no_ends {𝓁}))
+        (g.V.decode π) 1 in
+  grind (same)
+
+-- The invariants say nothing about the values themselves.
+pub Leaf-is_parametric {𝓁} : Leaf-is_parametric-goal {𝓁}
+Leaf-is_parametric = grind length-map
+
+pub Branch-is_parametric {𝓁} : Branch-is_parametric-goal {𝓁}
+Branch-is_parametric D V e r m =
+  let rv = at_any_ends {𝓁} (mutually (cons (Branch-Value V) (cons (Node-Value V) nil)) (Branch-ring-cases {𝓁} D V e r) 1) e in
+  let rm = at_any_ends {𝓁}
+        (mutually (cons (Branch-Value Model) (cons (Node-Value Model) nil)) (Branch-ring-cases {𝓁} D Model e (read_code {𝓁})) 1) e in
+  let to_v = strip-children rm rv (stripped-alike-2 {𝓁} D Model V e e (read_code {𝓁}) r 1) in
+  let to_m = strip-children rv rm (stripped-alike-2 {𝓁} D V Model e e r (read_code {𝓁}) 1) in
+  (λ it. record { lower =
+      let h = holds-alike 0 _ _ _ (to_v _) in
+      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full } },
+    λ it. record { lower =
+      let h = holds-alike 0 _ _ _ (to_m _) in
+      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full } })
+
+pub BPlusTreeMap-is_parametric {𝓁} : BPlusTreeMap-is_parametric-goal {𝓁}
+BPlusTreeMap-is_parametric D V e r m =
+  let x = left_of (right_of m) in
+  (λ it. record { lower = record {
+      counts = grind (it.lower.counts, length-alike-1 {𝓁} D Model V e e (read_code {𝓁}) r x) } },
+    λ it. record { lower = record {
+      counts = grind (it.lower.counts, length-alike-1 {𝓁} D V Model e e r (read_code {𝓁}) x) } })
