@@ -1,18 +1,20 @@
 //! An unproved prototype, for measuring: the map with every node's keys and values in one page of bytes, and no
 //! pointers inside a node but a branch's children. Keys are byte strings, ordered byte by byte.
 //!
-//! A page is `PAGE` bytes, slotted: a header, then a slot of two bytes per entry giving where its cell starts, in key
+//! A page is `LEAF` or `BRANCH` bytes, slotted: a header, then a slot of two bytes per entry giving where its cell starts, in key
 //! order; cells grow down from the end. A cell is the key's length (two bytes), the key, and in a leaf the value
 //! (eight bytes, little endian). A removed cell leaves garbage that a compaction reclaims. Separators are cut to the
 //! shortest prefix of the right half's first key that is still above the left half's last key.
 
 use std::cmp::Ordering;
 
-const PAGE: usize = 4096;
+/// The bytes in a leaf's page and in a branch's; at most 32768, since offsets take two bytes.
+const LEAF: usize = 4096;
+const BRANCH: usize = 4096;
 /// count, top (where the cells start), garbage, value length.
 const HDR: usize = 8;
 /// A branch keeps this much room, so a merge can put back a separator longer than the one it took out.
-const SLACK: usize = 256;
+const SLACK: usize = 104;
 /// The longest key a page takes.
 pub const LONGEST: usize = 100;
 
@@ -24,9 +26,10 @@ struct Page {
 impl Page {
     fn new(vlen: usize) -> Page {
         let mut bytes = Vec::new();
-        bytes.resize(PAGE, 0u8);
+        let size = if vlen > 0 { LEAF } else { BRANCH };
+        bytes.resize(size, 0u8);
         let mut page = Page { bytes };
-        page.wr(2, PAGE);
+        page.wr(2, size);
         page.wr(6, vlen);
         page
     }
@@ -58,7 +61,7 @@ impl Page {
 
     /// The bytes in use: header, slots and live cells.
     fn used(&self) -> usize {
-        PAGE - self.free() - self.rd(4)
+        self.bytes.len() - self.free() - self.rd(4)
     }
 
     /// How `i`'s key compares with `key`.
@@ -287,9 +290,9 @@ impl Node {
 
     fn bytes(&self) -> usize {
         match self {
-            Node::Leaf(_) => PAGE,
+            Node::Leaf(_) => LEAF,
             Node::Branch(branch) => {
-                let mut total = PAGE + branch.children.capacity() * std::mem::size_of::<Node>();
+                let mut total = BRANCH + branch.children.capacity() * std::mem::size_of::<Node>();
                 for c in branch.children.iter() {
                     total += c.bytes();
                 }
@@ -361,7 +364,11 @@ impl Node {
             Node::Branch(branch) => {
                 let j = branch.seps.route(key);
                 let was = branch.children[j].remove(key);
-                if branch.children[j].used() < PAGE / 4 && branch.children.len() > 1 {
+                let size = match &branch.children[j] {
+                    Node::Leaf(_) => LEAF,
+                    Node::Branch(_) => BRANCH,
+                };
+                if branch.children[j].used() < size / 4 && branch.children.len() > 1 {
                     let i = if j + 1 < branch.children.len() { j } else { j - 1 };
                     merge_children(branch, i);
                 }
@@ -440,7 +447,7 @@ fn merge_children(branch: &mut Branch, i: usize) {
         (Node::Leaf(left), Node::Leaf(more)) => {
             let mut cells = left.cells();
             cells.append(&mut more.cells());
-            if bytes_of(&cells, 8) <= PAGE {
+            if bytes_of(&cells, 8) <= LEAF {
                 *left = Page::build(&cells, 0, cells.len(), 8);
                 None
             } else {
@@ -454,7 +461,7 @@ fn merge_children(branch: &mut Branch, i: usize) {
             cells.push((sep, 0));
             cells.append(&mut more.seps.cells());
             left.children.append(&mut more.children);
-            if bytes_of(&cells, 0) + SLACK <= PAGE {
+            if bytes_of(&cells, 0) + SLACK <= BRANCH {
                 left.seps = Page::build(&cells, 0, cells.len(), 0);
                 None
             } else {

@@ -215,3 +215,35 @@ pub fn run(n: u64) {
     time::<PageMap>("pages", &keys);
     time::<BTreeMap<Vec<u8>, u64>>("BTreeMap", &keys);
 }
+
+/// `bench N sizes PAD`: only the pages, for comparing page sizes (`LEAF` and `BRANCH` in `pages.rt`; build once per
+/// size). Every key ends in `pad` more bytes.
+#[unconfined]
+pub fn sizes(n: u64, pad: usize) {
+    check::<PageMap>("pages");
+    let mut keys = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let mut key = key_of(i);
+        let mut p = 0;
+        while p < pad {
+            key.push(b'x');
+            p += 1;
+        }
+        keys.push(key);
+        i += 1;
+    }
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut k = keys.len();
+    while k > 1 {
+        let j = (next(&mut state) % (k as u64)) as usize;
+        keys.swap(k - 1, j);
+        k -= 1;
+    }
+    let mut paged = PageMap::new();
+    for k in keys.iter() {
+        paged.insert(k.as_slice(), 1);
+    }
+    println!("pages      bytes/entry {}", paged.bytes() / (n as usize));
+    time::<PageMap>("pages", &keys);
+}

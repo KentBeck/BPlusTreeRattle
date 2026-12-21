@@ -291,6 +291,15 @@ fn main() {
         bytes::run(n);
         return;
     }
+    if env::args().nth(2).is_some_and(|mode| mode == "sizes") {
+        // `bench N sizes PAD`: the pages alone, their keys `PAD` bytes longer.
+        let pad = match env::args().nth(3) {
+            Some(text) => text.parse::<usize>().unwrap_or(0),
+            None => 0,
+        };
+        bytes::sizes(n, pad);
+        return;
+    }
     if env::args().nth(2).is_some_and(|mode| mode == "cursor") {
         // `bench N cursor`: sums over ranges, walking each map's range iterator.
         let keys = shuffled(n);
