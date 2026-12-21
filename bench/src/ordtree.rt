@@ -1,0 +1,332 @@
+//! An unproved prototype, for measuring: the map with keys of any `K: Ord + Clone`, each node's keys in a `Vec<K>`.
+//! With `Vec<u8>` keys every key is its own allocation, so a node holds a pointer per key. A separator is a clone
+//! of the first key of the node to its right.
+
+use std::cmp::Ordering;
+
+const MOST: usize = 64;
+const FEWEST: usize = 32;
+
+#[derive(Drop)]
+struct Leaf<K: Drop> {
+    keys: Vec<K>,
+    values: Vec<u64>,
+}
+
+#[derive(Drop)]
+struct Branch<K: Drop> {
+    seps: Vec<K>,
+    children: Vec<Node<K>>,
+}
+
+#[derive(Drop)]
+enum Node<K: Drop> {
+    Leaf(Leaf<K>),
+    Branch(Branch<K>),
+}
+
+#[derive(Drop)]
+pub struct OrdMap<K: Drop> {
+    root: Node<K>,
+    count: usize,
+}
+
+/// The first position whose key is not below `key`.
+fn lower<K: Ord + Drop>(keys: &Vec<K>, key: &K) -> usize {
+    let mut lo = 0;
+    let mut hi = keys.len();
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if keys[mid].cmp(key) == Ordering::Less {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// The child `key` goes to: the number of separators at or below it.
+fn route<K: Ord + Drop>(seps: &Vec<K>, key: &K) -> usize {
+    let mut lo = 0;
+    let mut hi = seps.len();
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if seps[mid].cmp(key) == Ordering::Greater {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
+}
+
+impl<K: Ord + Clone + Drop> Node<K> {
+    fn fill(&self) -> usize {
+        match self {
+            Node::Leaf(leaf) => leaf.keys.len(),
+            Node::Branch(branch) => branch.children.len(),
+        }
+    }
+
+    /// The bytes this node takes, `per_key` being what one key takes beyond its slot.
+    fn bytes(&self, per_key: &dyn Fn(&K) -> usize) -> usize {
+        match self {
+            Node::Leaf(leaf) => {
+                let mut total = leaf.keys.capacity() * std::mem::size_of::<K>() + leaf.values.capacity() * 8;
+                for k in leaf.keys.iter() {
+                    total += per_key(k);
+                }
+                total
+            }
+            Node::Branch(branch) => {
+                let mut total = branch.seps.capacity() * std::mem::size_of::<K>()
+                    + branch.children.capacity() * std::mem::size_of::<Node<K>>();
+                for k in branch.seps.iter() {
+                    total += per_key(k);
+                }
+                for c in branch.children.iter() {
+                    total += c.bytes(per_key);
+                }
+                total
+            }
+        }
+    }
+
+    fn get(&self, key: &K) -> Option<u64> {
+        match self {
+            Node::Leaf(leaf) => {
+                let i = lower(&leaf.keys, key);
+                if i < leaf.keys.len() && leaf.keys[i].cmp(key) == Ordering::Equal {
+                    Some(leaf.values[i])
+                } else {
+                    None
+                }
+            }
+            Node::Branch(branch) => branch.children[route(&branch.seps, key)].get(key),
+        }
+    }
+
+    fn insert(&mut self, key: K, value: u64) -> (Option<u64>, Option<(K, Node<K>)>) {
+        match self {
+            Node::Leaf(leaf) => {
+                let i = lower(&leaf.keys, &key);
+                if i < leaf.keys.len() && leaf.keys[i].cmp(&key) == Ordering::Equal {
+                    let was = leaf.values[i];
+                    leaf.values[i] = value;
+                    return (Some(was), None);
+                }
+                leaf.keys.insert(i, key);
+                leaf.values.insert(i, value);
+                if leaf.keys.len() > MOST {
+                    let half = leaf.keys.len() / 2;
+                    let keys = leaf.keys.split_off(half);
+                    let values = leaf.values.split_off(half);
+                    let sep = keys[0].clone();
+                    return (None, Some((sep, Node::Leaf(Leaf { keys, values }))));
+                }
+                (None, None)
+            }
+            Node::Branch(branch) => {
+                let j = route(&branch.seps, &key);
+                let (was, split) = branch.children[j].insert(key, value);
+                if let Some((sep, right)) = split {
+                    branch.children.insert(j + 1, right);
+                    branch.seps.insert(j, sep);
+                    if branch.children.len() > MOST {
+                        let (sep, upper) = split_branch(branch);
+                        return (was, Some((sep, Node::Branch(upper))));
+                    }
+                }
+                (was, None)
+            }
+        }
+    }
+
+    fn remove(&mut self, key: &K) -> Option<u64> {
+        match self {
+            Node::Leaf(leaf) => {
+                let i = lower(&leaf.keys, key);
+                if i < leaf.keys.len() && leaf.keys[i].cmp(key) == Ordering::Equal {
+                    leaf.keys.remove(i);
+                    Some(leaf.values.remove(i))
+                } else {
+                    None
+                }
+            }
+            Node::Branch(branch) => {
+                let j = route(&branch.seps, key);
+                let was = branch.children[j].remove(key);
+                if branch.children[j].fill() < FEWEST && branch.children.len() > 1 {
+                    let i = if j + 1 < branch.children.len() { j } else { j - 1 };
+                    merge_children(branch, i);
+                }
+                was
+            }
+        }
+    }
+
+    /// Adds the values of up to `left` entries from `lo` on, or from the start if `bounded` is false.
+    fn scan(&self, lo: &K, bounded: bool, left: &mut usize, sum: &mut u64) {
+        match self {
+            Node::Leaf(leaf) => {
+                let mut i = if bounded { lower(&leaf.keys, lo) } else { 0 };
+                while i < leaf.keys.len() && *left > 0 {
+                    *sum = sum.wrapping_add(leaf.values[i]);
+                    *left -= 1;
+                    i += 1;
+                }
+            }
+            Node::Branch(branch) => {
+                let mut j = if bounded { route(&branch.seps, lo) } else { 0 };
+                let mut first = bounded;
+                while j < branch.children.len() && *left > 0 {
+                    branch.children[j].scan(lo, first, left, sum);
+                    first = false;
+                    j += 1;
+                }
+            }
+        }
+    }
+
+    /// Adds the entries from `lo` up to `hi` to `out`. Returns true once it has met a key at or above `hi`.
+    fn collect(&self, lo: &K, bounded: bool, hi: &K, out: &mut Vec<(K, u64)>) -> bool {
+        match self {
+            Node::Leaf(leaf) => {
+                let mut i = if bounded { lower(&leaf.keys, lo) } else { 0 };
+                while i < leaf.keys.len() {
+                    if leaf.keys[i].cmp(hi) != Ordering::Less {
+                        return true;
+                    }
+                    out.push((leaf.keys[i].clone(), leaf.values[i]));
+                    i += 1;
+                }
+                false
+            }
+            Node::Branch(branch) => {
+                let mut j = if bounded { route(&branch.seps, lo) } else { 0 };
+                let mut first = bounded;
+                while j < branch.children.len() {
+                    if branch.children[j].collect(lo, first, hi, out) {
+                        return true;
+                    }
+                    first = false;
+                    j += 1;
+                }
+                false
+            }
+        }
+    }
+}
+
+/// Splits a branch with too many children in half, and returns the separator between the halves and the upper one.
+fn split_branch<K: Ord + Clone + Drop>(branch: &mut Branch<K>) -> (K, Branch<K>) {
+    let half = branch.seps.len() / 2;
+    let seps = branch.seps.split_off(half + 1);
+    let sep = branch.seps.pop().unwrap();
+    let children = branch.children.split_off(half + 1);
+    (sep, Branch { seps, children })
+}
+
+/// Merges child `i` with child `i + 1`, and splits the result again if it is too full.
+fn merge_children<K: Ord + Clone + Drop>(branch: &mut Branch<K>, i: usize) {
+    let right = branch.children.remove(i + 1);
+    let sep = branch.seps.remove(i);
+    let split = match (&mut branch.children[i], right) {
+        (Node::Leaf(left), Node::Leaf(mut more)) => {
+            left.keys.append(&mut more.keys);
+            left.values.append(&mut more.values);
+            if left.keys.len() > MOST {
+                let half = left.keys.len() / 2;
+                let keys = left.keys.split_off(half);
+                let values = left.values.split_off(half);
+                let sep = keys[0].clone();
+                Some((sep, Node::Leaf(Leaf { keys, values })))
+            } else {
+                None
+            }
+        }
+        (Node::Branch(left), Node::Branch(mut more)) => {
+            left.seps.push(sep);
+            left.seps.append(&mut more.seps);
+            left.children.append(&mut more.children);
+            if left.children.len() > MOST {
+                let (sep, upper) = split_branch(left);
+                Some((sep, Node::Branch(upper)))
+            } else {
+                None
+            }
+        }
+        _ => panic!("children at different heights"),
+    };
+    if let Some((sep, right)) = split {
+        branch.children.insert(i + 1, right);
+        branch.seps.insert(i, sep);
+    }
+}
+
+impl<K: Ord + Clone + Drop> OrdMap<K> {
+    pub fn new() -> Self {
+        OrdMap { root: Node::Leaf(Leaf { keys: Vec::new(), values: Vec::new() }), count: 0 }
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    /// The bytes the nodes take, not counting the allocator's own overhead.
+    pub fn bytes(&self, per_key: &dyn Fn(&K) -> usize) -> usize {
+        self.root.bytes(per_key)
+    }
+
+    pub fn get(&self, key: &K) -> Option<u64> {
+        self.root.get(key)
+    }
+
+    pub fn insert(&mut self, key: K, value: u64) -> Option<u64> {
+        let (was, split) = self.root.insert(key, value);
+        if let Some((sep, right)) = split {
+            let left = std::mem::replace(&mut self.root, Node::Leaf(Leaf { keys: Vec::new(), values: Vec::new() }));
+            let mut seps = Vec::new();
+            seps.push(sep);
+            let mut children = Vec::new();
+            children.push(left);
+            children.push(right);
+            self.root = Node::Branch(Branch { seps, children });
+        }
+        if was.is_none() {
+            self.count += 1;
+        }
+        was
+    }
+
+    pub fn remove(&mut self, key: &K) -> Option<u64> {
+        let was = self.root.remove(key);
+        if was.is_some() {
+            self.count -= 1;
+        }
+        let only = match &mut self.root {
+            Node::Branch(branch) if branch.children.len() == 1 => branch.children.pop(),
+            _ => None,
+        };
+        if let Some(child) = only {
+            self.root = child;
+        }
+        was
+    }
+
+    pub fn scan(&self, lo: &K, n: usize) -> u64 {
+        let mut left = n;
+        let mut sum: u64 = 0;
+        self.root.scan(lo, true, &mut left, &mut sum);
+        sum
+    }
+
+    pub fn between(&self, lo: &K, hi: &K) -> Vec<(K, u64)> {
+        let mut out = Vec::new();
+        if lo.cmp(hi) == Ordering::Less {
+            self.root.collect(lo, true, hi, &mut out);
+        }
+        out
+    }
+}

@@ -3,6 +3,9 @@
 //! against `BTreeMap` on random operations.
 
 mod arena;
+mod bytes;
+mod ordtree;
+mod pages;
 
 use arena::{ArenaMap, Inline};
 use bplustree::BPlusTreeMap;
@@ -281,6 +284,11 @@ fn main() {
         let keys = shuffled(n);
         walk::<Vec<u64>>("arena-vec", &keys, n);
         walk::<Inline>("arena-inl", &keys, n);
+        return;
+    }
+    if env::args().nth(2).is_some_and(|mode| mode == "bytes") {
+        // `bench N bytes`: byte-string keys, kept as `Vec<u8>`s or in pages of bytes, against BTreeMap.
+        bytes::run(n);
         return;
     }
     if env::args().nth(2).is_some_and(|mode| mode == "cursor") {

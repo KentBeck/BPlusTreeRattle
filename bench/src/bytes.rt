@@ -1,0 +1,217 @@
+//! `bench N bytes`: the map with byte-string keys, two ways, against `BTreeMap<Vec<u8>, u64>`. One way keeps keys of
+//! any `K: Ord + Clone` in `Vec`s (`ordtree`), the other keeps each node in a page of bytes (`pages`). Keys are
+//! `user/` and a number, 6 to 12 bytes, in random order.
+
+use crate::ordtree::OrdMap;
+use crate::pages::PageMap;
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+/// What is timed.
+trait Keyed: Drop {
+    fn make() -> Self;
+    fn put(&mut self, key: &Vec<u8>, value: u64) -> Option<u64>;
+    fn find(&self, key: &Vec<u8>) -> Option<u64>;
+    fn take(&mut self, key: &Vec<u8>) -> Option<u64>;
+    /// The sum of the values of the first `n` entries from `lo` on.
+    fn scan(&self, lo: &Vec<u8>, n: usize) -> u64;
+    fn between(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> Vec<(Vec<u8>, u64)>;
+    fn size(&self) -> usize;
+}
+
+impl Keyed for OrdMap<Vec<u8>> {
+    fn make() -> Self { OrdMap::new() }
+    fn put(&mut self, key: &Vec<u8>, value: u64) -> Option<u64> { self.insert(key.clone(), value) }
+    fn find(&self, key: &Vec<u8>) -> Option<u64> { self.get(key) }
+    fn take(&mut self, key: &Vec<u8>) -> Option<u64> { self.remove(key) }
+    fn scan(&self, lo: &Vec<u8>, n: usize) -> u64 { OrdMap::scan(self, lo, n) }
+    fn between(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> Vec<(Vec<u8>, u64)> { OrdMap::between(self, lo, hi) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl Keyed for PageMap {
+    fn make() -> Self { PageMap::new() }
+    fn put(&mut self, key: &Vec<u8>, value: u64) -> Option<u64> { self.insert(key.as_slice(), value) }
+    fn find(&self, key: &Vec<u8>) -> Option<u64> { self.get(key.as_slice()) }
+    fn take(&mut self, key: &Vec<u8>) -> Option<u64> { self.remove(key.as_slice()) }
+    fn scan(&self, lo: &Vec<u8>, n: usize) -> u64 { PageMap::scan(self, lo.as_slice(), n) }
+    fn between(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> Vec<(Vec<u8>, u64)> {
+        PageMap::between(self, lo.as_slice(), hi.as_slice())
+    }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl Keyed for BTreeMap<Vec<u8>, u64> {
+    fn make() -> Self { BTreeMap::new() }
+    fn put(&mut self, key: &Vec<u8>, value: u64) -> Option<u64> { self.insert(key.clone(), value) }
+    fn find(&self, key: &Vec<u8>) -> Option<u64> { self.get(key).copied() }
+    fn take(&mut self, key: &Vec<u8>) -> Option<u64> { self.remove(key) }
+    fn scan(&self, lo: &Vec<u8>, n: usize) -> u64 {
+        let mut sum: u64 = 0;
+        for (_, v) in self.range(lo.clone()..).take(n) {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
+    fn between(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> Vec<(Vec<u8>, u64)> {
+        if lo >= hi {
+            return Vec::new();
+        }
+        self.range(lo.clone()..hi.clone()).map(|(k, v)| (k.clone(), *v)).collect()
+    }
+    fn size(&self) -> usize { self.len() }
+}
+
+/// `user/` and the decimal digits of `i`.
+fn key_of(i: u64) -> Vec<u8> {
+    let mut digits = Vec::new();
+    let mut x = i;
+    loop {
+        digits.push(b'0' + (x % 10) as u8);
+        x /= 10;
+        if x == 0 {
+            break;
+        }
+    }
+    let mut key = Vec::new();
+    key.extend_from_slice(b"user/");
+    while let Some(d) = digits.pop() {
+        key.push(d);
+    }
+    key
+}
+
+/// xorshift64.
+fn next(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+/// Runs random operations on `M` and on `BTreeMap`, and panics if they ever differ.
+#[unconfined]
+fn check<M: Keyed>(name: &str) {
+    let mut map = M::make();
+    let mut model: BTreeMap<Vec<u8>, u64> = BTreeMap::new();
+    let mut state: u64 = 12345;
+    let mut step = 0;
+    while step < 400_000 {
+        let r = next(&mut state);
+        let key = key_of((r >> 8) % 20_000);
+        let draining = (step / 100_000) % 2 == 1;
+        match r % 8 {
+            0 | 1 | 2 if !draining => assert!(map.put(&key, r) == model.put(&key, r), "{name}: insert"),
+            0 | 1 | 2 | 3 | 4 => assert!(map.take(&key) == model.take(&key), "{name}: remove"),
+            5 => assert!(map.find(&key) == model.find(&key), "{name}: get"),
+            6 => {
+                let n = ((r >> 40) % 300) as usize;
+                assert!(map.scan(&key, n) == model.scan(&key, n), "{name}: scan");
+            }
+            _ => {
+                let hi = key_of((r >> 8) % 20_000 + (r >> 40) % 300);
+                assert!(map.between(&key, &hi) == model.between(&key, &hi), "{name}: range");
+            }
+        }
+        assert!(map.size() == model.size(), "{name}: len");
+        step += 1;
+    }
+}
+
+/// The best of `passes` runs of `work`, in nanoseconds per operation.
+fn report(map: &str, operation: &str, best: u64, count: usize, check: u64) {
+    println!("{map:10} {operation:9} {:8} ns/op   (check {check})", best / (count as u64));
+}
+
+#[unconfined]
+fn time<M: Keyed>(name: &str, keys: &Vec<Vec<u8>>) {
+    let n = keys.len();
+    let mut best_insert = u64::MAX;
+    let mut best_get = u64::MAX;
+    let mut best_scan100 = u64::MAX;
+    let mut best_scan10k = u64::MAX;
+    let mut best_remove = u64::MAX;
+    let mut checks = [0u64; 5];
+    for _ in 0..3 {
+        let mut map = M::make();
+        let start = Instant::now();
+        for k in keys.iter() {
+            map.put(k, 1);
+        }
+        best_insert = best_insert.min(start.elapsed().as_nanos() as u64);
+        checks[0] = map.size() as u64;
+
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for k in keys.iter() {
+            sum = sum.wrapping_add(map.find(k).unwrap());
+        }
+        best_get = best_get.min(start.elapsed().as_nanos() as u64);
+        checks[1] = sum;
+
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let mut i = 0;
+        while i < n / 100 {
+            sum = sum.wrapping_add(map.scan(&keys[i], 100));
+            i += 1;
+        }
+        best_scan100 = best_scan100.min(start.elapsed().as_nanos() as u64);
+        checks[2] = sum;
+
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        let mut i = 0;
+        while i < n / 10_000 {
+            sum = sum.wrapping_add(map.scan(&keys[i], 10_000));
+            i += 1;
+        }
+        best_scan10k = best_scan10k.min(start.elapsed().as_nanos() as u64);
+        checks[3] = sum;
+
+        let start = Instant::now();
+        for k in keys.iter() {
+            map.take(k);
+        }
+        best_remove = best_remove.min(start.elapsed().as_nanos() as u64);
+        checks[4] = map.size() as u64;
+    }
+    report(name, "insert", best_insert, n, checks[0]);
+    report(name, "get", best_get, n, checks[1]);
+    report(name, "scan100", best_scan100, n / 100, checks[2]);
+    report(name, "scan10k", best_scan10k, n / 10_000, checks[3]);
+    report(name, "remove", best_remove, n, checks[4]);
+}
+
+#[unconfined]
+pub fn run(n: u64) {
+    check::<OrdMap<Vec<u8>>>("ord");
+    check::<PageMap>("pages");
+    // The keys in a fixed random order.
+    let mut keys = Vec::new();
+    let mut i = 0;
+    while i < n {
+        keys.push(key_of(i));
+        i += 1;
+    }
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut k = keys.len();
+    while k > 1 {
+        let j = (next(&mut state) % (k as u64)) as usize;
+        keys.swap(k - 1, j);
+        k -= 1;
+    }
+    let mut ord: OrdMap<Vec<u8>> = OrdMap::new();
+    let mut paged = PageMap::new();
+    for k in keys.iter() {
+        ord.insert(k.clone(), 1);
+        paged.insert(k.as_slice(), 1);
+    }
+    let per_key = |k: &Vec<u8>| k.capacity();
+    println!("bytes per entry: ord {} (plus an allocation per key), pages {}",
+        ord.bytes(&per_key) / (n as usize), paged.bytes() / (n as usize));
+    println!("{n} byte-string keys, in random order, best of 3; both ways agreed with BTreeMap on 400,000 random operations");
+    time::<OrdMap<Vec<u8>>>("ord", &keys);
+    time::<PageMap>("pages", &keys);
+    time::<BTreeMap<Vec<u8>, u64>>("BTreeMap", &keys);
+}
