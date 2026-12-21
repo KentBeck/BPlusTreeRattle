@@ -2,7 +2,9 @@
 -- and `≤` on ℕ, so that `u64` keys can use the same facts.
 
 from Prim.Native.Nat use ℕ
-from RattleGenerated.Prelude use refl, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr, refl, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.bplustree.specs.Keyed use cmp_keys
+from Rattle.bplustree.crate.proofs.Keys use Laws
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsTotalOrder, Less, Ordering, nat_cmp
 from Rattle.core.specs.Lemmas.Traits.Cmp use
     at_most_itself, at_most_trans, at_most_unless_less, by_ordering, equals_itself, flipped, less_of_at_most,
@@ -37,6 +39,33 @@ mod _ {K : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
   -- Nothing is both below and at least.
   pub lt-not-le : (x y : K) → cmp x y ≡ Less → IsAtMost cmp y x → ⊥
   lt-not-le x y lt le = le (flipped order lt)
+
+  -- A total order keeps the laws the proofs use.
+  pub cmp_laws : Laws (cmp_keys cmp)
+  cmp_laws = record {
+    lt-trans = lt-trans;
+    le-trans = le-trans;
+    lt-le-trans = lt-le-trans;
+    le-lt-trans = le-lt-trans;
+    le-refl = le-refl;
+    lt-irrefl = lt-irrefl;
+    lt-le = lt-le;
+    lt-or-le = λ x y.
+      by_ordering (cmp x y) (λ e. inl e) (λ e. inr (not-lt-le x y λ l. cc only (e, l)))
+        λ e. inr (not-lt-le x y λ l. cc only (e, l));
+    ltb-true = λ x y h.
+      by_ordering (cmp x y) (λ e. e) (λ e. absurd (grind only (e, h))) λ e. absurd (grind only (e, h));
+    ltb-false = λ x y h. not-lt-le x y λ l. grind only (l, h);
+    leb-true = λ x y h g. grind only (g, h);
+    leb-false = λ x y h.
+      by_ordering (cmp x y) (λ e. absurd (grind only (e, h))) (λ e. absurd (grind only (e, h))) λ e. flipped order e;
+    eqb-true = λ x y h.
+      by_ordering (cmp x y) (λ e. absurd (grind only (e, h)))
+        (λ e. (λ g. cc only (e, g), λ g. let f = flipped order e in cc only (f, g)))
+        λ e. absurd (grind only (e, h));
+    eqb-false = λ x y h.
+      by_ordering (cmp x y) (λ e. inl e) (λ e. absurd (grind only (e, h))) λ e. inr (flipped order e);
+  }
 
 -- ---- ℕ
 

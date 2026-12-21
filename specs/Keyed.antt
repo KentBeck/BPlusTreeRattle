@@ -3,9 +3,10 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, ltb, take, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌-◌,
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌-◌,
     ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from RattleOwnership.References use RefValue
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, Less, Ordering, is_eq
 
 -- How keys compare: below, at most, and the same as tests.
 pub record Keys (K : Type 0) : Type 1 where
@@ -14,6 +15,27 @@ pub record Keys (K : Type 0) : Type 1 where
   pub ltb : K → K → Bool
   pub leb : K → K → Bool
   pub eqb : K → K → Bool
+
+-- A comparison's tests: below, and not above.
+abbrev pub is_less : Ordering → Bool
+is_less Less = true
+is_less Equal = false
+is_less Greater = false
+
+abbrev pub is_not_greater : Ordering → Bool
+is_not_greater Less = true
+is_not_greater Equal = true
+is_not_greater Greater = false
+
+-- The order of a comparison, such as an `Ord` type's `cmp`.
+abbrev pub cmp_keys : {K : Type 0} → (K → K → Ordering) → Keys K
+cmp_keys cmp = record {
+  lt = λ x y. cmp x y ≡ Less;
+  le = λ x y. IsAtMost cmp x y;
+  ltb = λ x y. is_less (cmp x y);
+  leb = λ x y. is_not_greater (cmp x y);
+  eqb = λ x y. is_eq (cmp x y);
+}
 
 abbrev pub nat_keys : Keys ℕ
 nat_keys = record { lt = λ x y. x < y; le = λ x y. x ≤ y; ltb = ltb; leb = leb; eqb = eqb; }
