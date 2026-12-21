@@ -11,7 +11,7 @@ from Rattle.bplustree.specs use
     Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits, StartsAbove,
     Stays, Under,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at
 from Rattle.bplustree.crate.proofs.Entries use without-absent
 
 -- ---- Keys
@@ -731,3 +731,23 @@ stays-narrower key o m x stays narrower =
 
 pub entries-take-drop : (n : ℕ) (cs : List Node) → entries_of (take n cs) ++ entries_of (drop n cs) ≡ entries_of cs
 entries-take-drop n cs = sym (entries-append (take n cs) (drop n cs)) ∙ ap entries_of (take-append-drop n cs)
+
+-- ---- Ranges across children
+
+pub between-below : (lo hi : ℕ) (l : List (ℕ × ℕ)) → Below lo (keys_of l) → between lo hi l ≡ []
+between-below _ _ [] _ = refl
+between-below lo hi (e ∷ l) below = grind (between-below lo hi l below.1, below.0)
+
+pub between-atleast : (lo hi : ℕ) (l : List (ℕ × ℕ)) → AtLeast hi (keys_of l) → between lo hi l ≡ []
+between-atleast _ _ [] _ = refl
+between-atleast lo hi (e ∷ l) at = grind (between-atleast lo hi l at.1, at.0)
+
+-- The children after separator `i` have keys at least that separator.
+pub fenced-after : (lo : ℕ) (seps : List ℕ) (cs : List Node) (i s : ℕ) → Fenced lo seps cs
+    → get_elem? seps i ≡ Some s → AtLeast s (keys_of (entries_of (drop (suc i) cs)))
+fenced-after lo seps cs i s f found =
+  fenced-atleast s (drop (suc i) seps) (drop (suc i) cs) (fenced-drop lo seps cs i s f found)
+
+pub entries-take-next : (cs : List Node) (i : ℕ) (c : Node) → get_elem? cs i ≡ Some c
+    → entries_of (take (suc i) cs) ≡ entries_of (take i cs) ++ c.all
+entries-take-next cs i c found = ap entries_of (take_at cs i found) ∙ entries-snoc (take i cs) c

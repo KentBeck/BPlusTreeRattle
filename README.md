@@ -9,7 +9,7 @@ The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `rem
 - `get(k)` is the value at `k` in that list.
 - `insert(k, v)` returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
 - `remove(k)` returns the removed value, leaves exactly the old list without `k`'s entry, and shrinks `len` by one exactly when `k` was there.
-- `range(lo, hi)` returns exactly the entries with `lo ≤ key < hi`, in key order. For now it asks every child; within a leaf it starts where `lo` belongs and stops at the first key that isn't below `hi`.
+- `range(lo, hi)` returns exactly the entries with `lo ≤ key < hi`, in key order. Each branch starts at the child where `lo` goes and stops at the first separator that isn't below `hi`, so it visits only the children that can hold keys in range. Within a leaf it starts where `lo` belongs and stops at the first key that isn't below `hi`.
 - `len()` is the list's length, and `is_empty()` says whether it's zero.
 
 Invariants that hold after every operation:

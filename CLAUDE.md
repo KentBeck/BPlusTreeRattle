@@ -52,7 +52,7 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 | 3 | A branch over leaves: `get` descends, `insert` splits a full leaf; `len` becomes a stored count | Done: `remove` also goes to one leaf, and `range` asks every leaf |
 | 4 | Any depth: recursion with a size measure, splits move up, a new root | Done |
 | 5 | `remove` on the tree, without rebalancing | Done in step 4 |
-| 6 | `range` on the tree: start at `lo`'s leaf and stop past `hi` | |
+| 6 | `range` on the tree: start at `lo`'s leaf and stop past `hi` | Done: each branch routes `lo` and stops at the first separator not below `hi`; the fences show that the skipped children hold nothing in range |
 | 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | |
 | 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | |
 | 9 | Generic `K: Ord` and `V`; a cursor or iterator for `range` | |

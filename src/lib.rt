@@ -243,16 +243,17 @@ impl Branch {
         self.children[j].remove(key)
     }
 
-    /// The entries whose keys are at least `lo` and below `hi`, in key order. For now it asks every child.
+    /// The entries whose keys are at least `lo` and below `hi`, in key order. It starts at the child where `lo`
+    /// goes, and stops at the separator that isn't below `hi`.
     fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
         ensures { result ≡ specs.between lo hi self.now.all }
     {
-        let mut found = Vec::new();
-        let mut i = 0;
-        while i < self.children.len() {
+        let mut i = route(&self.seps, lo);
+        let mut found = self.children[i].range(lo, hi);
+        while i < self.seps.len() && self.seps[i] < hi {
+            i += 1;
             let mut part = self.children[i].range(lo, hi);
             found.append(&mut part);
-            i += 1;
         }
         found
     }

@@ -69,14 +69,18 @@ from Rattle.bplustree.crate.needs use
     impl-Branch-remove-in_bounds-value-goal, impl-Branch-remove-invariant_of-self-goal,
     impl-Branch-remove-returns-clause-was-goal, impl-Branch-remove-returns-clause-takes-goal,
     impl-Branch-remove-returns-clause-shrinks-goal, impl-Branch-remove-returns-clause-stays-goal,
-    impl-Branch-range-loop-i-preserved-goal, impl-Branch-range-returns-goal,
     new_root-invariant_of-result-goal, new_root-returns-goal,
     impl-Branch-insert-split_branch-sep-requires-goal, impl-Branch-insert-invariant_of-self-2-goal,
     impl-Branch-insert-returns-then-len-gt8-clause-was-goal, impl-Branch-insert-returns-then-len-gt8-clause-puts-goal,
     impl-Branch-insert-returns-then-len-gt8-clause-grows-goal, impl-Branch-insert-returns-then-len-gt8-clause-stays-goal,
     split_branch-invariant_of-result-goal, split_branch-returns-clause-fenced-goal,
     split_branch-returns-clause-parts-goal, split_branch-returns-clause-narrower-goal,
-    split_branch-returns-clause-fence-goal
+    split_branch-returns-clause-fence-goal,
+    impl-Branch-range-in_bounds-value-goal, impl-Branch-range-loop-i-init-goal,
+    impl-Branch-range-in_bounds-value-3-goal, impl-Branch-range-loop-i-preserved-goal,
+    impl-Branch-range-returns-goal
+from Rattle.bplustree.crate.proofs.Branch use between-below, between-atleast, fenced-after, entries-take-next, fenced-view, atleast-lower
+from native.List use drop_of_length-le
 from Rattle.bplustree.crate.proofs.Branch use
     branch-narrower, branch-over, branch-under, entries-take-drop, fenced-allover, fenced-drop, fenced-left,
     fenced-lower, fenced-seps, fenced-take, stays-narrower
@@ -874,27 +878,6 @@ impl-Branch-remove-returns-clause-stays known =
   let new : known.args.self.new ≡ branch_node it.seps (set it.children j x) = grind (known.end-self, children1) in
   stays-at key it.is new (branch-stays-set key it.seps it.children j c x found known.remove.ensures.stays)
 
--- A branch's range asks every child.
-
-pub impl-Branch-range-loop-i-preserved {𝓁} : impl-Branch-range-loop-i-preserved-goal {𝓁}
-impl-Branch-range-loop-i-preserved known =
-  let it = known.fields_of-self in
-  let i = known.loop-i.i in
-  let c = known.element-value.value in
-  let found : get_elem? it.children i ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
-  let next : entries_of (take (i + 1) it.children) ≡ entries_of (take i it.children) ++ c.all =
-        ap entries_of (take_next it.children i found) ∙ entries-snoc (take i it.children) c in
-  (grind (known.i.is, known.loop-i-test.is, known.len.ensures.value),
-   grind (known.append.ensures.elements, known.loop-i.invariant.1, known.range-part.ensures.value, next,
-     between-append known.args.lo known.args.hi (entries_of (take i it.children)) c.all, known.i.is))
-
-pub impl-Branch-range-returns {𝓁} : impl-Branch-range-returns-goal {𝓁}
-impl-Branch-range-returns known =
-  let it = known.fields_of-self in
-  let all : take known.loop-i.i it.children ≡ it.children =
-        take_of_length-le it.children (grind (known.loop-i-test.is, known.len.ensures.value)) in
-  grind (known.loop-i.invariant.1, all, it.is)
-
 -- A new root over two halves.
 
 pub new_root-invariant_of-result {𝓁} : new_root-invariant_of-result-goal {𝓁}
@@ -1347,3 +1330,73 @@ split_branch-returns-clause-fence known =
      (subst⁻¹ (λ a. Over sep (branch_node (drop (suc h) S) a)) upper_children
        (branch-over sep (drop (suc h) S) (drop (suc h) L) (fenced-seps sep (drop (suc h) S) (drop (suc h) L) fd)
          (fenced-allover sep (drop (suc h) S) (drop (suc h) L) fd))))
+
+-- A branch's range starts at the child where `lo` goes, and stops at the first separator not below `hi`.
+pub impl-Branch-range-in_bounds-value {𝓁} : impl-Branch-range-in_bounds-value-goal {𝓁}
+impl-Branch-range-in_bounds-value known =
+  let it = known.fields_of-self in
+  grind (known.route-i.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-self.fenced,
+    known.deref.ensures.value)
+
+pub impl-Branch-range-loop-i-init {𝓁} : impl-Branch-range-loop-i-init-goal {𝓁}
+impl-Branch-range-loop-i-init known =
+  let it = known.fields_of-self in
+  let cs = it.children in
+  let f = known.invariant_of-self.fenced in
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let j = known.route-i.result in
+  let c = known.element-value.value in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
+  let before = between-below lo hi (entries_of (take j cs))
+        (fenced-view 0 lo it.seps cs j f known.route-i.ensures.value).0 in
+  (grind (known.route-i.ensures.value.0, fenced-length 0 it.seps cs f),
+   grind (known.range-found.ensures.value, entries-take-next cs j c found,
+     between-append lo hi (entries_of (take j cs)) c.all, before))
+
+pub impl-Branch-range-in_bounds-value-3 {𝓁} : impl-Branch-range-in_bounds-value-3-goal {𝓁}
+impl-Branch-range-in_bounds-value-3 known =
+  let it = known.fields_of-self in
+  grind (known.i.is, known.if-i-len.is, known.len.ensures.value,
+    fenced-length 0 it.seps it.children known.invariant_of-self.fenced, known.deref-then-deref-hi.ensures.value)
+
+pub impl-Branch-range-loop-i-preserved {𝓁} : impl-Branch-range-loop-i-preserved-goal {𝓁}
+impl-Branch-range-loop-i-preserved known =
+  let it = known.fields_of-self in
+  let cs = it.children in
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let i0 = known.loop-i.i in
+  let c = known.element-value-3.value in
+  let ir : known.i.result ≡ suc i0 = grind (known.i.is) in
+  let found : get_elem? cs known.i.result ≡ Some c =
+        grind (known.deref-then-deref-hi.ensures.value, known.element-value-3.is) in
+  let step : entries_of (take (suc known.i.result) cs) ≡ entries_of (take (suc i0) cs) ++ c.all =
+        entries-take-next cs known.i.result c found ∙ ap (λ n. entries_of (take n cs) ++ c.all) ir in
+  (grind (known.i.is, known.if-i-len.is, known.len.ensures.value,
+     fenced-length 0 it.seps cs known.invariant_of-self.fenced),
+   grind (known.append.ensures.elements, known.loop-i.invariant.1, known.range-part.ensures.value, step,
+     between-append lo hi (entries_of (take (suc i0) cs)) c.all))
+
+pub impl-Branch-range-returns {𝓁} : impl-Branch-range-returns-goal {𝓁}
+impl-Branch-range-returns known =
+  let it = known.fields_of-self in
+  let S = it.seps in
+  let cs = it.children in
+  let f = known.invariant_of-self.fenced in
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let i0 = known.loop-i.i in
+  let rest : between lo hi (entries_of (drop (suc i0) cs)) ≡ [] = elim known.not-then-i-len.branch [
+    | inl way ↦ ap (λ r. between lo hi (entries_of r))
+        (drop_of_length-le cs {i = suc i0}
+          (grind (way.if-i-len.is, known.len.ensures.value, fenced-length 0 S cs f)))
+    | inr way ↦
+        let s = way.element-value-2.value in
+        let found : get_elem? S i0 ≡ Some s = grind (way.deref-then-i-len.ensures.value, way.element-value-2.is) in
+        between-atleast lo hi (entries_of (drop (suc i0) cs))
+          (atleast-lower s hi (keys_of (entries_of (drop (suc i0) cs))) (fenced-after 0 S cs i0 s f found)
+            way.if-deref-hi.is)
+  ] in
+  grind (known.loop-i.invariant.1, it.is, entries-take-drop (suc i0) cs,
+    between-append lo hi (entries_of (take (suc i0) cs)) (entries_of (drop (suc i0) cs)), rest, append-nil)
