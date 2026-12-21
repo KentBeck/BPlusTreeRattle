@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
     Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
-    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given, page-cmp_at-given
+    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given, page-cmp_at-given, page-impl-Page-lower-given
 from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
@@ -18,6 +18,8 @@ from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from Rattle.bplustree.specs use leaf_node
 from Rattle.bplustree.specs use until
 from Rattle.bplustree.specs.Page use klen_at, key_at
+from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, keys_of as Kkeys_of
 from RattleDescriptions.Function use no_ends
 from RattleDescriptions.Reader use Member, Reader, Readers, member_at, mutually
 from RattleDescriptions.Rings use Each, Leaf
@@ -197,4 +199,14 @@ page-cmp_at = record {
     (now.len ≡ klen_at now.bytes.now now.off) × (now.start ≡ now.off + 4) × (now.k ≤ now.len)
       × (now.k ≤ length now.key.now) × (take now.k (key_at now.bytes.now now.off) ≡ take now.k now.key.now);
   loop-k-measure = λ now. now.len - now.k;
+}
+
+-- Every key before `lo` is below `key`, and every key from `hi` on is at least `key`.
+abbrev pub page-impl-Page-lower {𝓁} : page-impl-Page-lower-given {𝓁, _}
+page-impl-Page-lower = record {
+  loop-lo = λ now.
+    (now.lo ≤ now.hi) × (now.hi ≤ length now.self.now)
+      × KBelow bytes_keys now.key.now (take now.lo (Kkeys_of now.self.now))
+      × KAtLeast bytes_keys now.key.now (drop now.hi (Kkeys_of now.self.now));
+  loop-lo-measure = λ now. now.hi - now.lo;
 }

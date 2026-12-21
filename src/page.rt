@@ -69,6 +69,25 @@ impl Page {
         cmp_at(&self.bytes, off, key)
     }
 
+    /// Where `key` belongs among the keys, which ascend: by halving.
+    #[total]
+    pub(crate) fn lower(&self, key: &[u8]) -> usize
+        requires { specs.bytes.Ascending (specs.bytes.keys self.now) }
+        ensures { specs.bytes.BelongsAt key.now (specs.bytes.keys self.now) result }
+    {
+        let mut lo = 0;
+        let mut hi = self.len();
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if self.cmp_key(mid, key) == Ordering::Less {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+
     /// How many cells the page holds.
     #[total]
     pub(crate) fn len(&self) -> usize

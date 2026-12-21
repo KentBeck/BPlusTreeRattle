@@ -6,7 +6,7 @@ mod Page ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use List, None, Some, [], length, refl, ℕ, ◌∷◌, ◌≡◌
 from native.List use get_elem?, replicate, set
-from std.Path use subst⁻¹
+from std.Path use subst, subst⁻¹
 from Rattle.bplustree.contracts use page-Page-make-Page
 from Rattle.bplustree.specs.Page use WellFormed, byte_at, cells_from, cells_of, count_of, u16_at
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, nat_cmp, text_cmp
@@ -15,7 +15,11 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, take_at
 from RattleGenerated.Prelude use drop, take, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
 from std.Path use ap, sym, ◌∙◌
 from Rattle.bplustree.specs.Page use key_at, klen_at, CellsIn, PAGE, HDR, cell_size, slot_at, key_of_cell, top_of
+from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, Ascending, StartsAtLeast, keys_of
+from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
 from Rattle.bplustree.crate.needs use
+    page-impl-Page-lower-loop-lo-init-goal, page-impl-Page-lower-loop-lo-preserved-goal, page-impl-Page-lower-returns-goal,
     page-impl-Page-cmp_key-overflow_mul-off-goal, page-impl-Page-cmp_key-overflow_add-off-goal,
     page-impl-Page-cmp_key-rd-off-requires-goal, page-impl-Page-cmp_key-cmp_at-requires-goal,
     page-impl-Page-cmp_key-returns-goal,
@@ -123,6 +127,63 @@ pub slot-ok : (bs : List ℕ) (i : ℕ) → WellFormed bs → i < count_of bs
 slot-ok bs i w lt =
   let c = cellsin-at bs (top_of bs) 0 (count_of bs) i w.3 lt in
   (grind (w.0, w.1, w.2, lt), grind (w.0, c.1))
+
+-- ---- Keys in order
+
+-- Shorthands at byte strings.
+abbrev Key : Type 0
+Key = List ℕ
+
+pub above-elem : (k : Key) (ks : List Key) (m : ℕ) (x : Key) → Above bytes_keys k ks → get_elem? ks m ≡ Some x
+    → bytes_keys.lt k x
+above-elem _ [] _ _ _ e = absurd (grind only e)
+above-elem k (y ∷ _) zero x a e = let yx : y ≡ x = grind only e in subst⁻¹ (bytes_keys.lt k) (sym yx) a.0
+above-elem k (_ ∷ ys) (suc m) x a e = above-elem k ys m x a.1 e
+
+-- If key `m` is below `key`, so is every key up to it.
+pub asc-below-take : (ks : List Key) (m : ℕ) (x key : Key) → Ascending bytes_keys ks → get_elem? ks m ≡ Some x
+    → bytes_keys.lt x key → Below bytes_keys key (take (suc m) ks)
+asc-below-take [] _ _ _ _ e _ = absurd (grind only e)
+asc-below-take (k ∷ _) zero x key _ e lt = let kx : k ≡ x = grind only e in (subst⁻¹ (λ y. bytes_keys.lt y key) kx lt, tt)
+asc-below-take (k ∷ ks) (suc m) x key a e lt =
+  (bytes_laws.lt-trans k x key (above-elem k ks m x a.0 e) lt, asc-below-take ks m x key a.1 e lt)
+
+pub atleast-lower-to : (a b : Key) (ks : List Key) → bytes_keys.le a b → AtLeast bytes_keys b ks → AtLeast bytes_keys a ks
+atleast-lower-to _ _ [] _ _ = tt
+atleast-lower-to a b (_ ∷ ks) ab all = (bytes_laws.le-trans a b _ ab all.0, atleast-lower-to a b ks ab all.1)
+
+pub above-atleast-to : (k : Key) (ks : List Key) → Above bytes_keys k ks → AtLeast bytes_keys k ks
+above-atleast-to _ [] _ = tt
+above-atleast-to k (_ ∷ ks) a = (bytes_laws.lt-le k _ a.0, above-atleast-to k ks a.1)
+
+-- If key `m` is at least `key`, so is every key from it on.
+pub asc-atleast-drop : (ks : List Key) (m : ℕ) (x key : Key) → Ascending bytes_keys ks → get_elem? ks m ≡ Some x
+    → bytes_keys.le key x → AtLeast bytes_keys key (drop m ks)
+asc-atleast-drop [] _ _ _ _ e _ = absurd (grind only e)
+asc-atleast-drop (k ∷ ks) zero x key a e le =
+  let kx : k ≡ x = grind only e in
+  let kle : bytes_keys.le key k = subst⁻¹ (bytes_keys.le key) kx le in
+  (kle, atleast-lower-to key k ks kle (above-atleast-to k ks a.0))
+asc-atleast-drop (_ ∷ ks) (suc m) x key a e le = asc-atleast-drop ks m x key a.1 e le
+
+pub keys-elem : (cs : List (Key × Key)) (i : ℕ) → i < length cs → get_elem? (keys_of cs) i ≡ Some (key_of_cell cs i)
+keys-elem [] _ lt = absurd (omega only lt)
+keys-elem (_ ∷ _) zero _ = refl
+keys-elem (_ ∷ cs) (suc i) lt = keys-elem cs i (omega only lt)
+
+pub length-keys : (cs : List (Key × Key)) → length (keys_of cs) ≡ length cs
+length-keys [] = refl
+length-keys (_ ∷ cs) = grind only (length-keys cs)
+
+pub drop-all : (ks : List Key) (n : ℕ) → length ks ≤ n → drop n ks ≡ []
+drop-all [] zero _ = refl
+drop-all [] (suc _) _ = refl
+drop-all (_ ∷ _) zero le = absurd (omega only le)
+drop-all (_ ∷ ks) (suc n) le = drop-all ks n (omega only le)
+
+pub starts-of : {k : Key} {ks : List Key} → AtLeast bytes_keys k ks → StartsAtLeast bytes_keys k ks
+starts-of {ks = []} _ = tt
+starts-of {ks = _ ∷ _} all = all.0
 
 -- ---- Goals
 
@@ -245,3 +306,50 @@ page-impl-Page-cmp_key-returns known =
   let ok = slot-ok bs known.args.i w lt in
   grind (known.cmp_at.ensures.value, known.rd-off.ensures.value, known.fields_of-self.is,
     key-cells-from bs 0 (count_of bs) known.args.i lt)
+
+pub page-impl-Page-lower-loop-lo-init {𝓁} : page-impl-Page-lower-loop-lo-init-goal {𝓁}
+page-impl-Page-lower-loop-lo-init known =
+  let cs = known.args.self.now in
+  let none : drop (length cs) (keys_of cs) ≡ [] = drop-all (keys_of cs) (length cs) (grind (length-keys cs)) in
+  (omega, grind (known.len-hi.ensures.value), tt,
+   subst⁻¹ (λ n. AtLeast bytes_keys known.args.key.now (drop n (keys_of cs))) (grind (known.len-hi.ensures.value))
+     (subst⁻¹ (AtLeast bytes_keys known.args.key.now) none tt))
+
+pub page-impl-Page-lower-loop-lo-preserved {𝓁} : page-impl-Page-lower-loop-lo-preserved-goal {𝓁}
+page-impl-Page-lower-loop-lo-preserved known =
+  let I = known.loop-lo.invariant in
+  let cs = known.args.self.now in
+  let key = known.args.key.now in
+  let mid = known.mid.result in
+  let x = key_of_cell cs mid in
+  let inside : mid < length cs = grind (known.mid.is, known.loop-lo-test.is, I.1) in
+  let at : get_elem? (keys_of cs) mid ≡ Some x = keys-elem cs mid inside in
+  elim known.if-eq.branch [
+    | inl way ↦
+        let lt : bytes_keys.lt x key = grind (way.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value) in
+        (grind (way.lo-is, way.hi-is, way.lo.is, known.mid.is, known.loop-lo-test.is),
+         grind (way.hi-is, I.1),
+         let next : known.if-eq.lo ≡ suc mid = grind (way.lo-is, way.lo.is) in
+         subst⁻¹ (λ n. Below bytes_keys key (take n (keys_of cs))) next
+           (asc-below-take (keys_of cs) mid x key known.requires at lt),
+         subst⁻¹ (λ n. AtLeast bytes_keys key (drop n (keys_of cs))) way.hi-is I.3)
+    | inr way ↦
+        let le : bytes_keys.le key x = elim (bytes_laws.lt-or-le x key) [
+          | inl lt ↦ absurd (grind (way.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value, lt))
+          | inr le ↦ le
+        ] in
+        (grind (way.lo-is, way.hi-is, known.mid.is, known.loop-lo-test.is),
+         grind (way.hi-is, known.mid.is, known.loop-lo-test.is, I.1),
+         subst⁻¹ (λ n. Below bytes_keys key (take n (keys_of cs))) way.lo-is I.2,
+         subst⁻¹ (λ n. AtLeast bytes_keys key (drop n (keys_of cs))) way.hi-is
+           (asc-atleast-drop (keys_of cs) mid x key known.requires at le))
+  ]
+
+pub page-impl-Page-lower-returns {𝓁} : page-impl-Page-lower-returns-goal {𝓁}
+page-impl-Page-lower-returns known =
+  let I = known.loop-lo.invariant in
+  let cs = known.args.self.now in
+  let same : known.loop-lo.hi ≡ known.loop-lo.lo = grind (I.0, known.loop-lo-test.is) in
+  let rest : AtLeast bytes_keys known.args.key.now (drop known.loop-lo.lo (keys_of cs)) =
+        subst (λ n. AtLeast bytes_keys known.args.key.now (drop n (keys_of cs))) same I.3 in
+  (grind (I.0, I.1, length-keys cs), I.2, starts-of rest)

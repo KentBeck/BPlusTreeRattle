@@ -6,6 +6,7 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use List, [], take, ℕ, ◌∷◌
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp, text_cmp
 from Rattle.bplustree.specs.Keyed use Keys, cmp_keys
+from Rattle.bplustree.specs.Keyed use Ascending as KAscending, BelongsAt as KBelongsAt, keys_of as Kkeys_of
 
 abbrev pub bytes_keys : Keys (List ℕ)
 bytes_keys = cmp_keys text_cmp
@@ -29,3 +30,13 @@ shortest left right = take (suc (common left right)) right
 -- How two byte strings compare.
 abbrev pub key_cmp : List ℕ → List ℕ → Ordering
 key_cmp = text_cmp
+
+-- The order specs at byte strings, as contracts name them.
+abbrev pub keys : List (List ℕ × List ℕ) → List (List ℕ)
+keys = Kkeys_of
+
+abbrev pub Ascending : List (List ℕ) → Type 0
+Ascending = KAscending bytes_keys
+
+abbrev pub BelongsAt : List ℕ → List (List ℕ) → ℕ → Type 0
+BelongsAt = KBelongsAt bytes_keys
