@@ -4,6 +4,7 @@
 -- from the end. Numbers are little endian. A page's model is its list of cells, (key, value).
 
 from Prim.Native.Nat use suc, zero
+from std.List use map
 from RattleGenerated.Prelude use List, [], drop, length, take, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ⊤
 
 abbrev pub PAGE : ℕ
@@ -22,8 +23,10 @@ byte_at (_ ∷ bs) (suc i) = byte_at bs i
 abbrev pub u16_at : List ℕ → ℕ → ℕ
 u16_at bs at = byte_at bs at + 256 * byte_at bs (suc at)
 
-abbrev pub slice : List ℕ → ℕ → ℕ → List ℕ
-slice bs from len = take len (drop from bs)
+-- The `n` bytes from `from` on.
+abbrev pub bytes_from : List ℕ → ℕ → ℕ → List ℕ
+bytes_from _ _ zero = []
+bytes_from bs from (suc n) = byte_at bs from ∷ bytes_from bs (suc from) n
 
 abbrev pub count_of : List ℕ → ℕ
 count_of bs = u16_at bs 0
@@ -44,19 +47,27 @@ abbrev pub vlen_at : List ℕ → ℕ → ℕ
 vlen_at bs off = u16_at bs (off + 2)
 
 abbrev pub key_at : List ℕ → ℕ → List ℕ
-key_at bs off = slice bs (off + 4) (klen_at bs off)
+key_at bs off = bytes_from bs (off + 4) (klen_at bs off)
 
 abbrev pub value_at : List ℕ → ℕ → List ℕ
-value_at bs off = slice bs (off + 4 + klen_at bs off) (vlen_at bs off)
+value_at bs off = bytes_from bs (off + 4 + klen_at bs off) (vlen_at bs off)
 
 -- The bytes the cell at `off` takes.
 abbrev pub cell_size : List ℕ → ℕ → ℕ
 cell_size bs off = 4 + klen_at bs off + vlen_at bs off
 
+-- The `n` slots from `i` on: where their cells start.
+abbrev pub slots : List ℕ → ℕ → ℕ → List ℕ
+slots _ _ zero = []
+slots bs i (suc n) = slot_at bs i ∷ slots bs (suc i) n
+
+-- The cell at `off`.
+abbrev pub cell_of : List ℕ → ℕ → List ℕ × List ℕ
+cell_of bs off = (key_at bs off, value_at bs off)
+
 -- The `n` cells named by the slots from `i` on.
 abbrev pub cells_from : List ℕ → ℕ → ℕ → List (List ℕ × List ℕ)
-cells_from _ _ zero = []
-cells_from bs i (suc n) = (key_at bs (slot_at bs i), value_at bs (slot_at bs i)) ∷ cells_from bs (suc i) n
+cells_from bs i n = map (cell_of bs) (slots bs i n)
 
 -- A page's cells, in slot order.
 abbrev pub cells_of : List ℕ → List (List ℕ × List ℕ)

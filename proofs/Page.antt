@@ -8,7 +8,8 @@ from RattleGenerated.Prelude use List, None, Some, [], length, refl, ℕ, ◌∷
 from native.List use get_elem?, replicate, set
 from std.Path use subst, subst⁻¹
 from Rattle.bplustree.contracts use page-Page-make-Page
-from Rattle.bplustree.specs.Page use WellFormed, byte_at, cells_from, cells_of, count_of, u16_at
+from Rattle.bplustree.specs.Page use WellFormed, byte_at, bytes_from, cell_of, cells_from, cells_of, count_of, slots, u16_at
+from native.List use length-map
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, nat_cmp, text_cmp
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_total
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, take_at
@@ -34,9 +35,21 @@ byte-at-elem [] _ _ e = absurd (grind only e)
 byte-at-elem (_ ∷ _) zero _ e = grind only e
 byte-at-elem (_ ∷ bs) (suc i) b e = byte-at-elem bs i b e
 
+pub length-slots : (bs : List ℕ) (i n : ℕ) → length (slots bs i n) ≡ n
+length-slots _ _ zero = refl
+length-slots bs i (suc n) = grind only (length-slots bs (suc i) n)
+
 pub length-cells-from : (bs : List ℕ) (i n : ℕ) → length (cells_from bs i n) ≡ n
-length-cells-from _ _ zero = refl
-length-cells-from bs i (suc n) = grind only (length-cells-from bs (suc i) n)
+length-cells-from bs i n = length-map (slots bs i n) (cell_of bs) ∙ length-slots bs i n
+
+pub length-bytes-from : (bs : List ℕ) (from n : ℕ) → length (bytes_from bs from n) ≡ n
+length-bytes-from _ _ zero = refl
+length-bytes-from bs from (suc n) = grind only (length-bytes-from bs (suc from) n)
+
+pub elem-bytes-from : (bs : List ℕ) (from n k : ℕ) → k < n → get_elem? (bytes_from bs from n) k ≡ Some (byte_at bs (from + k))
+elem-bytes-from _ _ zero _ lt = absurd (omega only lt)
+elem-bytes-from bs from (suc n) zero _ = grind
+elem-bytes-from bs from (suc n) (suc k) lt = grind only (elem-bytes-from bs (suc from) n k (omega only lt))
 
 -- A fresh page: all zeros but `top`, which is 4096.
 pub fresh : WellFormed (set (replicate 4096 0) 3 16)
@@ -66,12 +79,12 @@ length-drop (_ ∷ l) (suc n) = grind only (length-drop l n)
 
 -- A key that fits in the bytes has its stated length.
 pub length-key : (bs : List ℕ) (off : ℕ) → off + 4 + klen_at bs off ≤ length bs → length (key_at bs off) ≡ klen_at bs off
-length-key bs off le = length-take (drop (off + 4) bs) (klen_at bs off) (grind (length-drop bs (off + 4), le))
+length-key bs off _ = length-bytes-from bs (off + 4) (klen_at bs off)
 
 -- Byte `k` of the key of the cell at `off`.
 pub key-elem : (bs : List ℕ) (off k a : ℕ) → k < klen_at bs off → get_elem? bs (off + 4 + k) ≡ Some a
     → get_elem? (key_at bs off) k ≡ Some a
-key-elem bs off k a lt e = at_take (drop (off + 4) bs) (klen_at bs off) k lt ∙ elem-drop bs (off + 4) k ∙ e
+key-elem bs off k a lt e = elem-bytes-from bs (off + 4) (klen_at bs off) k lt ∙ ap Some (byte-at-elem bs (off + 4 + k) a e)
 
 -- Strings that agree before byte `k` and differ there compare as those bytes do.
 pub cmp-mismatch : (xs ys : List ℕ) (k a b : ℕ) → take k xs ≡ take k ys → get_elem? xs k ≡ Some a
@@ -120,6 +133,7 @@ pub key-cells-from : (bs : List ℕ) (j n i : ℕ) → i < n → key_of_cell (ce
 key-cells-from _ _ zero _ lt = absurd (omega only lt)
 key-cells-from bs j (suc n) zero _ = grind
 key-cells-from bs j (suc n) (suc i) lt = grind only (key-cells-from bs (suc j) n i (omega only lt))
+
 
 -- What a well formed page gives about slot `i`: it can be read, and so can its cell.
 pub slot-ok : (bs : List ℕ) (i : ℕ) → WellFormed bs → i < count_of bs
