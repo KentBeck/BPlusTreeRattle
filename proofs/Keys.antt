@@ -1,0 +1,69 @@
+-- The laws of a key order that the proofs use, and that ℕ's order keeps, so one proof serves every key type.
+
+from RattleGenerated.Prelude use Bool, false, leb, ltb, eqb, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.bplustree.specs.Keyed use Keys, nat_keys
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+
+-- What the proofs need of an order: it is a strict order with its reflexive closure, it is total, and the tests
+-- agree with it.
+pub record Laws {K : Type 0} (O : Keys K) : Type 0 where
+  pub lt-trans : (x y z : K) → O.lt x y → O.lt y z → O.lt x z
+  pub le-trans : (x y z : K) → O.le x y → O.le y z → O.le x z
+  pub lt-le-trans : (x y z : K) → O.lt x y → O.le y z → O.lt x z
+  pub le-lt-trans : (x y z : K) → O.le x y → O.lt y z → O.lt x z
+  pub le-refl : (x : K) → O.le x x
+  pub lt-irrefl : (x : K) → O.lt x x → ⊥
+  pub lt-le : (x y : K) → O.lt x y → O.le x y
+  pub lt-or-le : (x y : K) → O.lt x y ⊎ O.le y x
+  pub ltb-true : (x y : K) → O.ltb x y ≡ true → O.lt x y
+  pub ltb-false : (x y : K) → O.ltb x y ≡ false → O.le y x
+  pub leb-true : (x y : K) → O.leb x y ≡ true → O.le x y
+  pub leb-false : (x y : K) → O.leb x y ≡ false → O.lt y x
+  pub eqb-true : (x y : K) → O.eqb x y ≡ true → O.le x y × O.le y x
+  pub eqb-false : (x y : K) → O.eqb x y ≡ false → O.lt x y ⊎ O.lt y x
+
+abbrev pub nat_laws : Laws nat_keys
+nat_laws = record {
+  lt-trans = λ x y z a b. omega only (a, b);
+  le-trans = λ x y z a b. omega only (a, b);
+  lt-le-trans = λ x y z a b. omega only (a, b);
+  le-lt-trans = λ x y z a b. omega only (a, b);
+  le-refl = λ x. omega;
+  lt-irrefl = λ x a. omega only a;
+  lt-le = λ x y a. omega only a;
+  lt-or-le = λ x y. omega;
+  ltb-true = λ x y e. grind only e;
+  ltb-false = λ x y e. grind only e;
+  leb-true = λ x y e. grind only e;
+  leb-false = λ x y e. grind only e;
+  eqb-true = λ x y e. grind only e;
+  eqb-false = λ x y e. grind only e;
+}
+
+mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
+  -- Nothing is both below and at least.
+  pub lt-not-le : (x y : K) → O.lt x y → O.le y x → ⊥
+  lt-not-le x y lt le = L.lt-irrefl x (L.lt-le-trans x y x lt le)
+
+  pub ltb-of-lt : (x y : K) → O.lt x y → O.ltb x y ≡ true
+  ltb-of-lt x y lt = by_bool (O.ltb x y) (λ e. e) λ e. absurd (lt-not-le x y lt (L.ltb-false x y e))
+
+  pub ltb-of-le : (x y : K) → O.le y x → O.ltb x y ≡ false
+  ltb-of-le x y le = by_bool (O.ltb x y) (λ e. absurd (lt-not-le x y (L.ltb-true x y e) le)) λ e. e
+
+  pub leb-of-le : (x y : K) → O.le x y → O.leb x y ≡ true
+  leb-of-le x y le = by_bool (O.leb x y) (λ e. e) λ e. absurd (lt-not-le y x (L.leb-false x y e) le)
+
+  pub leb-of-lt : (x y : K) → O.lt y x → O.leb x y ≡ false
+  leb-of-lt x y lt = by_bool (O.leb x y) (λ e. absurd (lt-not-le y x lt (L.leb-true x y e))) λ e. e
+
+  pub eqb-refl : (x : K) → O.eqb x x ≡ true
+  eqb-refl x =
+    by_bool (O.eqb x x) (λ e. e) λ e.
+      absurd (elim (L.eqb-false x x e) [ | inl lt ↦ L.lt-irrefl x lt | inr lt ↦ L.lt-irrefl x lt ])
+
+  pub eqb-of-lt : (x y : K) → O.lt x y → O.eqb x y ≡ false
+  eqb-of-lt x y lt = by_bool (O.eqb x y) (λ e. absurd (lt-not-le x y lt (L.eqb-true x y e).1)) λ e. e
+
+  pub eqb-of-gt : (x y : K) → O.lt y x → O.eqb x y ≡ false
+  eqb-of-gt x y lt = by_bool (O.eqb x y) (λ e. absurd (lt-not-le y x lt (L.eqb-true x y e).0)) λ e. e

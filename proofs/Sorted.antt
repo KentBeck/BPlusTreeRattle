@@ -8,108 +8,66 @@ from Rattle.bplustree.specs use
     Above, Ascending, AtLeast, AtMost, BelongsAt, Below, Rising, RoutesTo, StartsAbove, StartsAtLeast, atmost_count,
     below_count
 from std.Path use subst⁻¹
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+use Rattle.bplustree.crate.proofs.SortedK as G
 
 pub above-lower : (k x : ℕ) (xs : List ℕ) → k < x → Above x xs → Above k xs
-above-lower _ _ [] _ _ = tt
-above-lower k x (y ∷ ys) lt above = (omega only (lt, above.0), above-lower k x ys lt above.1)
+above-lower = G.above-lower nat_laws
 
 pub above-put : (x key : ℕ) (front back : List ℕ) → x < key → Above x (front ++ back) → Above x (front ++ key ∷ back)
-above-put x key [] back lt above = (lt, above)
-above-put x key (a ∷ front) back lt above = (above.0, above-put x key front back lt above.1)
+above-put = G.above-put nat_laws
 
 pub ascending-put : (key : ℕ) (xs ys : List ℕ)
     → Ascending (xs ++ ys) → Below key xs → Above key ys → Ascending (xs ++ key ∷ ys)
-ascending-put key [] ys asc below above = (above, asc)
-ascending-put key (x ∷ xs) ys asc below above =
-  (above-put x key xs ys below.0 asc.0, ascending-put key xs ys asc.1 below.1 above)
+ascending-put = G.ascending-put nat_laws
 
 pub ascending-drop : (i : ℕ) (xs : List ℕ) → Ascending xs → Ascending (drop i xs)
-ascending-drop zero xs asc = asc
-ascending-drop (suc i) [] asc = tt
-ascending-drop (suc i) (x ∷ xs) asc = ascending-drop i xs asc.1
+ascending-drop = G.ascending-drop nat_laws
 
 pub below-snoc : (k x : ℕ) (xs : List ℕ) → Below k xs → x < k → Below k (xs ++ [ x ])
-below-snoc k x [] _ lt = (lt, tt)
-below-snoc k x (y ∷ ys) below lt = (below.0, below-snoc k x ys below.1 lt)
+below-snoc = G.below-snoc nat_laws
 
 pub starts-at-end : (k i : ℕ) (xs : List ℕ) → length xs ≤ i → StartsAtLeast k (drop i xs)
-starts-at-end _ zero [] _ = tt
-starts-at-end _ zero (_ ∷ _) le = absurd (omega only le)
-starts-at-end _ (suc _) [] _ = tt
-starts-at-end k (suc i) (_ ∷ xs) le = starts-at-end k i xs (omega only le)
+starts-at-end = G.starts-at-end nat_laws
 
 pub starts-at : (k i x : ℕ) (xs : List ℕ) → get_elem? xs i ≡ Some x → k ≤ x → StartsAtLeast k (drop i xs)
-starts-at _ _ _ [] found _ = absurd (grind only found)
-starts-at _ zero _ (_ ∷ _) found le = grind (found, le)
-starts-at k (suc i) x (_ ∷ xs) found le = starts-at k i x xs found le
+starts-at = G.starts-at nat_laws
 
 pub above-remove : (a x : ℕ) (xs ys : List ℕ) → Above a (xs ++ x ∷ ys) → Above a (xs ++ ys)
-above-remove _ _ [] _ above = above.1
-above-remove a x (y ∷ xs) ys above = (above.0, above-remove a x xs ys above.1)
+above-remove = G.above-remove nat_laws
 
 pub ascending-remove : (x : ℕ) (xs ys : List ℕ) → Ascending (xs ++ x ∷ ys) → Ascending (xs ++ ys)
-ascending-remove _ [] _ asc = asc.1
-ascending-remove x (y ∷ xs) ys asc = (above-remove y x xs ys asc.0, ascending-remove x xs ys asc.1)
+ascending-remove = G.ascending-remove nat_laws
 
 -- ---- Counting instead of stopping: in a list that doesn't go down, how many items are at most (or below) a key
 -- is where the key goes.
 
 pub above-atleast : (x : ℕ) (xs : List ℕ) → Above x xs → AtLeast x xs
-above-atleast _ [] _ = tt
-above-atleast x (y ∷ ys) above = (omega only above.0, above-atleast x ys above.1)
+above-atleast = G.above-atleast nat_laws
 
 pub ascending-rising : (xs : List ℕ) → Ascending xs → Rising xs
-ascending-rising [] _ = tt
-ascending-rising (x ∷ xs) asc = (above-atleast x xs asc.0, ascending-rising xs asc.1)
+ascending-rising = G.ascending-rising nat_laws
 
 pub atmost-count-zero : (k x : ℕ) (xs : List ℕ) → k < x → AtLeast x xs → atmost_count k xs ≡ 0
-atmost-count-zero _ _ [] _ _ = refl
-atmost-count-zero k x (y ∷ ys) lt at = grind (atmost-count-zero k x ys lt at.1, at.0, lt)
+atmost-count-zero = G.atmost-count-zero nat_laws
 
 pub below-count-zero : (k x : ℕ) (xs : List ℕ) → k ≤ x → AtLeast x xs → below_count k xs ≡ 0
-below-count-zero _ _ [] _ _ = refl
-below-count-zero k x (y ∷ ys) le at = grind (below-count-zero k x ys le at.1, at.0, le)
+below-count-zero = G.below-count-zero nat_laws
 
 pub routes-count : (k : ℕ) (xs : List ℕ) → Rising xs → RoutesTo k xs (atmost_count k xs)
-routes-count k [] _ = (omega, tt, tt)
-routes-count k (x ∷ xs) r =
-  let split : (x ≤ k) ⊎ (k < x) = omega in
-  elim split [
-    | inl le ↦
-        let rest = routes-count k xs r.1 in
-        let c : atmost_count k (x ∷ xs) ≡ suc (atmost_count k xs) = grind (le) in
-        subst⁻¹ (RoutesTo k (x ∷ xs)) c (omega only rest.0, (le, rest.1), rest.2)
-    | inr lt ↦
-        let c : atmost_count k (x ∷ xs) ≡ 0 = grind (lt, atmost-count-zero k x xs lt r.0) in
-        subst⁻¹ (RoutesTo k (x ∷ xs)) c (omega, tt, lt)
-  ]
+routes-count = G.routes-count nat_laws
 
 pub belongs-count : (k : ℕ) (xs : List ℕ) → Rising xs → BelongsAt k xs (below_count k xs)
-belongs-count k [] _ = (omega, tt, tt)
-belongs-count k (x ∷ xs) r =
-  let split : (x < k) ⊎ (k ≤ x) = omega in
-  elim split [
-    | inl lt ↦
-        let rest = belongs-count k xs r.1 in
-        let c : below_count k (x ∷ xs) ≡ suc (below_count k xs) = grind (lt) in
-        subst⁻¹ (BelongsAt k (x ∷ xs)) c (omega only rest.0, (lt, rest.1), rest.2)
-    | inr le ↦
-        let c : below_count k (x ∷ xs) ≡ 0 = grind (le, below-count-zero k x xs le r.0) in
-        subst⁻¹ (BelongsAt k (x ∷ xs)) c (omega, tt, le)
-  ]
+belongs-count = G.belongs-count nat_laws
 
 pub atmost-count-snoc : (k x : ℕ) (xs : List ℕ) → atmost_count k (xs ++ [ x ]) ≡ atmost_count k xs + cond (leb x k) 1 0
-atmost-count-snoc k x [] = grind
-atmost-count-snoc k x (y ∷ ys) = grind (atmost-count-snoc k x ys)
+atmost-count-snoc = G.atmost-count-snoc nat_laws
 
 pub below-count-snoc : (k x : ℕ) (xs : List ℕ) → below_count k (xs ++ [ x ]) ≡ below_count k xs + cond (ltb x k) 1 0
-below-count-snoc k x [] = grind
-below-count-snoc k x (y ∷ ys) = grind (below-count-snoc k x ys)
+below-count-snoc = G.below-count-snoc nat_laws
 
 pub atmost-count-length : (k : ℕ) (xs : List ℕ) → atmost_count k xs ≤ length xs
-atmost-count-length _ [] = omega
-atmost-count-length k (x ∷ xs) = grind (atmost-count-length k xs)
+atmost-count-length = G.atmost-count-length nat_laws
 
 pub below-count-length : (k : ℕ) (xs : List ℕ) → below_count k xs ≤ length xs
-below-count-length _ [] = omega
-below-count-length k (x ∷ xs) = grind (below-count-length k xs)
+below-count-length = G.below-count-length nat_laws
