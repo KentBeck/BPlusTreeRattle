@@ -4,11 +4,12 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], cond, drop, eqb, inl, inr, length, leb, ltb, refl, take, ℕ, ⊤,
     ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
-from native.List use get_elem?, lengths, set
+from native.List use get_elem?, lengths, set, take-append-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs use
-    Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Node, Over, RoutesTo, Splits, StartsAbove, Stays, Under,
+    Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits, StartsAbove,
+    Stays, Under,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.bplustree.crate.proofs.Entries use without-absent
@@ -34,6 +35,22 @@ below-join k (x ∷ xs) ys front back = (front.0, below-join k xs ys front.1 bac
 pub below-raise : (s k : ℕ) (xs : List ℕ) → Below s xs → s ≤ k → Below k xs
 below-raise _ _ [] _ _ = tt
 below-raise s k (x ∷ xs) below le = (omega only (below.0, le), below-raise s k xs below.1 le)
+
+pub atmost-front : (k : ℕ) (xs ys : List ℕ) → AtMost k (xs ++ ys) → AtMost k xs
+atmost-front _ [] _ _ = tt
+atmost-front k (x ∷ xs) ys at = (at.0, atmost-front k xs ys at.1)
+
+pub atmost-back : (k : ℕ) (xs ys : List ℕ) → AtMost k (xs ++ ys) → AtMost k ys
+atmost-back _ [] _ at = at
+atmost-back k (x ∷ xs) ys at = atmost-back k xs ys at.1
+
+pub atmost-join : (k : ℕ) (xs ys : List ℕ) → AtMost k xs → AtMost k ys → AtMost k (xs ++ ys)
+atmost-join _ [] _ _ back = back
+atmost-join k (x ∷ xs) ys front back = (front.0, atmost-join k xs ys front.1 back)
+
+pub atmost-raise : (s k : ℕ) (xs : List ℕ) → AtMost s xs → s ≤ k → AtMost k xs
+atmost-raise _ _ [] _ _ = tt
+atmost-raise s k (x ∷ xs) at le = (omega only (at.0, le), atmost-raise s k xs at.1 le)
 
 pub atleast-front : (k : ℕ) (xs ys : List ℕ) → AtLeast k (xs ++ ys) → AtLeast k xs
 atleast-front _ [] _ _ = tt
@@ -228,7 +245,7 @@ leaf-splits key sep l m a r stays parts leads =
    λ s lt under.
      let below : Below s (keys_of a ++ keys_of r) = subst (Below s) keys (stays.1 s lt under).0 in
      (subst⁻¹ (Below s) (keys-append a r) below,
-      (below-leads s sep (keys_of r) (below-back s (keys_of a) (keys_of r) below) leads, tt)))
+      (omega only (below-leads s sep (keys_of r) (below-back s (keys_of a) (keys_of r) below) leads), tt)))
 
 -- ---- Children read in order
 
@@ -354,11 +371,11 @@ over-glue b sep a r over =
    rest.0,
    (atleast-back b (keys_of a.all) (keys_of r.all) keys, rest.1))
 
-pub under-glue : (s sep : ℕ) (a r : Node) → Under s (glue a sep r) → Under s a × (sep < s) × Under s r
+pub under-glue : (s sep : ℕ) (a r : Node) → Under s (glue a sep r) → Under s a × (sep ≤ s) × Under s r
 under-glue s sep a r under =
   let keys : Below s (keys_of a.all ++ keys_of r.all) = subst (Below s) (keys-append a.all r.all) under.0 in
-  let rest : Below s (sep ∷ r.marks) = below-back s a.marks (sep ∷ r.marks) under.1 in
-  ((below-front s (keys_of a.all) (keys_of r.all) keys, below-front s a.marks (sep ∷ r.marks) under.1),
+  let rest : AtMost s (sep ∷ r.marks) = atmost-back s a.marks (sep ∷ r.marks) under.1 in
+  ((below-front s (keys_of a.all) (keys_of r.all) keys, atmost-front s a.marks (sep ∷ r.marks) under.1),
    rest.0,
    (below-back s (keys_of a.all) (keys_of r.all) keys, rest.1))
 
@@ -411,24 +428,24 @@ allover-to b (c ∷ cs) all =
      (atleast-join b (keys_of c.all) (keys_of (entries_of cs)) all.0.0 rest.0),
    atleast-join b c.marks (marks_of cs) all.0.1 rest.1)
 
-pub allunder-from : (s : ℕ) (cs : List Node) → Below s (keys_of (entries_of cs)) → Below s (marks_of cs)
+pub allunder-from : (s : ℕ) (cs : List Node) → Below s (keys_of (entries_of cs)) → AtMost s (marks_of cs)
     → AllUnder s cs
 allunder-from _ [] _ _ = tt
 allunder-from s (c ∷ cs) keys marks =
   let ks : Below s (keys_of c.all ++ keys_of (entries_of cs)) =
         subst (Below s) (keys-append c.all (entries_of cs)) keys in
-  ((below-front s (keys_of c.all) (keys_of (entries_of cs)) ks, below-front s c.marks (marks_of cs) marks),
+  ((below-front s (keys_of c.all) (keys_of (entries_of cs)) ks, atmost-front s c.marks (marks_of cs) marks),
    allunder-from s cs (below-back s (keys_of c.all) (keys_of (entries_of cs)) ks)
-     (below-back s c.marks (marks_of cs) marks))
+     (atmost-back s c.marks (marks_of cs) marks))
 
 pub allunder-to : (s : ℕ) (cs : List Node) → AllUnder s cs
-    → Below s (keys_of (entries_of cs)) × Below s (marks_of cs)
+    → Below s (keys_of (entries_of cs)) × AtMost s (marks_of cs)
 allunder-to _ [] _ = (tt, tt)
 allunder-to s (c ∷ cs) all =
   let rest = allunder-to s cs all.1 in
   (subst⁻¹ (Below s) (keys-append c.all (entries_of cs))
      (below-join s (keys_of c.all) (keys_of (entries_of cs)) all.0.0 rest.0),
-   below-join s c.marks (marks_of cs) all.0.1 rest.1)
+   atmost-join s c.marks (marks_of cs) all.0.1 rest.1)
 
 pub over-branch : (b : ℕ) (seps : List ℕ) (cs : List Node) → Over b (branch_node seps cs)
     → AtLeast b seps × AllOver b cs
@@ -443,16 +460,16 @@ branch-over b seps cs at all =
   (both.0, atleast-join b seps (marks_of cs) at both.1)
 
 pub under-branch : (s : ℕ) (seps : List ℕ) (cs : List Node) → Under s (branch_node seps cs)
-    → Below s seps × AllUnder s cs
+    → AtMost s seps × AllUnder s cs
 under-branch s seps cs under =
-  (below-front s seps (marks_of cs) under.1,
-   allunder-from s cs under.0 (below-back s seps (marks_of cs) under.1))
+  (atmost-front s seps (marks_of cs) under.1,
+   allunder-from s cs under.0 (atmost-back s seps (marks_of cs) under.1))
 
-pub branch-under : (s : ℕ) (seps : List ℕ) (cs : List Node) → Below s seps → AllUnder s cs
+pub branch-under : (s : ℕ) (seps : List ℕ) (cs : List Node) → AtMost s seps → AllUnder s cs
     → Under s (branch_node seps cs)
-branch-under s seps cs below all =
+branch-under s seps cs at all =
   let both = allunder-to s cs all in
-  (both.0, below-join s seps (marks_of cs) below both.1)
+  (both.0, atmost-join s seps (marks_of cs) at both.1)
 
 pub allover-set : (b key : ℕ) (cs : List Node) (j : ℕ) (c x : Node) → AllOver b cs → get_elem? cs j ≡ Some c
     → b ≤ key → Stays key c x → AllOver b (set cs j x)
@@ -484,7 +501,7 @@ allover-split b key (y ∷ ys) (suc j) c a r sep all found le stays =
 
 pub allunder-split : (s key : ℕ) (cs : List Node) (j : ℕ) (c a r : Node) (sep : ℕ) → AllUnder s cs
     → get_elem? cs j ≡ Some c → key < s → Stays key c (glue a sep r)
-    → AllUnder s (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a)) × (sep < s)
+    → AllUnder s (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a)) × (sep ≤ s)
 allunder-split _ _ [] _ _ _ _ _ _ found _ _ = absurd (grind only found)
 allunder-split s key (y ∷ ys) zero c a r sep all found lt stays =
   let same : y ≡ c = grind found in
@@ -500,11 +517,11 @@ atleast-insert b sep zero seps at le = (le, at)
 atleast-insert b sep (suc _) [] _ le = (le, tt)
 atleast-insert b sep (suc j) (x ∷ xs) at le = (at.0, atleast-insert b sep j xs at.1 le)
 
-pub below-insert : (s sep j : ℕ) (seps : List ℕ) → Below s seps → sep < s
-    → Below s (take j seps ++ sep ∷ drop j seps)
-below-insert s sep zero seps below lt = (lt, below)
-below-insert s sep (suc _) [] _ lt = (lt, tt)
-below-insert s sep (suc j) (x ∷ xs) below lt = (below.0, below-insert s sep j xs below.1 lt)
+pub atmost-insert : (s sep j : ℕ) (seps : List ℕ) → AtMost s seps → sep ≤ s
+    → AtMost s (take j seps ++ sep ∷ drop j seps)
+atmost-insert s sep zero seps at le = (le, at)
+atmost-insert s sep (suc _) [] _ le = (le, tt)
+atmost-insert s sep (suc j) (x ∷ xs) at le = (at.0, atmost-insert s sep j xs at.1 le)
 
 pub branch-stays-set : (key : ℕ) (seps : List ℕ) (cs : List Node) (j : ℕ) (c x : Node) → get_elem? cs j ≡ Some c
     → Stays key c x → Stays key (branch_node seps cs) (branch_node seps (set cs j x))
@@ -530,7 +547,7 @@ branch-stays-split key seps cs j c a r sep found stays =
      let u = under-branch s seps cs under in
      let all = allunder-split s key cs j c a r sep u.1 found lt stays in
      branch-under s (take j seps ++ sep ∷ drop j seps) (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a))
-       (below-insert s sep j seps u.0 all.1) all.0)
+       (atmost-insert s sep j seps u.0 all.1) all.0)
 
 -- ---- Lengths
 
@@ -571,3 +588,146 @@ pub splits-at : (key : ℕ) {o o' n n' : Node} {v : Option (ℕ × Node)} → o 
     → Splits key o n v
 splits-at key {o} {o'} {n} {n'} {v} po pn s =
   subst⁻¹ (λ x. Splits key x n v) po (subst⁻¹ (λ x. Splits key o' x v) pn s)
+
+-- ---- Splitting a branch
+
+pub atleast-at : (k : ℕ) (xs : List ℕ) (i x : ℕ) → AtLeast k xs → get_elem? xs i ≡ Some x → k ≤ x
+atleast-at _ [] _ _ _ found = absurd (grind only found)
+atleast-at k (y ∷ ys) zero x at found = grind (at.0, found)
+atleast-at k (y ∷ ys) (suc i) x at found = atleast-at k ys i x at.1 found
+
+pub atmost-at : (k : ℕ) (xs : List ℕ) (i x : ℕ) → AtMost k xs → get_elem? xs i ≡ Some x → x ≤ k
+atmost-at _ [] _ _ _ found = absurd (grind only found)
+atmost-at k (y ∷ ys) zero x at found = grind (at.0, found)
+atmost-at k (y ∷ ys) (suc i) x at found = atmost-at k ys i x at.1 found
+
+pub atleast-take : (k n : ℕ) (xs : List ℕ) → AtLeast k xs → AtLeast k (take n xs)
+atleast-take _ zero _ _ = tt
+atleast-take _ (suc _) [] _ = tt
+atleast-take k (suc n) (x ∷ xs) at = (at.0, atleast-take k n xs at.1)
+
+pub atleast-drop : (k n : ℕ) (xs : List ℕ) → AtLeast k xs → AtLeast k (drop n xs)
+atleast-drop _ zero _ at = at
+atleast-drop _ (suc _) [] _ = tt
+atleast-drop k (suc n) (x ∷ xs) at = atleast-drop k n xs at.1
+
+pub atmost-take : (k n : ℕ) (xs : List ℕ) → AtMost k xs → AtMost k (take n xs)
+atmost-take _ zero _ _ = tt
+atmost-take _ (suc _) [] _ = tt
+atmost-take k (suc n) (x ∷ xs) at = (at.0, atmost-take k n xs at.1)
+
+pub atmost-drop : (k n : ℕ) (xs : List ℕ) → AtMost k xs → AtMost k (drop n xs)
+atmost-drop _ zero _ at = at
+atmost-drop _ (suc _) [] _ = tt
+atmost-drop k (suc n) (x ∷ xs) at = atmost-drop k n xs at.1
+
+pub allover-take : (b n : ℕ) (cs : List Node) → AllOver b cs → AllOver b (take n cs)
+allover-take _ zero _ _ = tt
+allover-take _ (suc _) [] _ = tt
+allover-take b (suc n) (c ∷ cs) all = (all.0, allover-take b n cs all.1)
+
+pub allover-drop : (b n : ℕ) (cs : List Node) → AllOver b cs → AllOver b (drop n cs)
+allover-drop _ zero _ all = all
+allover-drop _ (suc _) [] _ = tt
+allover-drop b (suc n) (c ∷ cs) all = allover-drop b n cs all.1
+
+pub allunder-take : (s n : ℕ) (cs : List Node) → AllUnder s cs → AllUnder s (take n cs)
+allunder-take _ zero _ _ = tt
+allunder-take _ (suc _) [] _ = tt
+allunder-take s (suc n) (c ∷ cs) all = (all.0, allunder-take s n cs all.1)
+
+pub allunder-drop : (s n : ℕ) (cs : List Node) → AllUnder s cs → AllUnder s (drop n cs)
+allunder-drop _ zero _ all = all
+allunder-drop _ (suc _) [] _ = tt
+allunder-drop s (suc n) (c ∷ cs) all = allunder-drop s n cs all.1
+
+pub over-lower : (s b : ℕ) (c : Node) → Over s c → b ≤ s → Over b c
+over-lower s b c over le =
+  (atleast-lower s b (keys_of c.all) over.0 le, atleast-lower s b c.marks over.1 le)
+
+pub under-raise : (s k : ℕ) (c : Node) → Under s c → s ≤ k → Under k c
+under-raise s k c under le = (below-raise s k (keys_of c.all) under.0 le, atmost-raise s k c.marks under.1 le)
+
+pub allover-lower : (s b : ℕ) (cs : List Node) → AllOver s cs → b ≤ s → AllOver b cs
+allover-lower _ _ [] _ _ = tt
+allover-lower s b (c ∷ cs) all le = (over-lower s b c all.0 le, allover-lower s b cs all.1 le)
+
+pub over-glue-from : (b sep : ℕ) (a r : Node) → Over b a → b ≤ sep → Over b r → Over b (glue a sep r)
+over-glue-from b sep a r oa le or =
+  (subst⁻¹ (AtLeast b) (keys-append a.all r.all) (atleast-join b (keys_of a.all) (keys_of r.all) oa.0 or.0),
+   atleast-join b a.marks (sep ∷ r.marks) oa.1 (le, or.1))
+
+pub under-glue-from : (s sep : ℕ) (a r : Node) → Under s a → sep ≤ s → Under s r → Under s (glue a sep r)
+under-glue-from s sep a r ua le ur =
+  (subst⁻¹ (Below s) (keys-append a.all r.all) (below-join s (keys_of a.all) (keys_of r.all) ua.0 ur.0),
+   atmost-join s a.marks (sep ∷ r.marks) ua.1 (le, ur.1))
+
+pub fenced-take : (lo : ℕ) (seps : List ℕ) (cs : List Node) (h : ℕ) → Fenced lo seps cs → h < length seps
+    → Fenced lo (take h seps) (take (suc h) cs)
+fenced-take _ _ [] _ f _ = absurd f
+fenced-take _ [] (_ ∷ _) _ _ lt = absurd (omega only lt)
+fenced-take lo (s ∷ ss) (c ∷ cs) zero f _ = (f.1, refl)
+fenced-take lo (s ∷ ss) (c ∷ cs) (suc h) f lt = (f.0, f.1, f.2, fenced-take s ss cs h f.3 (omega only lt))
+
+pub fenced-drop : (lo : ℕ) (seps : List ℕ) (cs : List Node) (h sep : ℕ) → Fenced lo seps cs
+    → get_elem? seps h ≡ Some sep → Fenced sep (drop (suc h) seps) (drop (suc h) cs)
+fenced-drop _ _ [] _ _ f _ = absurd f
+fenced-drop _ [] (_ ∷ _) _ _ _ found = absurd (grind only found)
+fenced-drop lo (s ∷ ss) (c ∷ cs) zero sep f found =
+  let same : s ≡ sep = grind found in
+  subst (λ x. Fenced x ss cs) same f.3
+fenced-drop lo (s ∷ ss) (c ∷ cs) (suc h) sep f found = fenced-drop s ss cs h sep f.3 found
+
+pub fenced-lower : (lo b : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo seps cs → b ≤ lo → Fenced b seps cs
+fenced-lower _ _ _ [] f _ = absurd f
+fenced-lower lo b [] (c ∷ cs) f le = (over-lower lo b c f.0 le, f.1)
+fenced-lower lo b (s ∷ ss) (c ∷ cs) f le = (omega only (f.0, le), over-lower lo b c f.1 le, f.2, f.3)
+
+pub fenced-seps : (lo : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo seps cs → AtLeast lo seps
+fenced-seps _ _ [] f = absurd f
+fenced-seps _ [] (_ ∷ _) _ = tt
+fenced-seps lo (s ∷ ss) (c ∷ cs) f = (f.0, atleast-lower s lo ss (fenced-seps s ss cs f.3) f.0)
+
+pub fenced-allover : (lo : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo seps cs → AllOver lo cs
+fenced-allover _ _ [] f = absurd f
+fenced-allover lo [] (c ∷ cs) f = subst⁻¹ (λ r. AllOver lo (c ∷ r)) f.1 (f.0, tt)
+fenced-allover lo (s ∷ ss) (c ∷ cs) f = (f.1, allover-lower s lo cs (fenced-allover s ss cs f.3) f.0)
+
+-- The separators and children before separator `h` are under it.
+pub fenced-left : (lo : ℕ) (seps : List ℕ) (cs : List Node) (h sep : ℕ) → Fenced lo seps cs
+    → get_elem? seps h ≡ Some sep → AtMost sep (take h seps) × AllUnder sep (take (suc h) cs)
+fenced-left _ _ [] _ _ f _ = absurd f
+fenced-left _ [] (_ ∷ _) _ _ _ found = absurd (grind only found)
+fenced-left lo (s ∷ ss) (c ∷ cs) zero sep f found =
+  let same : s ≡ sep = grind found in
+  (tt, (subst (λ x. Under x c) same f.2, tt))
+fenced-left lo (s ∷ ss) (c ∷ cs) (suc h) sep f found =
+  let rest = fenced-left s ss cs h sep f.3 found in
+  let le : s ≤ sep = atleast-at s ss h sep (fenced-seps s ss cs f.3) found in
+  ((le, rest.0), (under-raise s sep c f.2 le, rest.1))
+
+pub branch-narrower : (seps : List ℕ) (cs : List Node) (h sep : ℕ) → get_elem? seps h ≡ Some sep
+    → Narrower (branch_node seps cs)
+        (glue (branch_node (take h seps) (take (suc h) cs)) sep (branch_node (drop (suc h) seps) (drop (suc h) cs)))
+branch-narrower seps cs h sep found =
+  (λ b over.
+     let o = over-branch b seps cs over in
+     over-glue-from b sep (branch_node (take h seps) (take (suc h) cs)) (branch_node (drop (suc h) seps) (drop (suc h) cs))
+       (branch-over b (take h seps) (take (suc h) cs) (atleast-take b h seps o.0) (allover-take b (suc h) cs o.1))
+       (atleast-at b seps h sep o.0 found)
+       (branch-over b (drop (suc h) seps) (drop (suc h) cs) (atleast-drop b (suc h) seps o.0)
+         (allover-drop b (suc h) cs o.1)),
+   λ s under.
+     let u = under-branch s seps cs under in
+     under-glue-from s sep (branch_node (take h seps) (take (suc h) cs)) (branch_node (drop (suc h) seps) (drop (suc h) cs))
+       (branch-under s (take h seps) (take (suc h) cs) (atmost-take s h seps u.0) (allunder-take s (suc h) cs u.1))
+       (atmost-at s seps h sep u.0 found)
+       (branch-under s (drop (suc h) seps) (drop (suc h) cs) (atmost-drop s (suc h) seps u.0)
+         (allunder-drop s (suc h) cs u.1)))
+
+pub stays-narrower : (key : ℕ) (o m x : Node) → Stays key o m → Narrower m x → Stays key o x
+stays-narrower key o m x stays narrower =
+  (λ b le over. narrower.0 b (stays.0 b le over), λ s lt under. narrower.1 s (stays.1 s lt under))
+
+pub entries-take-drop : (n : ℕ) (cs : List Node) → entries_of (take n cs) ++ entries_of (drop n cs) ≡ entries_of cs
+entries-take-drop n cs = sym (entries-append (take n cs) (drop n cs)) ∙ ap entries_of (take-append-drop n cs)

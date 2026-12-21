@@ -1,6 +1,6 @@
 //! A B+ tree map from `u64` keys to `u64` values.
 //!
-//! A leaf splits when it is too full, and its parent takes the new half. Branches don't split yet.
+//! A node splits when it is too full, and its parent takes the new half. A root that splits gets a new root.
 
 #![targets("x86_64-linux")]
 
@@ -209,7 +209,7 @@ impl Node {
 }
 
 impl Branch {
-    /// Returns the value that `key` had. A child that splits leaves one more child here.
+    /// Returns the value that `key` had, and, if the branch grew too full, a separator and the branch split off it.
     fn insert(&mut self, key: u64, value: u64) -> (Option<u64>, Option<(u64, Node)>)
         ensures was { result.0 ≡ specs.find self.old.all key }
         ensures puts { specs.joined self.new result.1 ≡ specs.put key value self.old.all }
@@ -224,6 +224,10 @@ impl Branch {
                 self.seps.insert(j, sep);
             }
             None => {}
+        }
+        if self.children.len() > MOST {
+            let (sep, upper) = split_branch(&mut self.seps, &mut self.children);
+            return (was, Some((sep, Node::Branch(upper))));
         }
         (was, None)
     }
@@ -336,6 +340,25 @@ impl BPlusTreeMap {
     {
         self.root.range(lo, hi)
     }
+}
+
+/// Keeps the lower children and separators, and returns the middle separator and a branch of the upper ones.
+fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
+    requires { (1 ≤ length seps.old) × specs.Fenced 0 seps.old children.old }
+    ensures fenced { specs.Fenced 0 seps.new children.new }
+    ensures parts { specs.entries_of children.new ++ result.1.all ≡ specs.entries_of children.old }
+    ensures narrower {
+        specs.Narrower (specs.branch_node seps.old children.old)
+            (specs.glue (specs.branch_node seps.new children.new) result.0 result.1)
+    }
+    ensures fence { specs.Under result.0 (specs.branch_node seps.new children.new) × specs.Over result.0 result.1 }
+{
+    let half = seps.len() / 2;
+    let mut middle = seps.split_off(half);
+    let upper_seps = middle.split_off(1);
+    let sep = middle[0];
+    let upper_children = children.split_off(half + 1);
+    (sep, Branch { seps: upper_seps, children: upper_children })
 }
 
 /// A root over the two halves of the old one.
@@ -542,5 +565,67 @@ mod tests {
         assert!(map.get(10).is_none());
         assert!(map.get(11) == Some(110));
         assert!(map.range(0, 10).len() == 5);
+    }
+
+    /// Puts keys 0 to 999 in, in a scrambled order, so branches split too and the tree is several levels deep.
+    fn thousand() -> BPlusTreeMap {
+        let mut map = BPlusTreeMap::new();
+        let mut n: u64 = 0;
+        while n < 1000 {
+            let key = (n * 377) % 1000;
+            assert!(map.insert(key, key + 1).is_none());
+            n += 1;
+            assert!(map.len() == n as usize);
+        }
+        map
+    }
+
+    #[test]
+    fn deep_tree_finds_everything() {
+        let map = thousand();
+        let mut key: u64 = 0;
+        while key < 1000 {
+            assert!(map.get(key) == Some(key + 1));
+            key += 1;
+        }
+        assert!(map.get(1000).is_none());
+        let all = map.range(0, 2000);
+        assert!(all.len() == 1000);
+        let mut i: usize = 0;
+        while i < 1000 {
+            assert!(all[i] == (i as u64, i as u64 + 1));
+            i += 1;
+        }
+    }
+
+    #[test]
+    fn ascending_inserts_build_a_deep_tree() {
+        let mut map = BPlusTreeMap::new();
+        let mut key: u64 = 0;
+        while key < 1000 {
+            assert!(map.insert(key, key).is_none());
+            key += 1;
+        }
+        assert!(map.len() == 1000);
+        assert!(map.get(0) == Some(0));
+        assert!(map.get(999) == Some(999));
+        assert!(map.range(500, 510).len() == 10);
+    }
+
+    #[test]
+    fn deep_tree_removes() {
+        let mut map = thousand();
+        let mut key: u64 = 1;
+        while key < 1000 {
+            assert!(map.remove(key) == Some(key + 1));
+            key += 2;
+        }
+        assert!(map.len() == 500);
+        assert!(map.get(501).is_none());
+        assert!(map.get(500) == Some(501));
+        assert!(map.range(100, 200).len() == 50);
+        assert!(map.insert(501, 7).is_none());
+        assert!(map.get(501) == Some(7));
+        assert!(map.len() == 501);
     }
 }

@@ -14,7 +14,8 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 - `proofs/Invariants.antt`: loop invariants and measures.
 - `proofs/Lookups.antt`, `Entries.antt`, `Sorted.antt`, `Leaf.antt`, `Ranges.antt`: lemmas on plain lists, by induction. `Leaf.antt` states each case of `insert` and `remove` as one theorem about the entries.
 - `proofs/Branch.antt`: lemmas on fenced children. `fenced-find`, `fenced-put` and `fenced-without` say the child that `route` picks answers for the whole branch; `fenced-set` and `fenced-split` say changing or splitting that child keeps the fences; `branch-stays-set` and `branch-stays-split` say the branch then stays inside its own parent's fences.
-- A node's model is a record, not a tree: its entries, the separators below it (`marks`), and how many nodes are below it (`size`, the measure for recursion). Fences bound separators as well as keys, so a separator that moves up from a split still fits between its new neighbors.
+- A node's model is a record, not a tree: its entries, the separators below it (`marks`), and how many nodes are below it (`size`, the measure for recursion). Fences bound separators as well as keys, so a separator that moves up from a split still fits between its new neighbors. Keys are strictly below the upper fence; separators may equal it, since the fences may repeat.
+- `split_branch` proves `Narrower`: any fence that held the branch holds its two halves and the separator between them. `stays-narrower` chains that with the child's `Stays`.
 - `proofs/Lib.antt`: answers to the goals that the default tactic leaves, mostly by citing those theorems.
 
 ## Plan
@@ -49,8 +50,8 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 | 1 | `remove` on one leaf, with its `len` promise | Done |
 | 2 | `range` on one leaf | Done |
 | 3 | A branch over leaves: `get` descends, `insert` splits a full leaf; `len` becomes a stored count | Done: `remove` also goes to one leaf, and `range` asks every leaf |
-| 4 | Any depth: recursion with a size measure, splits move up, a new root | 4a done: nodes, recursion, leaf splits move up, a new root. 4b: branches split |
-| 5 | `remove` on the tree, without rebalancing | |
+| 4 | Any depth: recursion with a size measure, splits move up, a new root | Done |
+| 5 | `remove` on the tree, without rebalancing | Done in step 4 |
 | 6 | `range` on the tree: start at `lo`'s leaf and stop past `hi` | |
 | 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | |
 | 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | |

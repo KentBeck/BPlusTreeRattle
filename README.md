@@ -4,7 +4,7 @@ A B+ tree map written in [Rattle](https://github.com/anthropics/rattle), with co
 
 ## Status
 
-The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms. A node is a leaf or a branch. A leaf holds sorted `Vec`s of `u64` keys and values, and splits in two when it has more than 8 entries; its parent takes the new half, and a root that splits gets a new root above it. A branch keeps its children in order with a separator between each pair. Branches don't split yet. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
+The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms. A node is a leaf or a branch. A leaf holds sorted `Vec`s of `u64` keys and values. A branch keeps its children in order with a separator between each pair. A leaf with more than 8 entries, or a branch with more than 8 children, splits in two: its parent takes the new half, and a root that splits gets a new root above it, so the tree grows to any depth. `remove` doesn't merge nodes yet. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
 
 - `get(k)` is the value at `k` in that list.
 - `insert(k, v)` returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
@@ -15,7 +15,7 @@ The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `rem
 Invariants that hold after every operation:
 
 - Each leaf's keys ascend, and it has as many values as keys.
-- In each branch the separators fence the children: every key and separator in a child is at least the separator before it and below the one after it, and there is one more child than separators. So `get`, `insert` and `remove` go down one path.
+- In each branch the separators fence the children: every key in a child is at least the separator before it and below the one after it, every separator in it is between those two, and there is one more child than separators. So `get`, `insert` and `remove` go down one path.
 - The map's stored count is the number of entries, so `len` takes constant time. See `CLAUDE.md` for the plan.
 
 ## Building
