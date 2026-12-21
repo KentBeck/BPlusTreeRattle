@@ -142,6 +142,7 @@ struct Branch {
     seps: Vec<u64>,
     children: Vec<Node>,
     ghost fenced: { specs.Fenced 0 seps children },
+    ghost even: { specs.Even children },
 }
 
 impl Model for Branch {
@@ -170,6 +171,7 @@ impl Node {
         ensures puts { specs.joined self.new result.1 ≡ specs.put key value self.old.all }
         ensures grows { length (specs.joined self.new result.1) ≡ specs.grown result.0 (length self.old.all) }
         ensures stays { specs.Splits key self.old self.new result.1 }
+        ensures tall { specs.Tall self.old self.new result.1 }
     {
         match self {
             Node::Leaf(leaf) => {
@@ -190,6 +192,7 @@ impl Node {
         ensures takes { self.new.all ≡ specs.without key self.old.all }
         ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
         ensures stays { specs.Stays key self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
     {
         match self {
             Node::Leaf(leaf) => leaf.remove(key),
@@ -215,6 +218,7 @@ impl Branch {
         ensures puts { specs.joined self.new result.1 ≡ specs.put key value self.old.all }
         ensures grows { length (specs.joined self.new result.1) ≡ specs.grown result.0 (length self.old.all) }
         ensures stays { specs.Splits key self.old self.new result.1 }
+        ensures tall { specs.Tall self.old self.new result.1 }
     {
         let j = route(&self.seps, key);
         let (was, split) = self.children[j].insert(key, value);
@@ -238,6 +242,7 @@ impl Branch {
         ensures takes { self.new.all ≡ specs.without key self.old.all }
         ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
         ensures stays { specs.Stays key self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
     {
         let j = route(&self.seps, key);
         self.children[j].remove(key)
@@ -345,8 +350,12 @@ impl BPlusTreeMap {
 
 /// Keeps the lower children and separators, and returns the middle separator and a branch of the upper ones.
 fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
-    requires { (1 ≤ length seps.old) × specs.Fenced 0 seps.old children.old }
+    requires { (1 ≤ length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old }
     ensures fenced { specs.Fenced 0 seps.new children.new }
+    ensures even { specs.Even children.new }
+    ensures tall {
+        (specs.top children.new ≡ specs.top children.old) × (result.1.height ≡ specs.top children.old + 1)
+    }
     ensures parts { specs.entries_of children.new ++ result.1.all ≡ specs.entries_of children.old }
     ensures narrower {
         specs.Narrower (specs.branch_node seps.old children.old)
@@ -364,7 +373,7 @@ fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
 
 /// A root over the two halves of the old one.
 fn new_root(left: Node, sep: u64, right: Node) -> Branch
-    requires { specs.Under sep left × specs.Over sep right }
+    requires { specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) }
     ensures { result.all ≡ left.all ++ right.all }
 {
     let mut seps = Vec::new();

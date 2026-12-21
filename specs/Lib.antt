@@ -97,9 +97,11 @@ pub record Node : Type 0 where
   pub marks : List ℕ
   -- How many nodes are below it.
   pub size : ℕ
+  -- How many levels of branches are above its leaves: 0 for a leaf.
+  pub height : ℕ
 
 abbrev pub leaf_node : List (ℕ × ℕ) → Node
-leaf_node entries = record { all = entries; marks = []; size = 0; }
+leaf_node entries = record { all = entries; marks = []; size = 0; height = 0; }
 
 -- The entries of the nodes, one node after another.
 abbrev pub entries_of : List Node → List (ℕ × ℕ)
@@ -114,8 +116,33 @@ abbrev pub sizes : List Node → ℕ
 sizes [] = 0
 sizes (c ∷ cs) = suc (c.size + sizes cs)
 
+-- The height of the first node.
+abbrev pub top : List Node → ℕ
+top [] = 0
+top (c ∷ _) = c.height
+
 abbrev pub branch_node : List ℕ → List Node → Node
-branch_node seps children = record { all = entries_of children; marks = seps ++ marks_of children; size = sizes children; }
+branch_node seps children = record {
+  all = entries_of children;
+  marks = seps ++ marks_of children;
+  size = sizes children;
+  height = suc (top children);
+}
+
+-- Every node has height `h`.
+abbrev pub Level : ℕ → List Node → Type 0
+Level _ [] = ⊤
+Level h (c ∷ cs) = (c.height ≡ h) × Level h cs
+
+-- The nodes all have the same height, so every leaf below a branch is the same distance down.
+abbrev pub Even : List Node → Type 0
+Even [] = ⊤
+Even (c ∷ cs) = Level c.height cs
+
+-- Changing a node kept its height, and the node split off it, if any, has that height too.
+abbrev pub Tall : Node → Node → Option (ℕ × Node) → Type 0
+Tall old new None = new.height ≡ old.height
+Tall old new (Some split) = (new.height ≡ old.height) × (split.1.height ≡ old.height)
 
 -- Every key and separator in the node is at least `b`.
 abbrev pub Over : ℕ → Node → Type 0
@@ -142,6 +169,7 @@ glue left sep right = record {
   all = left.all ++ right.all;
   marks = left.marks ++ sep ∷ right.marks;
   size = suc (left.size + right.size);
+  height = left.height;
 }
 
 -- The entries of a node, and of the node split off it, if any.

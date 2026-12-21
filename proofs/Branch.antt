@@ -9,7 +9,7 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs use
     Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits, StartsAbove,
-    Stays, Under,
+    Stays, Under, Level, Even, top,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at
 from Rattle.bplustree.crate.proofs.Entries use without-absent
@@ -751,3 +751,80 @@ fenced-after lo seps cs i s f found =
 pub entries-take-next : (cs : List Node) (i : ℕ) (c : Node) → get_elem? cs i ≡ Some c
     → entries_of (take (suc i) cs) ≡ entries_of (take i cs) ++ c.all
 entries-take-next cs i c found = ap entries_of (take_at cs i found) ∙ entries-snoc (take i cs) c
+
+-- ---- Heights
+
+pub level-even : (h : ℕ) (cs : List Node) → Level h cs → Even cs
+level-even _ [] _ = tt
+level-even h (c ∷ cs) l = subst⁻¹ (λ g. Level g cs) l.0 l.1
+
+pub even-level : (cs : List Node) → Even cs → Level (top cs) cs
+even-level [] _ = tt
+even-level (c ∷ cs) e = (refl, e)
+
+pub level-at : (h : ℕ) (cs : List Node) (j : ℕ) (c : Node) → Level h cs → get_elem? cs j ≡ Some c → c.height ≡ h
+level-at _ [] _ _ _ found = absurd (grind only found)
+level-at h (d ∷ cs) zero c l found = grind (found, l.0)
+level-at h (d ∷ cs) (suc j) c l found = level-at h cs j c l.1 found
+
+pub level-set : (h : ℕ) (cs : List Node) (j : ℕ) (x : Node) → Level h cs → x.height ≡ h → Level h (set cs j x)
+level-set _ [] _ _ _ _ = tt
+level-set h (d ∷ cs) zero x l hx = (hx, l.1)
+level-set h (d ∷ cs) (suc j) x l hx = (l.0, level-set h cs j x l.1 hx)
+
+pub level-take : (h n : ℕ) (cs : List Node) → Level h cs → Level h (take n cs)
+level-take _ zero _ _ = tt
+level-take _ (suc _) [] _ = tt
+level-take h (suc n) (c ∷ cs) l = (l.0, level-take h n cs l.1)
+
+pub level-drop : (h n : ℕ) (cs : List Node) → Level h cs → Level h (drop n cs)
+level-drop _ zero _ l = l
+level-drop _ (suc _) [] _ = tt
+level-drop h (suc n) (c ∷ cs) l = level-drop h n cs l.1
+
+pub level-append : (h : ℕ) (a b : List Node) → Level h a → Level h b → Level h (a ++ b)
+level-append _ [] _ _ lb = lb
+level-append h (c ∷ a) b la lb = (la.0, level-append h a b la.1 lb)
+
+pub top-level : (h : ℕ) (cs : List Node) → Level h cs → 1 ≤ length cs → top cs ≡ h
+top-level _ [] _ n = absurd (omega only n)
+top-level h (c ∷ cs) l _ = l.0
+
+pub top-set : (cs : List Node) (j : ℕ) (c x : Node) → get_elem? cs j ≡ Some c → x.height ≡ c.height
+    → top (set cs j x) ≡ top cs
+top-set [] _ _ _ found _ = absurd (grind only found)
+top-set (d ∷ cs) zero c x found hx = grind (found, hx)
+top-set (d ∷ cs) (suc j) c x _ _ = refl
+
+pub top-split : (cs : List Node) (j : ℕ) (c x r : Node) → get_elem? cs j ≡ Some c → x.height ≡ c.height
+    → top (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x)) ≡ top cs
+top-split [] _ _ _ _ found _ = absurd (grind only found)
+top-split (d ∷ cs) zero c x r found hx = grind (found, hx)
+top-split (d ∷ cs) (suc j) c x r _ _ = refl
+
+-- A child that keeps its height keeps its branch even, at the same height.
+pub even-set : (cs : List Node) (j : ℕ) (c x : Node) → Even cs → get_elem? cs j ≡ Some c → x.height ≡ c.height
+    → Even (set cs j x) × (top (set cs j x) ≡ top cs)
+even-set cs j c x e found hx =
+  let h = top cs in
+  let L = even-level cs e in
+  (level-even h (set cs j x) (level-set h cs j x L (hx ∙ level-at h cs j c L found)), top-set cs j c x found hx)
+
+-- So does a child that splits into two of its height.
+pub even-split : (cs : List Node) (j : ℕ) (c x r : Node) → Even cs → get_elem? cs j ≡ Some c
+    → x.height ≡ c.height → r.height ≡ c.height
+    → Even (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
+      × (top (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x)) ≡ top cs)
+even-split cs j c x r e found hx hr =
+  let h = top cs in
+  let L = even-level cs e in
+  let ch = level-at h cs j c L found in
+  let Ls = level-set h cs j x L (hx ∙ ch) in
+  (level-even h (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
+     (level-append h (take (suc j) (set cs j x)) (r ∷ drop (suc j) (set cs j x))
+       (level-take h (suc j) (set cs j x) Ls) (hr ∙ ch, level-drop h (suc j) (set cs j x) Ls)),
+   top-split cs j c x r found hx)
+
+pub top-take : (n : ℕ) (l : List Node) → top (take (suc n) l) ≡ top l
+top-take _ [] = refl
+top-take _ (d ∷ l) = refl

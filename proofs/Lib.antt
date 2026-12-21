@@ -75,7 +75,8 @@ from Rattle.bplustree.crate.needs use
     impl-Branch-insert-returns-then-len-gt8-clause-grows-goal, impl-Branch-insert-returns-then-len-gt8-clause-stays-goal,
     split_branch-invariant_of-result-goal, split_branch-returns-clause-fenced-goal,
     split_branch-returns-clause-parts-goal, split_branch-returns-clause-narrower-goal,
-    split_branch-returns-clause-fence-goal,
+    split_branch-returns-clause-fence-goal, split_branch-returns-clause-even-goal,
+    split_branch-returns-clause-tall-goal,
     impl-Branch-range-in_bounds-value-goal, impl-Branch-range-loop-i-init-goal,
     impl-Branch-range-in_bounds-value-3-goal, impl-Branch-range-loop-i-preserved-goal,
     impl-Branch-range-returns-goal
@@ -84,7 +85,8 @@ from native.List use drop_of_length-le
 from Rattle.bplustree.crate.proofs.Branch use
     branch-narrower, branch-over, branch-under, entries-take-drop, fenced-allover, fenced-drop, fenced-left,
     fenced-lower, fenced-seps, fenced-take, stays-narrower
-from Rattle.bplustree.specs use Narrower, Over, Under, glue
+from Rattle.bplustree.specs use Narrower, Over, Under, glue, Even, Level, Tall, top
+from Rattle.bplustree.crate.proofs.Branch use top-take, even-set, even-split, even-level, level-even, level-take, level-drop, top-level
 from native.List use drop-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
 from Rattle.bplustree.crate.proofs.Branch use
@@ -615,7 +617,22 @@ impl-Branch-insert-invariant_of-self-2 known =
            (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node S cc)) children2
              (branch-stays-set key S cs j c x found child)))
   ] in
-  record { fenced = after.0; }
+  let high : Even ms.self-children × (top ms.self-children ≡ top cs) = elim ms.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let tall : Tall c x (Some sp) = subst (Tall c x) way.in-Some.is known.insert-was.ensures.tall in
+        let next : j + 1 ≡ suc j = omega in
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        subst⁻¹ (λ cc. Even cc × (top cc ≡ top cs)) children3
+          (even-split cs j c x sp.1 known.invariant_of-self.even found tall.0 tall.1)
+    | inr way ↦
+        let tall : x.height ≡ c.height = subst (Tall c x) way.in-None.is known.insert-was.ensures.tall in
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        subst⁻¹ (λ cc. Even cc × (top cc ≡ top cs)) children2
+          (even-set cs j c x known.invariant_of-self.even found tall)
+  ] in
+  record { fenced = after.0; even = high.0; }
 
 pub impl-Branch-insert-returns-clause-was {𝓁} : impl-Branch-insert-returns-clause-was-goal {𝓁}
 impl-Branch-insert-returns-clause-was known =
@@ -821,6 +838,8 @@ impl-Branch-remove-invariant_of-self known =
     fenced = subst⁻¹ (Fenced 0 it.seps) children1
       (fenced-set 0 key it.seps it.children j c x known.invariant_of-self.fenced known.route-j.ensures.value omega
         found known.remove.ensures.stays);
+    even = subst⁻¹ Even children1
+      (even-set it.children j c x known.invariant_of-self.even found known.remove.ensures.tall).0;
   }
 
 pub impl-Branch-remove-returns-clause-was {𝓁} : impl-Branch-remove-returns-clause-was-goal {𝓁}
@@ -892,6 +911,7 @@ new_root-invariant_of-result known =
         (omega, (atleast-zero (keys_of left.all), atleast-zero left.marks), known.requires.0, (known.requires.1, refl)) in
   record {
     fenced = subst⁻¹ (λ ss. Fenced 0 ss known.borrow-push-3.new) seps (subst⁻¹ (Fenced 0 (sep ∷ [])) children fenced);
+    even = subst⁻¹ Even children (known.requires.2, tt);
   }
 
 pub new_root-returns {𝓁} : new_root-returns-goal {𝓁}
@@ -954,10 +974,27 @@ impl-Branch-insert-split_branch-sep-requires known =
            (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node S cc)) children2
              (branch-stays-set key S cs j c x found child)))
   ] in
-  (grind (known.if-len-gt8.is, known.len.ensures.value, fenced-length 0 ms.self-seps ms.self-children after.0), after.0)
+  let high : Even ms.self-children × (top ms.self-children ≡ top cs) = elim ms.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let tall : Tall c x (Some sp) = subst (Tall c x) way.in-Some.is known.insert-was.ensures.tall in
+        let next : j + 1 ≡ suc j = omega in
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        subst⁻¹ (λ cc. Even cc × (top cc ≡ top cs)) children3
+          (even-split cs j c x sp.1 known.invariant_of-self.even found tall.0 tall.1)
+    | inr way ↦
+        let tall : x.height ≡ c.height = subst (Tall c x) way.in-None.is known.insert-was.ensures.tall in
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        subst⁻¹ (λ cc. Even cc × (top cc ≡ top cs)) children2
+          (even-set cs j c x known.invariant_of-self.even found tall)
+  ] in
+  (grind (known.if-len-gt8.is, known.len.ensures.value, fenced-length 0 ms.self-seps ms.self-children after.0), after.0,
+   high.0)
 
 pub impl-Branch-insert-invariant_of-self {𝓁} : impl-Branch-insert-invariant_of-self-goal {𝓁}
-impl-Branch-insert-invariant_of-self known = record { fenced = known.split_branch-sep.ensures.fenced; }
+impl-Branch-insert-invariant_of-self known =
+  record { fenced = known.split_branch-sep.ensures.fenced; even = known.split_branch-sep.ensures.even; }
 
 pub impl-Branch-insert-returns-then-len-gt8-clause-was {𝓁} : impl-Branch-insert-returns-then-len-gt8-clause-was-goal {𝓁}
 impl-Branch-insert-returns-then-len-gt8-clause-was known =
@@ -1219,6 +1256,8 @@ split_branch-invariant_of-result known =
   record {
     fenced = subst⁻¹ (λ ss. Fenced 0 ss known.split_off-upper_children.result) upper_seps
       (subst⁻¹ (Fenced 0 (drop (suc h) S)) upper_children (fenced-lower sep 0 (drop (suc h) S) (drop (suc h) L) fd omega));
+    even = subst⁻¹ Even upper_children
+      (level-even (top L) (drop (suc h) L) (level-drop (top L) (suc h) L (even-level L known.requires.2)));
   }
 
 pub split_branch-returns-clause-fenced {𝓁} : split_branch-returns-clause-fenced-goal {𝓁}
@@ -1400,3 +1439,52 @@ impl-Branch-range-returns known =
   ] in
   grind (known.loop-i.invariant.1, it.is, entries-take-drop (suc i0) cs,
     between-append lo hi (entries_of (take (suc i0) cs)) (entries_of (drop (suc i0) cs)), rest, append-nil)
+
+pub split_branch-returns-clause-even {𝓁} : split_branch-returns-clause-even-goal {𝓁}
+split_branch-returns-clause-even known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  subst⁻¹ Even children_new
+    (level-even (top L) (take (suc h) L) (level-take (top L) (suc h) L (even-level L known.requires.2)))
+
+pub split_branch-returns-clause-tall {𝓁} : split_branch-returns-clause-tall-goal {𝓁}
+split_branch-returns-clause-tall known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  let upper : top (drop (suc h) L) ≡ top L =
+        top-level (top L) (drop (suc h) L) (level-drop (top L) (suc h) L (even-level L known.requires.2))
+          (grind (fenced-length 0 S L f, below)) in
+  (ap top children_new ∙ top-take h L,
+   grind (upper_children, upper))
