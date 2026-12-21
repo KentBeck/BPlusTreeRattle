@@ -78,11 +78,11 @@ from Rattle.bplustree.crate.needs use
     split_branch-returns-clause-fence-goal, split_branch-returns-clause-even-goal,
     split_branch-returns-clause-tall-goal, impl-Leaf-merge-invariant_of-self-goal, impl-Leaf-merge-returns-goal,
     impl-Branch-merge-invariant_of-self-goal, impl-Branch-merge-returns-clause-all-goal,
-    impl-Branch-merge-returns-clause-narrower-goal, merge_nodes-returns-then-len-gt8-clause-fits-goal,
+    impl-Branch-merge-returns-clause-narrower-goal, impl-Leaf-absorb-returns-then-len-gt8-clause-fits-goal,
     merge_children-merge_nodes-split-requires-goal, merge_children-returns-clause-fenced-goal,
     merge_children-returns-clause-even-goal, merge_children-returns-clause-all-goal,
     merge_children-returns-clause-narrower-goal, impl-Branch-rebalance-in_bounds-value-goal, lift-returns-goal,
-    impl-Leaf-split-returns-clause-halves-goal, impl-Branch-insert-returns-then-len-gt8-clause-fills-goal,
+    impl-Leaf-split-returns-clause-halves-goal, impl-Branch-absorb-returns-then-len-gt8-clause-fills-goal, impl-Branch-insert-returns-then-len-gt8-clause-fills-goal,
     impl-Branch-range-in_bounds-value-goal, impl-Branch-range-loop-i-init-goal,
     impl-Branch-range-in_bounds-value-3-goal, impl-Branch-range-loop-i-preserved-goal,
     impl-Branch-range-returns-goal
@@ -1576,17 +1576,17 @@ impl-Branch-merge-returns-clause-narrower known =
 
 -- merge_nodes
 
-pub merge_nodes-returns-then-len-gt8-clause-fits {𝓁} : merge_nodes-returns-then-len-gt8-clause-fits-goal {𝓁}
-merge_nodes-returns-then-len-gt8-clause-fits known =
-  let l = known.in-Leaf.field-0 in
-  let r = known.in-Leaf-right.field-0 in
-  let a = known.borrow-leaf.new in
+pub impl-Leaf-absorb-returns-then-len-gt8-clause-fits {𝓁} : impl-Leaf-absorb-returns-then-len-gt8-clause-fits-goal {𝓁}
+impl-Leaf-absorb-returns-then-len-gt8-clause-fits known =
+  let l = known.args.self.old in
+  let r = known.in-Leaf.field-0 in
+  let a = known.args.self.new in
   let sp = known.split-s.result in
   let parts : a ++ sp.1 ≡ l ++ r = known.split-s.ensures.parts ∙ known.merge.ensures.value in
   let done : Fits (glue (leaf_node l) known.args.sep (leaf_node r)) (leaf_node a) (Some (sp.0, leaf_node sp.1)) =
         (leaf-resplit known.args.sep sp.0 l r a sp.1 parts known.split-s.ensures.first,
          (known.split-s.ensures.below, tt), (known.split-s.ensures.above, tt)) in
-  fits-at known.args.sep {v = Some (sp.0, leaf_node sp.1)} known.in-Leaf.is known.in-Leaf-right.is known.end-left done
+  subst⁻¹ (λ y. Fits (glue (leaf_node l) known.args.sep y) (leaf_node a) (Some (sp.0, leaf_node sp.1))) known.in-Leaf.is done
 
 -- merge_children
 
@@ -2070,3 +2070,9 @@ impl-Branch-insert-returns-then-len-gt8-clause-fills known =
   ] in
   let n = fenced-length 0 ms.self-seps ms.self-children after.0 in
   grind (known.end-self, known.split_branch-sep.ensures.halves, known.if-len-gt8.is, known.len.ensures.value, n)
+
+pub impl-Branch-absorb-returns-then-len-gt8-clause-fills {𝓁} : impl-Branch-absorb-returns-then-len-gt8-clause-fills-goal {𝓁}
+impl-Branch-absorb-returns-then-len-gt8-clause-fills known =
+  let it = known.fields_of-self in
+  grind (known.end-self, known.split_branch-s.ensures.halves, known.if-len-gt8.is, known.len.ensures.value,
+    fenced-length 0 it.seps it.children known.invariant_of-self.fenced)

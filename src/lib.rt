@@ -126,6 +126,29 @@ impl Leaf {
         self.keys.append(&mut keys);
         self.values.append(&mut values);
     }
+
+    /// Takes `right`, a leaf whose keys are all at least `sep`, and splits the result again if it is too full.
+    fn absorb(&mut self, sep: u64, right: Node) -> Option<(u64, Node)>
+        requires {
+            specs.Under sep (specs.leaf_node self.old) × specs.Over sep right × (right.height ≡ 0)
+        }
+        ensures all { specs.joined (specs.leaf_node self.new) result ≡ self.old ++ right.all }
+        ensures fits { specs.Fits (specs.glue (specs.leaf_node self.old) sep right) (specs.leaf_node self.new) result }
+        ensures tall { specs.Tall (specs.leaf_node self.old) (specs.leaf_node self.new) result }
+        ensures fills { specs.Merged (specs.leaf_node self.old) right (specs.leaf_node self.new) result }
+    {
+        match right {
+            Node::Leaf(more) => {
+                self.merge(more, sep);
+                if self.len() > MOST {
+                    let (s, upper) = self.split();
+                    return Some((s, Node::Leaf(upper)));
+                }
+                None
+            }
+            Node::Branch(Branch { seps, children }) => Some((sep, Node::Branch(Branch { seps, children }))),
+        }
+    }
 }
 
 /// A leaf splits when it has more entries than this, and a branch when it has more children.
@@ -242,11 +265,37 @@ impl Branch {
         ensures all { self.new.all ≡ self.old.all ++ right.all }
         ensures narrower { specs.Narrower (specs.glue self.old sep right) self.new }
         ensures tall { self.new.height ≡ self.old.height }
+        ensures fills { self.new.fill ≡ self.old.fill + right.fill }
     {
         let Branch { mut seps, mut children } = right;
         self.seps.push(sep);
         self.seps.append(&mut seps);
         self.children.append(&mut children);
+    }
+
+    /// Takes `right`, a branch whose keys are all at least `sep`, and splits the result again if it is too full.
+    fn absorb(&mut self, sep: u64, right: Node) -> Option<(u64, Node)>
+        requires { specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) }
+        ensures all { specs.joined self.new result ≡ self.old.all ++ right.all }
+        ensures fits { specs.Fits (specs.glue self.old sep right) self.new result }
+        ensures tall { specs.Tall self.old self.new result }
+        ensures fills { specs.Merged self.old right self.new result }
+    {
+        match right {
+            Node::Branch(more) => {
+                self.merge(sep, more);
+                if self.children.len() > MOST {
+                    let (s, upper) = split_branch(&mut self.seps, &mut self.children);
+                    return Some((s, Node::Branch(upper)));
+                }
+                None
+            }
+            Node::Leaf(other) => {
+                // Never happens: a leaf has height 0 and this branch doesn't. Reading a field lets the proof see it.
+                let _ = self.seps.len();
+                Some((sep, Node::Leaf(other)))
+            }
+        }
     }
 
     /// Returns the value that `key` had, and, if the branch grew too full, a separator and the branch split off it.
@@ -486,36 +535,17 @@ fn merge_children(seps: &mut Vec<u64>, children: &mut Vec<Node>, i: usize)
 }
 
 /// Puts `right`, whose keys are all at least `sep`, after `left`, and splits the result again if it is too full.
-/// The two have the same height, so they are both leaves or both branches; if not, `right` stays apart.
+/// The two have the same height, so they are both leaves or both branches.
 fn merge_nodes(left: &mut Node, sep: u64, right: Node) -> Option<(u64, Node)>
     requires { specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) }
     ensures all { specs.joined left.new result ≡ left.old.all ++ right.all }
     ensures fits { specs.Fits (specs.glue left.old sep right) left.new result }
     ensures tall { specs.Tall left.old left.new result }
+    ensures fills { specs.Merged left.old right left.new result }
 {
     match left {
-        Node::Leaf(leaf) => match right {
-            Node::Leaf(more) => {
-                leaf.merge(more, sep);
-                if leaf.len() > MOST {
-                    let (s, upper) = leaf.split();
-                    return Some((s, Node::Leaf(upper)));
-                }
-                None
-            }
-            Node::Branch(other) => Some((sep, Node::Branch(other))),
-        },
-        Node::Branch(branch) => match right {
-            Node::Branch(more) => {
-                branch.merge(sep, more);
-                if branch.children.len() > MOST {
-                    let (s, upper) = split_branch(&mut branch.seps, &mut branch.children);
-                    return Some((s, Node::Branch(upper)));
-                }
-                None
-            }
-            Node::Leaf(other) => Some((sep, Node::Leaf(other))),
-        },
+        Node::Leaf(leaf) => leaf.absorb(sep, right),
+        Node::Branch(branch) => branch.absorb(sep, right),
     }
 }
 
