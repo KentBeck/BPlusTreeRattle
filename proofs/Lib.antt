@@ -367,7 +367,7 @@ impl-Leaf-range-loop-i-init known =
         (same-take-length it.keys it.values s known.invariant_of-self.same_length) in
   (belongs.0,
    atleast-from known.args.lo (drop s it.keys) (ascending-drop s it.keys known.invariant_of-self.ascending) belongs.2,
-   grind (from, known.new-found.ensures.value))
+   ap (λ r. known.args.found.old ++ r) (sym from))
 
 pub impl-Leaf-range-loop-i-preserved {𝓁} : impl-Leaf-range-loop-i-preserved-goal {𝓁}
 impl-Leaf-range-loop-i-preserved known =
@@ -1360,8 +1360,8 @@ impl-Branch-range-loop-i-init known =
   let before = between-below lo hi (entries_of (take j cs))
         (fenced-view 0 lo it.seps cs j f known.route-i.ensures.value).0 in
   (grind (known.route-i.ensures.value.0, fenced-length 0 it.seps cs f),
-   grind (known.range-found.ensures.value, entries-take-next cs j c found,
-     between-append lo hi (entries_of (take j cs)) c.all, before))
+   grind (known.range.ensures.value, entries-take-next cs j c found,
+     between-append lo hi (entries_of (take j cs)) c.all, before, append-nil))
 
 pub impl-Branch-range-in_bounds-value-3 {𝓁} : impl-Branch-range-in_bounds-value-3-goal {𝓁}
 impl-Branch-range-in_bounds-value-3 known =
@@ -1384,7 +1384,7 @@ impl-Branch-range-loop-i-preserved known =
         entries-take-next cs known.i.result c found ∙ ap (λ n. entries_of (take n cs) ++ c.all) ir in
   (grind (known.i.is, known.if-i-len.is, known.len.ensures.value,
      fenced-length 0 it.seps cs known.invariant_of-self.fenced),
-   grind (known.append.ensures.elements, known.loop-i.invariant.1, known.range-part.ensures.value, step,
+   grind (known.range-then-deref-hi.ensures.value, known.loop-i.invariant.1, step, append_assoc,
      between-append lo hi (entries_of (take (suc i0) cs)) c.all))
 
 pub impl-Branch-range-returns {𝓁} : impl-Branch-range-returns-goal {𝓁}

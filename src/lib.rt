@@ -89,16 +89,14 @@ impl Leaf {
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order.
-    fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
-        ensures { result ≡ specs.between lo hi self.now }
+    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, u64)>)
+        ensures { found.new ≡ found.old ++ specs.between lo hi self.now }
     {
-        let mut found = Vec::new();
         let mut i = search(&self.keys, lo);
         while i < self.keys.len() && self.keys[i] < hi {
             found.push((self.keys[i], self.values[i]));
             i += 1;
         }
-        found
     }
 
     /// Keeps the smaller half of the entries, and returns the larger half with its first key.
@@ -251,12 +249,12 @@ impl Node {
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order.
-    fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
-        ensures { result ≡ specs.between lo hi self.now.all }
+    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, u64)>)
+        ensures { found.new ≡ found.old ++ specs.between lo hi self.now.all }
     {
         match self {
-            Node::Leaf(leaf) => leaf.range(lo, hi),
-            Node::Branch(branch) => branch.range(lo, hi),
+            Node::Leaf(leaf) => leaf.range(lo, hi, found),
+            Node::Branch(branch) => branch.range(lo, hi, found),
         }
     }
 }
@@ -349,17 +347,15 @@ impl Branch {
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order. It starts at the child where `lo`
     /// goes, and stops at the separator that isn't below `hi`.
-    fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
-        ensures { result ≡ specs.between lo hi self.now.all }
+    fn range(&self, lo: u64, hi: u64, found: &mut Vec<(u64, u64)>)
+        ensures { found.new ≡ found.old ++ specs.between lo hi self.now.all }
     {
         let mut i = route(&self.seps, lo);
-        let mut found = self.children[i].range(lo, hi);
+        self.children[i].range(lo, hi, found);
         while i < self.seps.len() && self.seps[i] < hi {
             i += 1;
-            let mut part = self.children[i].range(lo, hi);
-            found.append(&mut part);
+            self.children[i].range(lo, hi, found);
         }
-        found
     }
 }
 
@@ -445,7 +441,9 @@ impl BPlusTreeMap {
     pub fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
         ensures { result ≡ specs.between lo hi self.now }
     {
-        self.root.range(lo, hi)
+        let mut found = Vec::new();
+        self.root.range(lo, hi, &mut found);
+        found
     }
 }
 

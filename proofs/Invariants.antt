@@ -31,8 +31,8 @@ abbrev pub impl-Leaf-range {𝓁} : impl-Leaf-range-given {𝓁, _}
 impl-Leaf-range = record {
   loop-i = λ now. (now.i ≤ length now.fields_of-self.keys)
     × AtLeast now.lo (drop now.i now.fields_of-self.keys)
-    × (now.found ++ between now.lo now.hi (zip (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values))
-        ≡ between now.lo now.hi (zip now.fields_of-self.keys now.fields_of-self.values));
+    × (now.found.old ++ between now.lo now.hi (zip (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values))
+        ≡ now.args.found.old ++ between now.lo now.hi (zip now.fields_of-self.keys now.fields_of-self.values));
 }
 
 -- Every separator before position `i` is at most `key`.
@@ -46,7 +46,7 @@ route = record {
 abbrev pub impl-Branch-range {𝓁} : impl-Branch-range-given {𝓁, _}
 impl-Branch-range = record {
   loop-i = λ now. (now.i < length now.fields_of-self.children)
-    × (now.found ≡ between now.lo now.hi (entries_of (take (suc now.i) now.fields_of-self.children)));
+    × (now.found.old ≡ now.args.found.old ++ between now.lo now.hi (entries_of (take (suc now.i) now.fields_of-self.children)));
 }
 
 -- Each call goes to a smaller node.
