@@ -53,7 +53,7 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 | 4 | Any depth: recursion with a size measure, splits move up, a new root | Done |
 | 5 | `remove` on the tree, without rebalancing | Done in step 4 |
 | 6 | `range` on the tree: start at `lo`'s leaf and stop past `hi` | Done: each branch routes `lo` and stops at the first separator not below `hi`; the fences show that the skipped children hold nothing in range |
-| 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | 7a done: nodes have a ghost `height`, every branch's children are `Even`, and `insert`/`remove` keep heights (`Tall`). 7b: occupancy, borrow, merge, shrink the root |
+| 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | 7a done: nodes have a ghost `height`, every branch's children are `Even`, and `insert`/`remove` keep heights (`Tall`). 7b1–2 done: `Leaf::merge`, `Branch::merge`, `merge_nodes` (merge, then split again if too full, which does the work of borrowing), `merge_children`, `rebalance` after `remove`, and `lift` to shrink the root. 7b3: prove occupancy (at least 4 below the root) |
 | 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | |
 | 9 | Generic `K: Ord` and `V`; a cursor or iterator for `range` | |
 

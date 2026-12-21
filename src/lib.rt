@@ -127,8 +127,11 @@ impl Leaf {
     }
 }
 
-/// A leaf splits when it has more entries than this.
+/// A leaf splits when it has more entries than this, and a branch when it has more children.
 const MOST: usize = 8;
+
+/// A node below the root merges with a neighbour when it has fewer entries or children than this.
+const FEWEST: usize = 4;
 
 /// A node of the tree: a leaf, or a branch over other nodes.
 #[derive(Drop)]
@@ -210,6 +213,14 @@ impl Node {
         }
     }
 
+    /// How many entries a leaf has, or how many children a branch has.
+    fn fill(&self) -> usize {
+        match self {
+            Node::Leaf(leaf) => leaf.len(),
+            Node::Branch(branch) => branch.children.len(),
+        }
+    }
+
     /// The entries whose keys are at least `lo` and below `hi`, in key order.
     fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>
         ensures { result ≡ specs.between lo hi self.now.all }
@@ -259,8 +270,21 @@ impl Branch {
         (was, None)
     }
 
-    /// Returns the value that `key` had.
+    /// Returns the value that `key` had, and merges the child it came from with a neighbour if it got too small.
     fn remove(&mut self, key: u64) -> Option<u64>
+        ensures was { result ≡ specs.find self.old.all key }
+        ensures takes { self.new.all ≡ specs.without key self.old.all }
+        ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
+        ensures stays { specs.Stays key self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
+    {
+        let was = self.remove_below(key);
+        self.rebalance(key);
+        was
+    }
+
+    /// Returns the value that `key` had, taking it out of the child where it goes.
+    fn remove_below(&mut self, key: u64) -> Option<u64>
         ensures was { result ≡ specs.find self.old.all key }
         ensures takes { self.new.all ≡ specs.without key self.old.all }
         ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
@@ -269,6 +293,22 @@ impl Branch {
     {
         let j = route(&self.seps, key);
         self.children[j].remove(key)
+    }
+
+    /// Merges the child where `key` goes with a neighbour, if it has too few entries or children.
+    fn rebalance(&mut self, key: u64)
+        ensures all { self.new.all ≡ self.old.all }
+        ensures narrower { specs.Narrower self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
+    {
+        let j = route(&self.seps, key);
+        if self.children[j].fill() < FEWEST {
+            if j < self.seps.len() {
+                merge_children(&mut self.seps, &mut self.children, j);
+            } else if j > 0 {
+                merge_children(&mut self.seps, &mut self.children, j - 1);
+            }
+        }
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order. It starts at the child where `lo`
@@ -360,6 +400,8 @@ impl BPlusTreeMap {
         if was.is_some() {
             self.count -= 1;
         }
+        let root = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
+        self.root = lift(root);
         was
     }
 
@@ -368,6 +410,22 @@ impl BPlusTreeMap {
         ensures { result ≡ specs.between lo hi self.now }
     {
         self.root.range(lo, hi)
+    }
+}
+
+/// A root branch with one child gives way to that child.
+fn lift(root: Node) -> Node
+    ensures { result.all ≡ root.all }
+{
+    match root {
+        Node::Leaf(leaf) => Node::Leaf(leaf),
+        Node::Branch(Branch { seps, mut children }) => {
+            if seps.len() == 0 {
+                children.remove(0)
+            } else {
+                Node::Branch(Branch { seps, children })
+            }
+        }
     }
 }
 
@@ -392,6 +450,64 @@ fn split_branch(seps: &mut Vec<u64>, children: &mut Vec<Node>) -> (u64, Branch)
     let sep = middle[0];
     let upper_children = children.split_off(half + 1);
     (sep, Branch { seps: upper_seps, children: upper_children })
+}
+
+/// Merges child `i` with the child after it, dropping the separator between them, and puts back the node split
+/// off the result if it was too full.
+fn merge_children(seps: &mut Vec<u64>, children: &mut Vec<Node>, i: usize)
+    requires { (i < length seps.old) × specs.Fenced 0 seps.old children.old × specs.Even children.old }
+    ensures fenced { specs.Fenced 0 seps.new children.new }
+    ensures even { specs.Even children.new }
+    ensures all { specs.entries_of children.new ≡ specs.entries_of children.old }
+    ensures narrower {
+        specs.Narrower (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new)
+    }
+    ensures tall { specs.top children.new ≡ specs.top children.old }
+{
+    let right = children.remove(i + 1);
+    let sep = seps.remove(i);
+    let split = merge_nodes(&mut children[i], sep, right);
+    match split {
+        Some((s, upper)) => {
+            children.insert(i + 1, upper);
+            seps.insert(i, s);
+        }
+        None => {}
+    }
+}
+
+/// Puts `right`, whose keys are all at least `sep`, after `left`, and splits the result again if it is too full.
+/// The two have the same height, so they are both leaves or both branches; if not, `right` stays apart.
+fn merge_nodes(left: &mut Node, sep: u64, right: Node) -> Option<(u64, Node)>
+    requires { specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) }
+    ensures all { specs.joined left.new result ≡ left.old.all ++ right.all }
+    ensures fits { specs.Fits (specs.glue left.old sep right) left.new result }
+    ensures tall { specs.Tall left.old left.new result }
+{
+    match left {
+        Node::Leaf(leaf) => match right {
+            Node::Leaf(more) => {
+                leaf.merge(more, sep);
+                if leaf.len() > MOST {
+                    let (s, upper) = leaf.split();
+                    return Some((s, Node::Leaf(upper)));
+                }
+                None
+            }
+            Node::Branch(other) => Some((sep, Node::Branch(other))),
+        },
+        Node::Branch(branch) => match right {
+            Node::Branch(more) => {
+                branch.merge(sep, more);
+                if branch.children.len() > MOST {
+                    let (s, upper) = split_branch(&mut branch.seps, &mut branch.children);
+                    return Some((s, Node::Branch(upper)));
+                }
+                None
+            }
+            Node::Leaf(other) => Some((sep, Node::Leaf(other))),
+        },
+    }
 }
 
 /// A root over the two halves of the old one.
@@ -660,5 +776,51 @@ mod tests {
         assert!(map.insert(501, 7).is_none());
         assert!(map.get(501) == Some(7));
         assert!(map.len() == 501);
+    }
+
+    #[test]
+    fn draining_a_deep_tree_shrinks_it() {
+        let mut map = thousand();
+        let mut n: u64 = 0;
+        while n < 990 {
+            let key = n * 377 % 1000;
+            assert!(map.remove(key) == Some(key + 1));
+            assert!(map.len() == (999 - n) as usize);
+            n += 1;
+        }
+        while n < 1000 {
+            let key = n * 377 % 1000;
+            assert!(map.get(key) == Some(key + 1));
+            n += 1;
+        }
+        assert!(map.range(0, 1000).len() == 10);
+        n = 990;
+        while n < 1000 {
+            let key = n * 377 % 1000;
+            assert!(map.remove(key) == Some(key + 1));
+            n += 1;
+        }
+        assert!(map.is_empty());
+        assert!(map.insert(5, 6).is_none());
+        assert!(map.get(5) == Some(6));
+    }
+
+    #[test]
+    fn removing_from_the_left_keeps_order() {
+        let mut map = BPlusTreeMap::new();
+        let mut key: u64 = 0;
+        while key < 300 {
+            map.insert(key, key * 2);
+            key += 1;
+        }
+        key = 0;
+        while key < 290 {
+            assert!(map.remove(key) == Some(key * 2));
+            key += 1;
+        }
+        let rest = map.range(0, 300);
+        assert!(rest.len() == 10);
+        assert!(rest[0] == (290, 580));
+        assert!(rest[9] == (299, 598));
     }
 }

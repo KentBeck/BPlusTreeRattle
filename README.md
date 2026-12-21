@@ -4,7 +4,7 @@ A B+ tree map written in [Rattle](https://github.com/anthropics/rattle), with co
 
 ## Status
 
-The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms. A node is a leaf or a branch. A leaf holds sorted `Vec`s of `u64` keys and values. A branch keeps its children in order with a separator between each pair. A leaf with more than 8 entries, or a branch with more than 8 children, splits in two: its parent takes the new half, and a root that splits gets a new root above it, so the tree grows to any depth. `remove` doesn't merge nodes yet. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
+The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms. A node is a leaf or a branch. A leaf holds sorted `Vec`s of `u64` keys and values. A branch keeps its children in order with a separator between each pair. A leaf with more than 8 entries, or a branch with more than 8 children, splits in two: its parent takes the new half, and a root that splits gets a new root above it, so the tree grows to any depth. When `remove` leaves a node below the root with fewer than 4 entries or children, it merges that node with a neighbour, splitting the result again if it has more than 8; a root branch left with one child gives way to it, so the tree shrinks too. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
 
 - `get(k)` is the value at `k` in that list.
 - `insert(k, v)` returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
