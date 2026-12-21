@@ -1,9 +1,13 @@
 -- Facts about keys in order.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, Some, [], drop, length, take, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use
+    List, Some, [], cond, drop, inl, inr, leb, length, ltb, refl, take, ℕ, ⊤, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from native.List use get_elem?
-from Rattle.bplustree.specs use Above, Ascending, Below, StartsAtLeast
+from Rattle.bplustree.specs use
+    Above, Ascending, AtLeast, AtMost, BelongsAt, Below, Rising, RoutesTo, StartsAbove, StartsAtLeast, atmost_count,
+    below_count
+from std.Path use subst⁻¹
 
 pub above-lower : (k x : ℕ) (xs : List ℕ) → k < x → Above x xs → Above k xs
 above-lower _ _ [] _ _ = tt
@@ -46,3 +50,66 @@ above-remove a x (y ∷ xs) ys above = (above.0, above-remove a x xs ys above.1)
 pub ascending-remove : (x : ℕ) (xs ys : List ℕ) → Ascending (xs ++ x ∷ ys) → Ascending (xs ++ ys)
 ascending-remove _ [] _ asc = asc.1
 ascending-remove x (y ∷ xs) ys asc = (above-remove y x xs ys asc.0, ascending-remove x xs ys asc.1)
+
+-- ---- Counting instead of stopping: in a list that doesn't go down, how many items are at most (or below) a key
+-- is where the key goes.
+
+pub above-atleast : (x : ℕ) (xs : List ℕ) → Above x xs → AtLeast x xs
+above-atleast _ [] _ = tt
+above-atleast x (y ∷ ys) above = (omega only above.0, above-atleast x ys above.1)
+
+pub ascending-rising : (xs : List ℕ) → Ascending xs → Rising xs
+ascending-rising [] _ = tt
+ascending-rising (x ∷ xs) asc = (above-atleast x xs asc.0, ascending-rising xs asc.1)
+
+pub atmost-count-zero : (k x : ℕ) (xs : List ℕ) → k < x → AtLeast x xs → atmost_count k xs ≡ 0
+atmost-count-zero _ _ [] _ _ = refl
+atmost-count-zero k x (y ∷ ys) lt at = grind (atmost-count-zero k x ys lt at.1, at.0, lt)
+
+pub below-count-zero : (k x : ℕ) (xs : List ℕ) → k ≤ x → AtLeast x xs → below_count k xs ≡ 0
+below-count-zero _ _ [] _ _ = refl
+below-count-zero k x (y ∷ ys) le at = grind (below-count-zero k x ys le at.1, at.0, le)
+
+pub routes-count : (k : ℕ) (xs : List ℕ) → Rising xs → RoutesTo k xs (atmost_count k xs)
+routes-count k [] _ = (omega, tt, tt)
+routes-count k (x ∷ xs) r =
+  let split : (x ≤ k) ⊎ (k < x) = omega in
+  elim split [
+    | inl le ↦
+        let rest = routes-count k xs r.1 in
+        let c : atmost_count k (x ∷ xs) ≡ suc (atmost_count k xs) = grind (le) in
+        subst⁻¹ (RoutesTo k (x ∷ xs)) c (omega only rest.0, (le, rest.1), rest.2)
+    | inr lt ↦
+        let c : atmost_count k (x ∷ xs) ≡ 0 = grind (lt, atmost-count-zero k x xs lt r.0) in
+        subst⁻¹ (RoutesTo k (x ∷ xs)) c (omega, tt, lt)
+  ]
+
+pub belongs-count : (k : ℕ) (xs : List ℕ) → Rising xs → BelongsAt k xs (below_count k xs)
+belongs-count k [] _ = (omega, tt, tt)
+belongs-count k (x ∷ xs) r =
+  let split : (x < k) ⊎ (k ≤ x) = omega in
+  elim split [
+    | inl lt ↦
+        let rest = belongs-count k xs r.1 in
+        let c : below_count k (x ∷ xs) ≡ suc (below_count k xs) = grind (lt) in
+        subst⁻¹ (BelongsAt k (x ∷ xs)) c (omega only rest.0, (lt, rest.1), rest.2)
+    | inr le ↦
+        let c : below_count k (x ∷ xs) ≡ 0 = grind (le, below-count-zero k x xs le r.0) in
+        subst⁻¹ (BelongsAt k (x ∷ xs)) c (omega, tt, le)
+  ]
+
+pub atmost-count-snoc : (k x : ℕ) (xs : List ℕ) → atmost_count k (xs ++ [ x ]) ≡ atmost_count k xs + cond (leb x k) 1 0
+atmost-count-snoc k x [] = grind
+atmost-count-snoc k x (y ∷ ys) = grind (atmost-count-snoc k x ys)
+
+pub below-count-snoc : (k x : ℕ) (xs : List ℕ) → below_count k (xs ++ [ x ]) ≡ below_count k xs + cond (ltb x k) 1 0
+below-count-snoc k x [] = grind
+below-count-snoc k x (y ∷ ys) = grind (below-count-snoc k x ys)
+
+pub atmost-count-length : (k : ℕ) (xs : List ℕ) → atmost_count k xs ≤ length xs
+atmost-count-length _ [] = omega
+atmost-count-length k (x ∷ xs) = grind (atmost-count-length k xs)
+
+pub below-count-length : (k : ℕ) (xs : List ℕ) → below_count k xs ≤ length xs
+below-count-length _ [] = omega
+below-count-length k (x ∷ xs) = grind (below-count-length k xs)

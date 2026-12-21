@@ -75,6 +75,21 @@ abbrev pub Ascending : List ℕ → Type 0
 Ascending [] = ⊤
 Ascending (x ∷ xs) = Above x xs × Ascending xs
 
+-- No item is smaller than one before it.
+abbrev pub Rising : List ℕ → Type 0
+Rising [] = ⊤
+Rising (x ∷ xs) = AtLeast x xs × Rising xs
+
+-- How many items are at most `k`.
+abbrev pub atmost_count : ℕ → List ℕ → ℕ
+atmost_count _ [] = 0
+atmost_count k (x ∷ xs) = cond (leb x k) 1 0 + atmost_count k xs
+
+-- How many items are below `k`.
+abbrev pub below_count : ℕ → List ℕ → ℕ
+below_count _ [] = 0
+below_count k (x ∷ xs) = cond (ltb x k) 1 0 + below_count k xs
+
 -- `i` is where `key` belongs in `keys`: the keys before it are smaller, and the one at it isn't.
 abbrev pub BelongsAt : ℕ → List ℕ → ℕ → Type 0
 BelongsAt key keys i = (i ≤ length keys) × Below key (take i keys) × StartsAtLeast key (drop i keys)

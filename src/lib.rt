@@ -47,12 +47,9 @@ impl Leaf {
     fn get(&self, key: u64) -> Option<u64>
         ensures { result ≡ specs.find self.now key }
     {
-        let mut i = 0;
-        while i < self.keys.len() {
-            if self.keys[i] == key {
-                return Some(self.values[i]);
-            }
-            i += 1;
+        let i = count_below(&self.keys, key);
+        if i < self.keys.len() && self.keys[i] == key {
+            return Some(self.values[i]);
         }
         None
     }
@@ -587,13 +584,37 @@ fn one_more(count: usize) -> usize
 /// The leaf where `key` goes.
 #[total]
 fn route(seps: &Vec<u64>, key: u64) -> usize
+    requires { specs.Rising seps.now }
     ensures { specs.RoutesTo key seps.now result }
 {
+    // Counting, with no early exit, has no branch to mispredict, and the compiler can do it in vector registers.
+    let mut n = 0;
     let mut i = 0;
-    while i < seps.len() && seps[i] <= key {
+    while i < seps.len() {
+        if seps[i] <= key {
+            n += 1;
+        }
         i += 1;
     }
-    i
+    n
+}
+
+/// Where `key` belongs in `keys`, counted as in `route`. Only `get` uses it: for `insert`, `remove` and `range`,
+/// `search`'s early exit measured faster.
+#[total]
+fn count_below(keys: &Vec<u64>, key: u64) -> usize
+    requires { specs.Rising keys.now }
+    ensures { specs.BelongsAt key keys.now result }
+{
+    let mut n = 0;
+    let mut i = 0;
+    while i < keys.len() {
+        if keys[i] < key {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
 }
 
 /// Where `key` belongs in `keys`.

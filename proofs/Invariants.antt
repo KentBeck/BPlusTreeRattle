@@ -2,22 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
-    impl-Branch-range-given, impl-Leaf-get-given, impl-Leaf-range-given, route-given, search-given
-from Rattle.bplustree.specs use AtLeast, AtMost, Below, Node, between, entries_of, lookup, zip
+    impl-Branch-range-given, impl-Leaf-range-given, route-given, search-given, count_below-given
+from Rattle.bplustree.specs use AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?
-
--- Looking `key` up from position `i` on gives the same answer as looking it up in the whole leaf.
-abbrev pub impl-Leaf-get {𝓁} : impl-Leaf-get-given {𝓁, _}
-impl-Leaf-get = record {
-  loop-i = λ now. (now.i ≤ length now.fields_of-self.keys)
-    × (lookup now.fields_of-self.keys now.fields_of-self.values now.key
-        ≡ lookup (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values) now.key);
-  loop-i-measure = λ now. length now.fields_of-self.keys - now.i;
-}
 
 -- Every key before position `i` is smaller than `key`.
 abbrev pub search {𝓁} : search-given {𝓁, _}
@@ -38,8 +29,15 @@ impl-Leaf-range = record {
 -- Every separator before position `i` is at most `key`.
 abbrev pub route {𝓁} : route-given {𝓁, _}
 route = record {
-  loop-i = λ now. (now.i ≤ length now.seps.now) × AtMost now.key (take now.i now.seps.now);
+  loop-i = λ now. (now.i ≤ length now.seps.now) × (now.n ≤ now.i) × (now.n ≡ atmost_count now.key (take now.i now.seps.now));
   loop-i-measure = λ now. length now.seps - now.i;
+}
+
+-- How many keys before position `i` are below `key`.
+abbrev pub count_below {𝓁} : count_below-given {𝓁, _}
+count_below = record {
+  loop-i = λ now. (now.i ≤ length now.keys.now) × (now.n ≤ now.i) × (now.n ≡ below_count now.key (take now.i now.keys.now));
+  loop-i-measure = λ now. length now.keys - now.i;
 }
 
 -- What is found so far is what is in range in the children up to `i`.

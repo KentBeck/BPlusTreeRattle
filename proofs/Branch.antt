@@ -9,7 +9,7 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs use
     Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits, StartsAbove,
-    Stays, Under, Level, Even, top, Fits, AllFull, Full, Short, Pair, fill_at,
+    Stays, Under, Level, Even, Rising, top, Fits, AllFull, Full, Short, Pair, fill_at,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at, drop_next
 from Rattle.bplustree.crate.proofs.Entries use without-absent
@@ -692,6 +692,12 @@ pub fenced-allover : (lo : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo
 fenced-allover _ _ [] f = absurd f
 fenced-allover lo [] (c ∷ cs) f = subst⁻¹ (λ r. AllOver lo (c ∷ r)) f.1 (f.0, tt)
 fenced-allover lo (s ∷ ss) (c ∷ cs) f = (f.1, allover-lower s lo cs (fenced-allover s ss cs f.3) f.0)
+
+-- Fences don't go down, so neither do the separators.
+pub fenced-rising : (lo : ℕ) (seps : List ℕ) (cs : List Node) → Fenced lo seps cs → Rising seps
+fenced-rising _ _ [] f = absurd f
+fenced-rising _ [] (_ ∷ _) _ = tt
+fenced-rising lo (s ∷ ss) (c ∷ cs) f = (fenced-seps s ss cs f.3, fenced-rising s ss cs f.3)
 
 -- The separators and children before separator `h` are under it.
 pub fenced-left : (lo : ℕ) (seps : List ℕ) (cs : List Node) (h sep : ℕ) → Fenced lo seps cs

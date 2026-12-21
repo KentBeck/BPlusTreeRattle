@@ -167,11 +167,49 @@ fn time<M: Timed>(name: &str, keys: &Vec<u64>, n: u64) {
 }
 
 #[unconfined]
+fn lookups<M: Timed>(name: &str, keys: &Vec<u64>) {
+    let mut map = M::make();
+    for &k in keys.iter() {
+        map.put(k, k + 1);
+    }
+    let mut best: u64 = u64::MAX;
+    let mut pass = 0;
+    while pass < 10 {
+        let start = Instant::now();
+        let mut sum: u64 = 0;
+        for &k in keys.iter() {
+            sum = sum.wrapping_add(map.find(k).unwrap());
+        }
+        let nanos = start.elapsed().as_nanos() as u64;
+        assert!(sum > 0);
+        if nanos < best {
+            best = nanos;
+        }
+        pass += 1;
+    }
+    println!("{name:14} get      {:8} ns/op", best / (keys.len() as u64));
+}
+
+#[unconfined]
 fn main() {
     let n: u64 = match env::args().nth(1) {
         Some(text) => text.parse().unwrap(),
         None => 1_000_000,
     };
+    if env::args().nth(2).is_some_and(|mode| mode == "get") {
+        // `bench N get`: the fastest of ten passes of lookups, for this map and BTreeMap.
+        let keys = shuffled(n);
+        lookups::<BPlusTreeMap>("bplustree", &keys);
+        lookups::<BTreeMap<u64, u64>>("BTreeMap", &keys);
+        return;
+    }
+    if env::args().nth(2).is_some() {
+        // `bench N quick`: only this map and BTreeMap, with no check, for trying changes.
+        let keys = shuffled(n);
+        time::<BPlusTreeMap>("bplustree", &keys, n);
+        time::<BTreeMap<u64, u64>>("BTreeMap", &keys, n);
+        return;
+    }
     check::<BPlusTreeMap>("bplustree");
     check::<Down<Vec<u64>>>("arena-vec");
     check::<Linked<Vec<u64>>>("arena-vec-link");
