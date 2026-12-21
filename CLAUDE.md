@@ -53,8 +53,8 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 | 4 | Any depth: recursion with a size measure, splits move up, a new root | Done |
 | 5 | `remove` on the tree, without rebalancing | Done in step 4 |
 | 6 | `range` on the tree: start at `lo`'s leaf and stop past `hi` | Done: each branch routes `lo` and stops at the first separator not below `hi`; the fences show that the skipped children hold nothing in range |
-| 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | Done. Nodes have a ghost `height`, and every branch's children are `Even`; `insert`/`remove` keep heights (`Tall`). After `remove`, `rebalance` merges an underfull child with a neighbour (`merge_nodes`: merge, then split again if too full, which does the work of borrowing), and `lift` shrinks the root. Every branch's children are `Full`: at least 4 entries or children each, unless there is only one. |
-| 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | |
+| 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | Done. Nodes have a ghost `height`, and every branch's children are `Even`; `insert`/`remove` keep heights (`Tall`). After `remove`, `rebalance` merges an underfull child with a neighbour (`merge_nodes`: merge, then split again if too full, which does the work of borrowing), and `lift` shrinks the root. Every branch's children are `Full`: at least 32 entries or children each (4 until step 8), unless there is only one. |
+| 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | 8a done: `bench/` (`bazel run //bench -- [N]`). 8b done: nodes hold 32 to 64. Measured on 1M shuffled keys, best of 5: size is the big lever (8 → 64 cut every operation by more than half), and linear search beats binary search at sizes 8 to 128, so the scans stay. |
 | 9 | Generic `K: Ord` and `V`; a cursor or iterator for `range` | |
 
 Tests check `len` after every `insert` and `remove`.

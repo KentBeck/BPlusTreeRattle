@@ -62,21 +62,21 @@ from native.List use take-append-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, take_at
 from Rattle.bplustree.crate.needs use
     impl-Node-get-in_bounds-value-goal, impl-Node-get-get-in-Branch-smaller-goal, impl-Node-get-returns-goal,
-    impl-Node-insert-returns-then-len-gt8-clause-stays-goal, impl-Node-insert-returns-clause-stays-goal,
+    impl-Node-insert-returns-then-len-gt64-clause-stays-goal, impl-Node-insert-returns-clause-stays-goal,
     impl-Node-remove-returns-clause-stays-goal,
     impl-Branch-insert-in_bounds-value-goal, impl-Branch-insert-invariant_of-self-goal,
     impl-Branch-insert-returns-clause-was-goal, impl-Branch-insert-returns-clause-puts-goal,
     impl-Branch-insert-returns-clause-grows-goal, impl-Branch-insert-returns-clause-stays-goal,
     new_root-invariant_of-result-goal, new_root-returns-goal,
     impl-Branch-insert-split_branch-sep-requires-goal, impl-Branch-insert-invariant_of-self-2-goal,
-    impl-Branch-insert-returns-then-len-gt8-clause-was-goal, impl-Branch-insert-returns-then-len-gt8-clause-puts-goal,
-    impl-Branch-insert-returns-then-len-gt8-clause-grows-goal, impl-Branch-insert-returns-then-len-gt8-clause-stays-goal,
+    impl-Branch-insert-returns-then-len-gt64-clause-was-goal, impl-Branch-insert-returns-then-len-gt64-clause-puts-goal,
+    impl-Branch-insert-returns-then-len-gt64-clause-grows-goal, impl-Branch-insert-returns-then-len-gt64-clause-stays-goal,
     split_branch-invariant_of-result-goal, split_branch-returns-clause-fenced-goal,
     split_branch-returns-clause-parts-goal, split_branch-returns-clause-narrower-goal,
     split_branch-returns-clause-fence-goal, split_branch-returns-clause-even-goal,
     split_branch-returns-clause-tall-goal, impl-Leaf-merge-invariant_of-self-goal, impl-Leaf-merge-returns-goal,
     impl-Branch-merge-invariant_of-self-goal, impl-Branch-merge-returns-clause-all-goal,
-    impl-Branch-merge-returns-clause-narrower-goal, impl-Leaf-absorb-returns-then-len-gt8-clause-fits-goal,
+    impl-Branch-merge-returns-clause-narrower-goal, impl-Leaf-absorb-returns-then-len-gt64-clause-fits-goal,
     merge_children-merge_nodes-split-requires-goal, merge_children-returns-clause-fenced-goal,
     merge_children-returns-clause-even-goal, merge_children-returns-clause-all-goal,
     merge_children-returns-clause-narrower-goal, lift-returns-goal,
@@ -85,7 +85,7 @@ from Rattle.bplustree.crate.needs use
     impl-Branch-remove-rebalance-requires-goal, impl-Branch-remove-returns-clause-was-goal,
     impl-Branch-remove-returns-clause-takes-goal, impl-Branch-remove-returns-clause-shrinks-goal,
     impl-Branch-remove-returns-clause-stays-goal, rebalance-returns-clause-full-goal, rebalance-in_bounds-value-goal,
-    rebalance-merge_children-requires-goal, rebalance-merge_children-then-j-gt0-requires-goal, impl-Branch-absorb-returns-then-len-gt8-clause-fills-goal, impl-Branch-insert-returns-then-len-gt8-clause-fills-goal,
+    rebalance-merge_children-requires-goal, rebalance-merge_children-then-j-gt0-requires-goal, impl-Branch-absorb-returns-then-len-gt64-clause-fills-goal, impl-Branch-insert-returns-then-len-gt64-clause-fills-goal,
     impl-Branch-range-in_bounds-value-goal, impl-Branch-range-loop-i-init-goal,
     impl-Branch-range-in_bounds-value-3-goal, impl-Branch-range-loop-i-preserved-goal,
     impl-Branch-range-returns-goal
@@ -525,8 +525,8 @@ impl-Node-get-returns known = elim known.match-self.branch [
           way.invariant_of-branch.fenced way.route-j.ensures.value found)
 ]
 
-pub impl-Node-insert-returns-then-len-gt8-clause-stays {𝓁} : impl-Node-insert-returns-then-len-gt8-clause-stays-goal {𝓁}
-impl-Node-insert-returns-then-len-gt8-clause-stays known =
+pub impl-Node-insert-returns-then-len-gt64-clause-stays {𝓁} : impl-Node-insert-returns-then-len-gt64-clause-stays-goal {𝓁}
+impl-Node-insert-returns-then-len-gt64-clause-stays known =
   let key = known.args.key in
   let l = known.in-Leaf.field-0 in
   let m = known.borrow-insert.new in
@@ -953,7 +953,7 @@ impl-Branch-insert-split_branch-sep-requires known =
         let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
         subst⁻¹ Full children2 (full-set cs j c x known.invariant_of-self.full found g)
   ] in
-  (grind (known.if-len-gt8.is, known.len.ensures.value, fenced-length 0 ms.self-seps ms.self-children after.0), after.0,
+  (grind (known.if-len-gt64.is, known.len.ensures.value, fenced-length 0 ms.self-seps ms.self-children after.0), after.0,
    high.0, fullb)
 
 pub impl-Branch-insert-invariant_of-self {𝓁} : impl-Branch-insert-invariant_of-self-goal {𝓁}
@@ -963,8 +963,8 @@ impl-Branch-insert-invariant_of-self known =
     full = known.split_branch-sep.ensures.full;
   }
 
-pub impl-Branch-insert-returns-then-len-gt8-clause-was {𝓁} : impl-Branch-insert-returns-then-len-gt8-clause-was-goal {𝓁}
-impl-Branch-insert-returns-then-len-gt8-clause-was known =
+pub impl-Branch-insert-returns-then-len-gt64-clause-was {𝓁} : impl-Branch-insert-returns-then-len-gt64-clause-was-goal {𝓁}
+impl-Branch-insert-returns-then-len-gt64-clause-was known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
@@ -1019,8 +1019,8 @@ impl-Branch-insert-returns-then-len-gt8-clause-was known =
   ] in
   grind (known.insert-was.ensures.was, it.is, fenced-find 0 key S cs j c f route found)
 
-pub impl-Branch-insert-returns-then-len-gt8-clause-puts {𝓁} : impl-Branch-insert-returns-then-len-gt8-clause-puts-goal {𝓁}
-impl-Branch-insert-returns-then-len-gt8-clause-puts known =
+pub impl-Branch-insert-returns-then-len-gt64-clause-puts {𝓁} : impl-Branch-insert-returns-then-len-gt64-clause-puts-goal {𝓁}
+impl-Branch-insert-returns-then-len-gt64-clause-puts known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
@@ -1076,8 +1076,8 @@ impl-Branch-insert-returns-then-len-gt8-clause-puts known =
   grind (known.end-self, known.split_branch-sep.ensures.parts, after.1, known.insert-was.ensures.puts, it.is,
     fenced-put 0 key known.args.value S cs j c f route found)
 
-pub impl-Branch-insert-returns-then-len-gt8-clause-grows {𝓁} : impl-Branch-insert-returns-then-len-gt8-clause-grows-goal {𝓁}
-impl-Branch-insert-returns-then-len-gt8-clause-grows known =
+pub impl-Branch-insert-returns-then-len-gt64-clause-grows {𝓁} : impl-Branch-insert-returns-then-len-gt64-clause-grows-goal {𝓁}
+impl-Branch-insert-returns-then-len-gt64-clause-grows known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
@@ -1134,8 +1134,8 @@ impl-Branch-insert-returns-then-len-gt8-clause-grows known =
         (length (joined x res.1)) after.2 known.insert-was.ensures.grows in
   grind (size, known.end-self, known.split_branch-sep.ensures.parts, lengths, it.is)
 
-pub impl-Branch-insert-returns-then-len-gt8-clause-stays {𝓁} : impl-Branch-insert-returns-then-len-gt8-clause-stays-goal {𝓁}
-impl-Branch-insert-returns-then-len-gt8-clause-stays known =
+pub impl-Branch-insert-returns-then-len-gt64-clause-stays {𝓁} : impl-Branch-insert-returns-then-len-gt64-clause-stays-goal {𝓁}
+impl-Branch-insert-returns-then-len-gt64-clause-stays known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
@@ -1189,7 +1189,7 @@ impl-Branch-insert-returns-then-len-gt8-clause-stays known =
              (branch-stays-set key S cs j c x found child)))
   ] in
   let up = known.split_branch-sep.result in
-  let lower = branch_node known.borrow-split_branch.new known.borrow-split_branch-then-len-gt8.new in
+  let lower = branch_node known.borrow-split_branch.new known.borrow-split_branch-then-len-gt64.new in
   let stays : Stays key (branch_node S cs) (glue lower up.0 up.1) =
         stays-narrower key (branch_node S cs) (branch_node ms.self-seps ms.self-children) (glue lower up.0 up.1)
           after.3 known.split_branch-sep.ensures.narrower in
@@ -1540,8 +1540,8 @@ impl-Branch-merge-returns-clause-narrower known =
 
 -- merge_nodes
 
-pub impl-Leaf-absorb-returns-then-len-gt8-clause-fits {𝓁} : impl-Leaf-absorb-returns-then-len-gt8-clause-fits-goal {𝓁}
-impl-Leaf-absorb-returns-then-len-gt8-clause-fits known =
+pub impl-Leaf-absorb-returns-then-len-gt64-clause-fits {𝓁} : impl-Leaf-absorb-returns-then-len-gt64-clause-fits-goal {𝓁}
+impl-Leaf-absorb-returns-then-len-gt64-clause-fits known =
   let l = known.args.self.old in
   let r = known.in-Leaf.field-0 in
   let a = known.args.self.new in
@@ -1974,8 +1974,8 @@ impl-Leaf-split-returns-clause-halves known =
     zip-length (take h it.keys) (take h it.values) lens,
     zip-length it.keys it.values known.invariant_of-self.same_length, known.half.is, known.len.ensures.value, lengths)
 
-pub impl-Branch-insert-returns-then-len-gt8-clause-fills {𝓁} : impl-Branch-insert-returns-then-len-gt8-clause-fills-goal {𝓁}
-impl-Branch-insert-returns-then-len-gt8-clause-fills known =
+pub impl-Branch-insert-returns-then-len-gt64-clause-fills {𝓁} : impl-Branch-insert-returns-then-len-gt64-clause-fills-goal {𝓁}
+impl-Branch-insert-returns-then-len-gt64-clause-fills known =
   let it = known.fields_of-self in
   let key = known.args.key in
   let j = known.route-j.result in
@@ -2029,12 +2029,12 @@ impl-Branch-insert-returns-then-len-gt8-clause-fills known =
              (branch-stays-set key S cs j c x found child)))
   ] in
   let n = fenced-length 0 ms.self-seps ms.self-children after.0 in
-  grind (known.end-self, known.split_branch-sep.ensures.halves, known.if-len-gt8.is, known.len.ensures.value, n)
+  grind (known.end-self, known.split_branch-sep.ensures.halves, known.if-len-gt64.is, known.len.ensures.value, n)
 
-pub impl-Branch-absorb-returns-then-len-gt8-clause-fills {𝓁} : impl-Branch-absorb-returns-then-len-gt8-clause-fills-goal {𝓁}
-impl-Branch-absorb-returns-then-len-gt8-clause-fills known =
+pub impl-Branch-absorb-returns-then-len-gt64-clause-fills {𝓁} : impl-Branch-absorb-returns-then-len-gt64-clause-fills-goal {𝓁}
+impl-Branch-absorb-returns-then-len-gt64-clause-fills known =
   let it = known.fields_of-self in
-  grind (known.end-self, known.split_branch-s.ensures.halves, known.if-len-gt8.is, known.len.ensures.value,
+  grind (known.end-self, known.split_branch-s.ensures.halves, known.if-len-gt64.is, known.len.ensures.value,
     fenced-length 0 it.seps it.children known.invariant_of-self.fenced)
 
 pub split_branch-returns-clause-full {𝓁} : split_branch-returns-clause-full-goal {𝓁}
@@ -2110,8 +2110,8 @@ merge_children-returns-clause-full known =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
   let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
   let pr = known.requires.3 in
-  let fa3 : 3 ≤ a.fill = omega only (pr.2, fill-at C i a fa) in
-  let fb3 : 3 ≤ b.fill = omega only (pr.3, fill-at C (suc i) b fb) in
+  let fa3 : 31 ≤ a.fill = omega only (pr.2, fill-at C i a fa) in
+  let fb3 : 31 ≤ b.fill = omega only (pr.3, fill-at C (suc i) b fb) in
   elim known.match-split.branch [
     | inl way ↦
         let sp = way.in-Some.field-0 in
@@ -2223,7 +2223,7 @@ rebalance-returns-clause-full known =
   let j = known.args.j in
   let c = known.element-value.value in
   let found : get_elem? C j ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
-  elim known.if-fill-lt4.branch [
+  elim known.if-fill-lt32.branch [
     | inl way ↦ elim way.if-j-len.branch [
         | inl w ↦ w.merge_children.ensures.full
         | inr w ↦ elim w.if-j-gt0.branch [
@@ -2234,7 +2234,7 @@ rebalance-returns-clause-full known =
       ]
     | inr way ↦
         subst⁻¹ Full way.end-children
-          (short-full C j known.requires.3 (omega only (way.if-fill-lt4.is, known.fill.ensures.value, fill-at C j c found)))
+          (short-full C j known.requires.3 (omega only (way.if-fill-lt32.is, known.fill.ensures.value, fill-at C j c found)))
   ]
 
 pub rebalance-in_bounds-value {𝓁} : rebalance-in_bounds-value-goal {𝓁}
