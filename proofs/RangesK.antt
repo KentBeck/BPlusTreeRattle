@@ -5,8 +5,8 @@ from RattleGenerated.Prelude use List, Some, [], cond, drop, length, refl, take,
 from native.List use get_elem?, take-append-drop
 from std.Path use ap, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
-from Rattle.bplustree.specs.Keyed use Keys, Above, Ascending, AtLeast, Below, StartsAtLeast, between, zip
-from Rattle.bplustree.crate.proofs.Keys use Laws, leb-of-lt, ltb-of-le
+from Rattle.bplustree.specs.Keyed use Keys, Above, Ascending, AtLeast, Below, StartsAtLeast, between, keys_of, until, zip
+from Rattle.bplustree.crate.proofs.Keys use Laws, leb-of-le, leb-of-lt, ltb-of-le
 from Rattle.bplustree.crate.proofs.EntriesK use zip-append
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
@@ -47,6 +47,26 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
       ∙ ap (λ l. between O lo hi (zip (take s ks ++ drop s ks) l)) (sym (take-append-drop s vs))
       ∙ ap (between O lo hi) (zip-append L (take s ks) (take s vs) (drop s ks) (drop s vs) lens)
       ∙ between-past-below lo hi (take s ks) (take s vs) (zip (drop s ks) (drop s vs)) below lens
+
+
+    -- Nothing is below `hi` once the keys reach it.
+    pub until-none-above : (hi : K) (xs : List K) (ws : List V) → AtLeast O hi xs → until O hi (zip xs ws) ≡ []
+    until-none-above _ [] _ _ = refl
+    until-none-above _ (_ ∷ _) [] _ = refl
+    until-none-above hi (x ∷ xs) (w ∷ ws) at = grind (until-none-above hi xs ws at.1, ltb-of-le L x hi at.0)
+
+    pub until-atleast : (hi : K) (l : List (K × V)) → AtLeast O hi (keys_of l) → until O hi l ≡ []
+    until-atleast _ [] _ = refl
+    until-atleast hi (e ∷ l) at = grind (until-atleast hi l at.1, ltb-of-le L e.0 hi at.0)
+
+    pub until-append : (hi : K) (a b : List (K × V)) → until O hi (a ++ b) ≡ until O hi a ++ until O hi b
+    until-append _ [] _ = refl
+    until-append hi (e ∷ a) b = grind (until-append hi a b)
+
+    -- Past `lo`, a range is everything below `hi`.
+    pub between-until : (lo hi : K) (xs : List (K × V)) → AtLeast O lo (keys_of xs) → between O lo hi xs ≡ until O hi xs
+    between-until _ _ [] _ = refl
+    between-until lo hi (x ∷ xs) at = grind (between-until lo hi xs at.1, leb-of-le L lo x.0 at.0)
 
 mod _ {K V : Type 0} where
   pub zip-nil-right : (xs : List K) → zip {V = V} xs [] ≡ []

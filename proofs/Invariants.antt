@@ -16,6 +16,7 @@ from Rattle.bplustree.contracts use Rung-read, Branch-Value, Branch-cases, Branc
 from RattleGenerated.Logic use cons, nil
 from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from Rattle.bplustree.specs use leaf_node
+from Rattle.bplustree.specs use until
 from RattleDescriptions.Function use no_ends
 from RattleDescriptions.Reader use Member, Reader, Readers, member_at, mutually
 from RattleDescriptions.Rings use Each, Leaf
@@ -50,14 +51,14 @@ impl-BPlusTreeMap-V-range _ = record {
 abbrev pub impl-Iterator-for-Range-a-V-next {𝓁} : (generics : _) → impl-Iterator-for-Range-a-V-next-given {𝓁, _} generics
 impl-Iterator-for-Range-a-V-next _ = record {
   loop-i = λ now.
-    (between 0 now.fields_of-self.hi (drop now.fields_of-self.i now.fields_of-self.leaf.now ++ trail now.fields_of-self.stack)
-      ≡ between 0 now.fields_of-self-initial.hi
+    (until now.fields_of-self.hi (drop now.fields_of-self.i now.fields_of-self.leaf.now ++ trail now.fields_of-self.stack)
+      ≡ until now.fields_of-self-initial.hi
           (drop now.fields_of-self-initial.i now.fields_of-self-initial.leaf.now ++ trail now.fields_of-self-initial.stack))
     × (now.fields_of-self.hi ≡ now.fields_of-self-initial.hi)
     × Capped None now.fields_of-self.stack
     × BelowCap (cap_of None now.fields_of-self.stack) (keys_of now.fields_of-self.leaf.now);
   loop-node = λ now.
-    (between 0 now.fields_of-self.hi (now.node.now.all ++ trail now.fields_of-self.stack) ≡ now.args.self.old)
+    (until now.fields_of-self.hi (now.node.now.all ++ trail now.fields_of-self.stack) ≡ now.args.self.old)
     × (now.fields_of-self.hi ≡ now.fields_of-self-initial.hi)
     × Capped None now.fields_of-self.stack
     × UnderCap (cap_of None now.fields_of-self.stack) now.node.now;

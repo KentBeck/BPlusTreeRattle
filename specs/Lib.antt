@@ -11,7 +11,7 @@ from RattleOwnership.References use RefValue
 pub use Rattle.core.specs.Traits.Iterator as iter
 from Rattle.bplustree.specs.Keyed use nat_keys
 from Rattle.bplustree.specs.Keyed use
-    Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast, Ascending as KAscending, Rising as KRising, atmost_count as Katmost_count, below_count as Kbelow_count, BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as KRoutesTo, BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, zip as Kzip, find as Kfind, put as Kput, without as Kwithout, shrunk as Kshrunk, between as Kbetween, grown as Kgrown, lookup as Klookup, keys_of as Kkeys_of, leaf_node as Kleaf_node, entries_of as Kentries_of, marks_of as Kmarks_of, sizes as Ksizes, top as Ktop, branch_node as Kbranch_node, Level as KLevel, Even as KEven, Tall as KTall, Over as KOver, Under as KUnder, Fenced as KFenced, Stays as KStays, glue as Kglue, joined as Kjoined, Narrower as KNarrower, Splits as KSplits, AllFull as KAllFull, Full as KFull, fill_at as Kfill_at, Short as KShort, Pair as KPair, Grows as KGrows, Merged as KMerged, Fits as KFits, Rung as KRung, trail as Ktrail, AllUnder as KAllUnder, CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now as Kboth_now, UnderCap as KUnderCap, cap_after as Kcap_after
+    Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast, Ascending as KAscending, Rising as KRising, atmost_count as Katmost_count, below_count as Kbelow_count, BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as KRoutesTo, BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, zip as Kzip, find as Kfind, put as Kput, without as Kwithout, shrunk as Kshrunk, between as Kbetween, until as Kuntil, grown as Kgrown, lookup as Klookup, keys_of as Kkeys_of, leaf_node as Kleaf_node, entries_of as Kentries_of, marks_of as Kmarks_of, sizes as Ksizes, top as Ktop, branch_node as Kbranch_node, Level as KLevel, Even as KEven, Tall as KTall, Over as KOver, Under as KUnder, Fenced as KFenced, Stays as KStays, glue as Kglue, joined as Kjoined, Narrower as KNarrower, Splits as KSplits, AllFull as KAllFull, Full as KFull, fill_at as Kfill_at, Short as KShort, Pair as KPair, Grows as KGrows, Merged as KMerged, Fits as KFits, Rung as KRung, trail as Ktrail, AllUnder as KAllUnder, CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now as Kboth_now, UnderCap as KUnderCap, cap_after as Kcap_after
 pub use Rattle.core.specs.Traits.Iterator.Remaining as remaining
 
 -- A map is the list of its entries, (key, value), whose keys ascend.
@@ -111,6 +111,10 @@ mod _ {V : Type 0} where
   -- The entries whose keys are at least `lo` and below `hi`, in order.
   abbrev pub between : ℕ → ℕ → List (ℕ × V) → List (ℕ × V)
   between = Kbetween nat_keys
+
+  -- The entries whose keys are below `hi`, in order.
+  abbrev pub until : ℕ → List (ℕ × V) → List (ℕ × V)
+  until = Kuntil nat_keys
 
   -- How long a map of length `n` is after a put whose key had the value `was`.
   abbrev pub grown : Option V → ℕ → ℕ

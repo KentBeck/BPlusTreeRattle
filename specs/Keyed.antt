@@ -278,6 +278,11 @@ mod _ {K : Type 0} (O : Keys K) where
     between _ _ [] = []
     between lo hi (e ∷ rest) = cond (O.leb lo e.0 && O.ltb e.0 hi) (e ∷ between lo hi rest) (between lo hi rest)
 
+    -- The entries whose keys are below `hi`, in order.
+    abbrev pub until : K → List (K × V) → List (K × V)
+    until _ [] = []
+    until hi (e ∷ rest) = cond (O.ltb e.0 hi) (e ∷ until hi rest) (until hi rest)
+
     -- The value of `key` in parallel lists of keys and values.
     abbrev pub lookup : List K → List V → K → Option V
     lookup [] _ _ = None

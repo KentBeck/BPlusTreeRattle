@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use
 from native.List use get_elem?, take-append-drop
 from std.Path use ap, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
-from Rattle.bplustree.specs use Above, Ascending, AtLeast, Below, StartsAtLeast, between, zip
+from Rattle.bplustree.specs use Above, Ascending, AtLeast, Below, StartsAtLeast, between, keys_of, until, zip
 from Rattle.bplustree.crate.proofs.Entries use zip-append
 from Rattle.bplustree.crate.proofs.Keys use nat_laws
 use Rattle.bplustree.crate.proofs.RangesK as G
@@ -42,3 +42,15 @@ mod _ {V : Type 0} where
   pub zip-drop-next : (i k : ℕ) (v : V) (ks : List ℕ) (vs : List V) → get_elem? ks i ≡ Some k → get_elem? vs i ≡ Some v
       → zip (drop i ks) (drop i vs) ≡ (k, v) ∷ zip (drop (i + 1) ks) (drop (i + 1) vs)
   zip-drop-next = G.zip-drop-next
+
+  pub until-none-above : (hi : ℕ) (xs : List ℕ) (ws : List V) → AtLeast hi xs → until hi (zip xs ws) ≡ []
+  until-none-above = G.until-none-above nat_laws
+
+  pub until-atleast : (hi : ℕ) (l : List (ℕ × V)) → AtLeast hi (keys_of l) → until hi l ≡ []
+  until-atleast = G.until-atleast nat_laws
+
+  pub until-append : (hi : ℕ) (a b : List (ℕ × V)) → until hi (a ++ b) ≡ until hi a ++ until hi b
+  until-append = G.until-append nat_laws
+
+  pub between-until : (lo hi : ℕ) (xs : List (ℕ × V)) → AtLeast lo (keys_of xs) → between lo hi xs ≡ until hi xs
+  between-until = G.between-until nat_laws

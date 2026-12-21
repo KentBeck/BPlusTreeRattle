@@ -350,7 +350,7 @@ pub struct Range<'a, V> {
 /// Contracts see a cursor as the entries it has left.
 impl<'a, V> Model for Range<'a, V> {
     ghost Value = { List (ℕ × V) };
-    ghost Range = { λ stack leaf i hi. specs.between 0 hi (drop i leaf.now ++ specs.trail stack) };
+    ghost Range = { λ stack leaf i hi. specs.until hi (drop i leaf.now ++ specs.trail stack) };
 }
 
 impl<'a, V: Drop> Iterator for Range<'a, V> {

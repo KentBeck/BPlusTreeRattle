@@ -9,10 +9,11 @@ from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs use
     Ascending, StartsAtLeast, BelongsAt, between, zip, AllUnder, AtLeast, AtMost, Below, BelowCap, CapOK, Capped, Past, Fenced, Node, RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after,
     cap_of, entries_of, keys_of, trail
+from Rattle.bplustree.specs use until
 from Rattle.bplustree.crate.proofs.Branch use
     allunder-drop, atmost-drop, entries-take-drop, entries-take-next, fenced-length, fenced-view, under-branch
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
-from Rattle.bplustree.crate.proofs.Ranges use between-none-above, zip-drop-next, atleast-from, atleast-from-above, between-from
+from Rattle.bplustree.crate.proofs.Ranges use between-until, until-append, until-atleast, until-none-above, zip-drop-next, atleast-from, atleast-from-above, between-from
 from Rattle.bplustree.crate.proofs.Branch use between-atleast, between-append, keys-zip, keys-append, atleast-join, atleast-lower, fenced-atleast
 from Rattle.bplustree.crate.proofs.Sorted use ascending-drop
 from native.List use lengths
@@ -135,14 +136,10 @@ mod _ {V : Type 0} where
   pub leaf-done : (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → length ks ≤ i → drop i (zip ks vs) ≡ []
   leaf-done i ks vs same le = drop-past i (zip ks vs) (grind (length-zip ks vs same, le))
 
-  pub between-lo-zero : (lo hi : ℕ) (xs : List (ℕ × V)) → AtLeast lo (keys_of xs) → between lo hi xs ≡ between 0 hi xs
-  between-lo-zero _ _ [] _ = refl
-  between-lo-zero lo hi (x ∷ xs) at = grind (between-lo-zero lo hi xs at.1, at.0)
-
   -- From where `lo` belongs in a leaf, every entry left, and every entry after the leaf, is at least `lo`.
   pub leaf-start : (lo hi i : ℕ) (ks : List ℕ) (vs : List V) (rest : List (ℕ × V)) → length ks ≡ length vs
       → Ascending ks → BelongsAt lo ks i → AtLeast lo (keys_of rest)
-      → between lo hi (zip ks vs ++ rest) ≡ between 0 hi (drop i (zip ks vs) ++ rest)
+      → between lo hi (zip ks vs ++ rest) ≡ until hi (drop i (zip ks vs) ++ rest)
   leaf-start lo hi i ks vs rest same asc belongs after =
     let lens : length (take i ks) ≡ length (take i vs) = grind (lengths, same) in
     let left = between-from lo hi i ks vs belongs.1 lens in
@@ -153,7 +150,7 @@ mod _ {V : Type 0} where
           grind (keys-append (drop i (zip ks vs)) rest, dropped, keys, atleast-join lo (drop i ks) (keys_of rest) from after) in
     between-append lo hi (zip ks vs) rest
       ∙ grind (left, dropped, between-append lo hi (drop i (zip ks vs)) rest)
-      ∙ between-lo-zero lo hi (drop i (zip ks vs) ++ rest) all
+      ∙ between-until lo hi (drop i (zip ks vs) ++ rest) all
 
   -- ---- Going down into the first child of a level popped from the stack
 
@@ -188,18 +185,18 @@ mod _ {V : Type 0} where
   -- The next entry of a leaf, when its key is below `hi`, is the first thing left in range.
   pub leaf-next : (hi i k : ℕ) (v : V) (ks : List ℕ) (vs : List V) (rest : List (ℕ × V)) → get_elem? ks i ≡ Some k
       → get_elem? vs i ≡ Some v → k < hi
-      → between 0 hi (drop i (zip ks vs) ++ rest) ≡ (k, v) ∷ between 0 hi (drop (i + 1) (zip ks vs) ++ rest)
+      → until hi (drop i (zip ks vs) ++ rest) ≡ (k, v) ∷ until hi (drop (i + 1) (zip ks vs) ++ rest)
   leaf-next hi i k v ks vs rest at_k at_v lt =
     grind (drop-zip i ks vs, zip-drop-next i k v ks vs at_k at_v, drop-zip (i + 1) ks vs, lt)
 
   -- At a key not below `hi`, with every key after the leaf at least `hi`, nothing is left in range.
   pub leaf-stop : (hi i k : ℕ) (ks : List ℕ) (vs : List V) (rest : List (ℕ × V)) → Ascending ks
-      → get_elem? ks i ≡ Some k → hi ≤ k → AtLeast hi (keys_of rest) → between 0 hi (drop i (zip ks vs) ++ rest) ≡ []
+      → get_elem? ks i ≡ Some k → hi ≤ k → AtLeast hi (keys_of rest) → until hi (drop i (zip ks vs) ++ rest) ≡ []
   leaf-stop hi i k ks vs rest asc at_k le after =
     let starts : StartsAtLeast hi (drop i ks) = subst⁻¹ (StartsAtLeast hi) (drop_next ks i at_k) le in
     let atl : AtLeast hi (drop i ks) = atleast-from hi (drop i ks) (ascending-drop i ks asc) starts in
-    between-append 0 hi (drop i (zip ks vs)) rest
-      ∙ grind (drop-zip i ks vs, between-none-above 0 hi (drop i ks) (drop i vs) atl, between-atleast 0 hi rest after)
+    until-append hi (drop i (zip ks vs)) rest
+      ∙ grind (drop-zip i ks vs, until-none-above hi (drop i ks) (drop i vs) atl, until-atleast hi rest after)
 
   -- ---- Everything on the stack is past the innermost cap
 

@@ -75,6 +75,7 @@ from Rattle.bplustree.crate.needs use
 from Rattle.bplustree.crate.proofs.Branch use
     ascending-below-at, ascending-take, atmost-snoc, keys-zip, startsabove-at, startsabove-end
 from Rattle.bplustree.specs use AtMost, keys_of
+from Rattle.bplustree.specs use until
 from RattleGenerated.Prelude use ◌++◌
 from Rattle.bplustree.crate.proofs.Entries use zip-append, zip-length
 from native.List use take-append-drop
@@ -2309,7 +2310,7 @@ impl-Iterator-for-Range-a-V-next-returns-then-key-hi _ known =
   let above = stop-above (cap_of None S) k hi (keys_of (trail S)) bc le (trail-past None S inv.2) in
   let stop = leaf-stop hi i k it.keys it.values (trail S) known.invariant_of-leaf.ascending at_k le above in
   let done = leaf-done (length it.keys) it.keys it.values same (omega) in
-  let now_is : between 0 hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (known.fields_of-leaf.is, stop) in
+  let now_is : until hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (known.fields_of-leaf.is, stop) in
   record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ now_is,
     known.end-self ∙ grind (known.clear.ensures.empties, known.len-i.ensures.value, known.fields_of-leaf.is, done)) }
 
@@ -2326,9 +2327,9 @@ impl-Iterator-for-Range-a-V-next-returns-then-i-len _ known =
         (grind (known.if-key-hi.is)) in
   let leaf = known.loop-i.self-leaf.now in
   let S = known.loop-i.self-stack in
-  let now_is : between 0 hi (drop i leaf ++ trail S) ≡ (k, v) ∷ between 0 hi (drop (i + 1) leaf ++ trail S) =
+  let now_is : until hi (drop i leaf ++ trail S) ≡ (k, v) ∷ until hi (drop (i + 1) leaf ++ trail S) =
         grind (known.fields_of-leaf.is, step) in
-  let after : known.args.self.new ≡ between 0 hi (drop (i + 1) leaf ++ trail S) = grind (known.end-self) in
+  let after : known.args.self.new ≡ until hi (drop (i + 1) leaf ++ trail S) = grind (known.end-self) in
   record { lower = known.fields_of-self.is ∙ sym inv.0 ∙ now_is ∙ ap (λ t. (k, v) ∷ t) (sym after) }
 
 pub impl-Iterator-for-Range-a-V-next-returns-in-None {𝓁} : impl-Iterator-for-Range-a-V-next-returns-in-None-goal {𝓁}
@@ -2340,7 +2341,7 @@ impl-Iterator-for-Range-a-V-next-returns-in-None _ known =
   let hi = known.fields_of-self.hi in
   let nothing : S ≡ [] = grind (known.pop.ensures.some, known.in-None.is) in
   let done = leaf-done i it.keys it.values known.invariant_of-leaf.same_length (grind (known.if-i-len.is, known.len.ensures.value)) in
-  let empty_now : between 0 hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (nothing, done, known.fields_of-leaf.is) in
+  let empty_now : until hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (nothing, done, known.fields_of-leaf.is) in
   record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ empty_now,
     known.end-self ∙ grind (known.pop.ensures.rest, nothing, done, known.fields_of-leaf.is)) }
 
@@ -2391,9 +2392,9 @@ impl-Iterator-for-Range-a-V-next-loop-node-init g known =
   let done = leaf-done i it.keys it.values known.invariant_of-leaf.same_length (grind (known.if-i-len.is, known.len.ensures.value)) in
   let tr : c.all ++ trail (S2 ++ pushed ∷ []) ≡ drop i known.loop-i.self-leaf.now ++ trail S =
         grind (trail-snoc S2 pushed, append_assoc, enter.3, trail-snoc S2 r, split, done, known.fields_of-leaf.is) in
-  subst⁻¹ (λ T. (between 0 hi (c.all ++ trail T) ≡ known.args.self.old)
+  subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
       × (hi ≡ hi) × Capped None T × UnderCap (cap_of None T) c) stack_is
-    (ap (between 0 hi) tr ∙ inv.0 ∙ sym known.fields_of-self.is, inv.1, capped-snoc None S2 pushed un.0 enter.0 enter.1,
+    (ap (until hi) tr ∙ inv.0 ∙ sym known.fields_of-self.is, inv.1, capped-snoc None S2 pushed un.0 enter.0 enter.1,
       subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S2 pushed) enter.2)
 
 pub impl-Iterator-for-Range-a-V-next-loop-node-preserved {𝓁} : impl-Iterator-for-Range-a-V-next-loop-node-preserved-goal {𝓁}
@@ -2417,9 +2418,9 @@ impl-Iterator-for-Range-a-V-next-loop-node-preserved g known =
   let tr : c.all ++ trail (S ++ pushed ∷ []) ≡ (branch_node seps cs).all ++ trail S =
         grind (trail-snoc S pushed, append_assoc, entries-first cs c found) in
   let child = cap-child cap 0 seps cs 0 c f (omega) found (cap-branch-child cap seps cs 0 c under found) in
-  subst⁻¹ (λ T. (between 0 hi (c.all ++ trail T) ≡ known.args.self.old)
+  subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
       × (hi ≡ known.fields_of-self.hi) × Capped None T × UnderCap (cap_of None T) c) stack_is
-    (ap (between 0 hi) tr ∙ grind (node_is, inv.0), inv.1,
+    (ap (until hi) tr ∙ grind (node_is, inv.0), inv.1,
       capped-snoc None S pushed inv.2 (cap-ok cap seps cs 0 under) (rung-drop 0 seps cs 0 f (omega)),
       subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S pushed) child)
 
