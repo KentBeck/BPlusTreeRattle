@@ -40,13 +40,32 @@ cmp_keys cmp = record {
 abbrev pub nat_keys : Keys ℕ
 nat_keys = record { lt = λ x y. x < y; le = λ x y. x ≤ y; ltb = ltb; leb = leb; eqb = eqb; }
 
+-- A stop on a walk through a tree in order: a leaf's keys, or a separator.
+pub data Tag (K : Type 0) : Type 0 where
+  leaf_tag : List K → Tag K
+  sep_tag : K → Tag K
+
+mod _ {K : Type 0} where
+  -- The keys on a walk.
+  abbrev pub keys_in : List (Tag K) → List K
+  keys_in [] = []
+  keys_in (leaf_tag ks ∷ []) = ks
+  keys_in (leaf_tag ks ∷ t ∷ ts) = ks ++ keys_in (t ∷ ts)
+  keys_in (sep_tag _ ∷ ts) = keys_in ts
+
+  -- The separators on a walk.
+  abbrev pub seps_in : List (Tag K) → List K
+  seps_in [] = []
+  seps_in (leaf_tag _ ∷ ts) = seps_in ts
+  seps_in (sep_tag s ∷ ts) = s ∷ seps_in ts
+
 -- A node of the tree, as contracts see it.
 pub record Node (K V : Type 0) : Type 0 where
   -- Its entries, in order.
   pub all : List (K × V)
 
-  -- The separators in it and below it.
-  pub marks : List K
+  -- Its leaves' keys and the separators between them, in order.
+  pub walk : List (Tag K)
 
   -- How many nodes are below it.
   pub size : ℕ
@@ -96,16 +115,26 @@ mod _ {K V : Type 0} where
   keys_of (e ∷ rest) = e.0 ∷ keys_of rest
 
   abbrev pub leaf_node : List (K × V) → (Node K V)
-  leaf_node entries = record { all = entries; marks = []; size = 0; height = 0; fill = length entries; }
+  leaf_node entries = record {
+    all = entries; walk = leaf_tag (keys_of entries) ∷ []; size = 0; height = 0; fill = length entries;
+  }
 
   -- The entries of the nodes, one node after another.
   abbrev pub entries_of : List (Node K V) → List (K × V)
   entries_of [] = []
   entries_of (c ∷ cs) = c.all ++ entries_of cs
 
+  -- The separators in the nodes, one node after another.
   abbrev pub marks_of : List (Node K V) → List K
   marks_of [] = []
-  marks_of (c ∷ cs) = c.marks ++ marks_of cs
+  marks_of (c ∷ cs) = seps_in c.walk ++ marks_of cs
+
+  -- The walk through children, with the separators between them.
+  abbrev pub weave : List K → List (Node K V) → List (Tag K)
+  weave [] [] = []
+  weave [] (c ∷ cs) = c.walk ++ weave [] cs
+  weave (s ∷ ss) [] = sep_tag s ∷ weave ss []
+  weave (s ∷ ss) (c ∷ cs) = c.walk ++ sep_tag s ∷ weave ss cs
 
   abbrev pub sizes : List (Node K V) → ℕ
   sizes [] = 0
@@ -119,7 +148,7 @@ mod _ {K V : Type 0} where
   abbrev pub branch_node : List K → List (Node K V) → (Node K V)
   branch_node seps children = record {
     all = entries_of children;
-    marks = seps ++ marks_of children;
+    walk = weave seps children;
     size = sizes children;
     height = suc (top children);
     fill = length children;
@@ -144,7 +173,7 @@ mod _ {K V : Type 0} where
   abbrev pub glue : (Node K V) → K → (Node K V) → (Node K V)
   glue left sep right = record {
     all = left.all ++ right.all;
-    marks = left.marks ++ sep ∷ right.marks;
+    walk = left.walk ++ sep_tag sep ∷ right.walk;
     size = suc (left.size + right.size);
     height = left.height;
     fill = left.fill + right.fill;
@@ -313,11 +342,11 @@ mod _ {K : Type 0} (O : Keys K) where
 
     -- Every key and separator in the node is at least `b`.
     abbrev pub Over : K → (Node K V) → Type 0
-    Over b n = AtLeast b (keys_of n.all) × AtLeast b n.marks
+    Over b n = AtLeast b (keys_of n.all) × AtLeast b (seps_in n.walk)
 
     -- Every key in the node is below `s`, and no separator in it is above `s`.
     abbrev pub Under : K → (Node K V) → Type 0
-    Under s n = Below s (keys_of n.all) × AtMost s n.marks
+    Under s n = Below s (keys_of n.all) × AtMost s (seps_in n.walk)
 
     -- Separators fence children. Each child's keys and separators are at least the fence before it (`lo` for the
     -- first) and below the separator after it, and the fences don't go down. There is one more child than separators.

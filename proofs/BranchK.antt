@@ -8,7 +8,7 @@ from native.List use get_elem?, lengths, set, take-append-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
-    Keys, Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits,
+    Keys, Tag, leaf_tag, sep_tag, seps_in, weave, Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits,
     StartsAbove, Stays, Under, AllUnder, Level, Even, Rising, top, Fits, AllFull, Full, Short, Pair, fill_at,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without,
     zip
@@ -22,6 +22,11 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
 
 
   -- ---- Keys
+
+  pub seps-append : (xs ys : List (Tag K)) → seps_in (xs ++ ys) ≡ seps_in xs ++ seps_in ys
+  seps-append [] _ = refl
+  seps-append (leaf_tag _ ∷ xs) ys = seps-append xs ys
+  seps-append (sep_tag s ∷ xs) ys = ap (λ r. s ∷ r) (seps-append xs ys)
 
   mod _ {V : Type 0} where
 
@@ -377,8 +382,10 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     pub over-glue : (b sep : K) (a r : (Node K V)) → Over O b (glue a sep r) → Over O b a × (O.le b sep) × Over O b r
     over-glue b sep a r over =
       let keys : AtLeast O b (keys_of a.all ++ keys_of r.all) = subst (AtLeast O b) (keys-append a.all r.all) over.0 in
-      let rest : AtLeast O b (sep ∷ r.marks) = atleast-back b a.marks (sep ∷ r.marks) over.1 in
-      ((atleast-front b (keys_of a.all) (keys_of r.all) keys, atleast-front b a.marks (sep ∷ r.marks) over.1),
+      let marks : AtLeast O b (seps_in a.walk ++ sep ∷ seps_in r.walk) =
+            subst (AtLeast O b) (seps-append a.walk (sep_tag sep ∷ r.walk)) over.1 in
+      let rest : AtLeast O b (sep ∷ seps_in r.walk) = atleast-back b (seps_in a.walk) (sep ∷ seps_in r.walk) marks in
+      ((atleast-front b (keys_of a.all) (keys_of r.all) keys, atleast-front b (seps_in a.walk) (sep ∷ seps_in r.walk) marks),
        rest.0,
        (atleast-back b (keys_of a.all) (keys_of r.all) keys, rest.1))
 
@@ -386,8 +393,10 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
         → Under O s a × (O.le sep s) × Under O s r
     under-glue s sep a r under =
       let keys : Below O s (keys_of a.all ++ keys_of r.all) = subst (Below O s) (keys-append a.all r.all) under.0 in
-      let rest : AtMost O s (sep ∷ r.marks) = atmost-back s a.marks (sep ∷ r.marks) under.1 in
-      ((below-front s (keys_of a.all) (keys_of r.all) keys, atmost-front s a.marks (sep ∷ r.marks) under.1),
+      let marks : AtMost O s (seps_in a.walk ++ sep ∷ seps_in r.walk) =
+            subst (AtMost O s) (seps-append a.walk (sep_tag sep ∷ r.walk)) under.1 in
+      let rest : AtMost O s (sep ∷ seps_in r.walk) = atmost-back s (seps_in a.walk) (sep ∷ seps_in r.walk) marks in
+      ((below-front s (keys_of a.all) (keys_of r.all) keys, atmost-front s (seps_in a.walk) (sep ∷ seps_in r.walk) marks),
        rest.0,
        (below-back s (keys_of a.all) (keys_of r.all) keys, rest.1))
 
@@ -413,6 +422,69 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
 
     -- ---- A changed child keeps the branch inside its own fences
 
+    -- The separators on a woven walk are the branch's own and its children's.
+    pub weave-atleast : (b : K) (seps : List K) (cs : List (Node K V)) → AtLeast O b (seps_in (weave seps cs))
+        → AtLeast O b seps × AtLeast O b (marks_of cs)
+    weave-atleast _ [] [] _ = (tt, tt)
+    weave-atleast b [] (c ∷ cs) at =
+      let split = subst (AtLeast O b) (seps-append c.walk (weave [] cs)) at in
+      let rest = weave-atleast b [] cs (atleast-back b (seps_in c.walk) (seps_in (weave [] cs)) split) in
+      (tt, atleast-join b (seps_in c.walk) (marks_of cs) (atleast-front b (seps_in c.walk) (seps_in (weave [] cs)) split)
+        rest.1)
+    weave-atleast b (s ∷ ss) [] at = let rest = weave-atleast b ss [] at.1 in ((at.0, rest.0), tt)
+    weave-atleast b (s ∷ ss) (c ∷ cs) at =
+      let split = subst (AtLeast O b) (seps-append c.walk (sep_tag s ∷ weave ss cs)) at in
+      let after : AtLeast O b (s ∷ seps_in (weave ss cs)) =
+            atleast-back b (seps_in c.walk) (s ∷ seps_in (weave ss cs)) split in
+      let rest = weave-atleast b ss cs after.1 in
+      ((after.0, rest.0),
+       atleast-join b (seps_in c.walk) (marks_of cs)
+         (atleast-front b (seps_in c.walk) (s ∷ seps_in (weave ss cs)) split) rest.1)
+
+    pub atleast-weave : (b : K) (seps : List K) (cs : List (Node K V)) → AtLeast O b seps → AtLeast O b (marks_of cs)
+        → AtLeast O b (seps_in (weave seps cs))
+    atleast-weave _ [] [] _ _ = tt
+    atleast-weave b [] (c ∷ cs) at marks =
+      subst⁻¹ (AtLeast O b) (seps-append c.walk (weave [] cs))
+        (atleast-join b (seps_in c.walk) (seps_in (weave [] cs)) (atleast-front b (seps_in c.walk) (marks_of cs) marks)
+          (atleast-weave b [] cs tt (atleast-back b (seps_in c.walk) (marks_of cs) marks)))
+    atleast-weave b (s ∷ ss) [] at _ = (at.0, atleast-weave b ss [] at.1 tt)
+    atleast-weave b (s ∷ ss) (c ∷ cs) at marks =
+      subst⁻¹ (AtLeast O b) (seps-append c.walk (sep_tag s ∷ weave ss cs))
+        (atleast-join b (seps_in c.walk) (s ∷ seps_in (weave ss cs)) (atleast-front b (seps_in c.walk) (marks_of cs) marks)
+          (at.0, atleast-weave b ss cs at.1 (atleast-back b (seps_in c.walk) (marks_of cs) marks)))
+
+    pub weave-atmost : (s : K) (seps : List K) (cs : List (Node K V)) → AtMost O s (seps_in (weave seps cs))
+        → AtMost O s seps × AtMost O s (marks_of cs)
+    weave-atmost _ [] [] _ = (tt, tt)
+    weave-atmost s [] (c ∷ cs) at =
+      let split = subst (AtMost O s) (seps-append c.walk (weave [] cs)) at in
+      let rest = weave-atmost s [] cs (atmost-back s (seps_in c.walk) (seps_in (weave [] cs)) split) in
+      (tt, atmost-join s (seps_in c.walk) (marks_of cs) (atmost-front s (seps_in c.walk) (seps_in (weave [] cs)) split)
+        rest.1)
+    weave-atmost s (t ∷ ts) [] at = let rest = weave-atmost s ts [] at.1 in ((at.0, rest.0), tt)
+    weave-atmost s (t ∷ ts) (c ∷ cs) at =
+      let split = subst (AtMost O s) (seps-append c.walk (sep_tag t ∷ weave ts cs)) at in
+      let after : AtMost O s (t ∷ seps_in (weave ts cs)) =
+            atmost-back s (seps_in c.walk) (t ∷ seps_in (weave ts cs)) split in
+      let rest = weave-atmost s ts cs after.1 in
+      ((after.0, rest.0),
+       atmost-join s (seps_in c.walk) (marks_of cs)
+         (atmost-front s (seps_in c.walk) (t ∷ seps_in (weave ts cs)) split) rest.1)
+
+    pub atmost-weave : (s : K) (seps : List K) (cs : List (Node K V)) → AtMost O s seps → AtMost O s (marks_of cs)
+        → AtMost O s (seps_in (weave seps cs))
+    atmost-weave _ [] [] _ _ = tt
+    atmost-weave s [] (c ∷ cs) at marks =
+      subst⁻¹ (AtMost O s) (seps-append c.walk (weave [] cs))
+        (atmost-join s (seps_in c.walk) (seps_in (weave [] cs)) (atmost-front s (seps_in c.walk) (marks_of cs) marks)
+          (atmost-weave s [] cs tt (atmost-back s (seps_in c.walk) (marks_of cs) marks)))
+    atmost-weave s (t ∷ ts) [] at _ = (at.0, atmost-weave s ts [] at.1 tt)
+    atmost-weave s (t ∷ ts) (c ∷ cs) at marks =
+      subst⁻¹ (AtMost O s) (seps-append c.walk (sep_tag t ∷ weave ts cs))
+        (atmost-join s (seps_in c.walk) (t ∷ seps_in (weave ts cs)) (atmost-front s (seps_in c.walk) (marks_of cs) marks)
+          (at.0, atmost-weave s ts cs at.1 (atmost-back s (seps_in c.walk) (marks_of cs) marks)))
+
     abbrev pub AllOver : K → List (Node K V) → Type 0
     AllOver _ [] = ⊤
     AllOver b (c ∷ cs) = Over O b c × AllOver b cs
@@ -424,9 +496,9 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     allover-from b (c ∷ cs) keys marks =
       let ks : AtLeast O b (keys_of c.all ++ keys_of (entries_of cs)) =
             subst (AtLeast O b) (keys-append c.all (entries_of cs)) keys in
-      ((atleast-front b (keys_of c.all) (keys_of (entries_of cs)) ks, atleast-front b c.marks (marks_of cs) marks),
+      ((atleast-front b (keys_of c.all) (keys_of (entries_of cs)) ks, atleast-front b (seps_in c.walk) (marks_of cs) marks),
        allover-from b cs (atleast-back b (keys_of c.all) (keys_of (entries_of cs)) ks)
-         (atleast-back b c.marks (marks_of cs) marks))
+         (atleast-back b (seps_in c.walk) (marks_of cs) marks))
 
     pub allover-to : (b : K) (cs : List (Node K V)) → AllOver b cs
         → AtLeast O b (keys_of (entries_of cs)) × AtLeast O b (marks_of cs)
@@ -435,7 +507,7 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
       let rest = allover-to b cs all.1 in
       (subst⁻¹ (AtLeast O b) (keys-append c.all (entries_of cs))
          (atleast-join b (keys_of c.all) (keys_of (entries_of cs)) all.0.0 rest.0),
-       atleast-join b c.marks (marks_of cs) all.0.1 rest.1)
+       atleast-join b (seps_in c.walk) (marks_of cs) all.0.1 rest.1)
 
     pub allunder-from : (s : K) (cs : List (Node K V)) → Below O s (keys_of (entries_of cs)) → AtMost O s (marks_of cs)
         → AllUnder O s cs
@@ -443,9 +515,9 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     allunder-from s (c ∷ cs) keys marks =
       let ks : Below O s (keys_of c.all ++ keys_of (entries_of cs)) =
             subst (Below O s) (keys-append c.all (entries_of cs)) keys in
-      ((below-front s (keys_of c.all) (keys_of (entries_of cs)) ks, atmost-front s c.marks (marks_of cs) marks),
+      ((below-front s (keys_of c.all) (keys_of (entries_of cs)) ks, atmost-front s (seps_in c.walk) (marks_of cs) marks),
        allunder-from s cs (below-back s (keys_of c.all) (keys_of (entries_of cs)) ks)
-         (atmost-back s c.marks (marks_of cs) marks))
+         (atmost-back s (seps_in c.walk) (marks_of cs) marks))
 
     pub allunder-to : (s : K) (cs : List (Node K V)) → AllUnder O s cs
         → Below O s (keys_of (entries_of cs)) × AtMost O s (marks_of cs)
@@ -454,31 +526,31 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
       let rest = allunder-to s cs all.1 in
       (subst⁻¹ (Below O s) (keys-append c.all (entries_of cs))
          (below-join s (keys_of c.all) (keys_of (entries_of cs)) all.0.0 rest.0),
-       atmost-join s c.marks (marks_of cs) all.0.1 rest.1)
+       atmost-join s (seps_in c.walk) (marks_of cs) all.0.1 rest.1)
 
     pub over-branch : (b : K) (seps : List K) (cs : List (Node K V)) → Over O b (branch_node seps cs)
         → AtLeast O b seps × AllOver b cs
     over-branch b seps cs over =
-      (atleast-front b seps (marks_of cs) over.1,
-       allover-from b cs over.0 (atleast-back b seps (marks_of cs) over.1))
+      let marks = weave-atleast b seps cs over.1 in
+      (marks.0, allover-from b cs over.0 marks.1)
 
     pub branch-over : (b : K) (seps : List K) (cs : List (Node K V)) → AtLeast O b seps → AllOver b cs
         → Over O b (branch_node seps cs)
     branch-over b seps cs at all =
       let both = allover-to b cs all in
-      (both.0, atleast-join b seps (marks_of cs) at both.1)
+      (both.0, atleast-weave b seps cs at both.1)
 
     pub under-branch : (s : K) (seps : List K) (cs : List (Node K V)) → Under O s (branch_node seps cs)
         → AtMost O s seps × AllUnder O s cs
     under-branch s seps cs under =
-      (atmost-front s seps (marks_of cs) under.1,
-       allunder-from s cs under.0 (atmost-back s seps (marks_of cs) under.1))
+      let marks = weave-atmost s seps cs under.1 in
+      (marks.0, allunder-from s cs under.0 marks.1)
 
     pub branch-under : (s : K) (seps : List K) (cs : List (Node K V)) → AtMost O s seps → AllUnder O s cs
         → Under O s (branch_node seps cs)
     branch-under s seps cs at all =
       let both = allunder-to s cs all in
-      (both.0, atmost-join s seps (marks_of cs) at both.1)
+      (both.0, atmost-weave s seps cs at both.1)
 
     pub allover-set : (b key : K) (cs : List (Node K V)) (j : ℕ) (c x : (Node K V)) → AllOver b cs
         → get_elem? cs j ≡ Some c
@@ -660,10 +732,10 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
 
     pub over-lower : (s b : K) (c : (Node K V)) → Over O s c → O.le b s → Over O b c
     over-lower s b c over le =
-      (atleast-lower s b (keys_of c.all) over.0 le, atleast-lower s b c.marks over.1 le)
+      (atleast-lower s b (keys_of c.all) over.0 le, atleast-lower s b (seps_in c.walk) over.1 le)
 
     pub under-raise : (s k : K) (c : (Node K V)) → Under O s c → O.le s k → Under O k c
-    under-raise s k c under le = (below-raise s k (keys_of c.all) under.0 le, atmost-raise s k c.marks under.1 le)
+    under-raise s k c under le = (below-raise s k (keys_of c.all) under.0 le, atmost-raise s k (seps_in c.walk) under.1 le)
 
     pub allover-lower : (s b : K) (cs : List (Node K V)) → AllOver s cs → O.le b s → AllOver b cs
     allover-lower _ _ [] _ _ = tt
@@ -672,13 +744,15 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     pub over-glue-from : (b sep : K) (a r : (Node K V)) → Over O b a → O.le b sep → Over O b r → Over O b (glue a sep r)
     over-glue-from b sep a r oa le or =
       (subst⁻¹ (AtLeast O b) (keys-append a.all r.all) (atleast-join b (keys_of a.all) (keys_of r.all) oa.0 or.0),
-       atleast-join b a.marks (sep ∷ r.marks) oa.1 (le, or.1))
+       subst⁻¹ (AtLeast O b) (seps-append a.walk (sep_tag sep ∷ r.walk))
+         (atleast-join b (seps_in a.walk) (sep ∷ seps_in r.walk) oa.1 (le, or.1)))
 
     pub under-glue-from : (s sep : K) (a r : (Node K V)) → Under O s a → O.le sep s → Under O s r
         → Under O s (glue a sep r)
     under-glue-from s sep a r ua le ur =
       (subst⁻¹ (Below O s) (keys-append a.all r.all) (below-join s (keys_of a.all) (keys_of r.all) ua.0 ur.0),
-       atmost-join s a.marks (sep ∷ r.marks) ua.1 (le, ur.1))
+       subst⁻¹ (AtMost O s) (seps-append a.walk (sep_tag sep ∷ r.walk))
+         (atmost-join s (seps_in a.walk) (sep ∷ seps_in r.walk) ua.1 (le, ur.1)))
 
     pub fenced-take : (lo : K) (seps : List K) (cs : List (Node K V)) (h : ℕ) → Fenced O lo seps cs → h < length seps
         → Fenced O lo (take h seps) (take (suc h) cs)

@@ -10,7 +10,9 @@ from RattleOwnership.Model use Model, number, number_of, pair
 from native.List use length-map
 from std.List use map, map-append
 from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.bplustree.specs.Keyed use leaf_tag, sep_tag, seps_in
 from Rattle.bplustree.specs use
+    weave, marks_of,
     AllFull, AllUnder, AtLeast, AtMost, Below, CapOK, Capped, BelowCap, Rung, cap_after, cap_of, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, leaf_node, marks_of,
     sizes, top, zip
 
@@ -61,7 +63,7 @@ mod _ {V : Type 0} where
   erase e = (e.0, tt)
 
   abbrev pub strip : Node V → Node (Unit {0})
-  strip n = record { all = map erase n.all; marks = n.marks; size = n.size; height = n.height; fill = n.fill }
+  strip n = record { all = map erase n.all; walk = n.walk; size = n.size; height = n.height; fill = n.fill }
 
   pub keys-erase : (es : List (ℕ × V)) → keys_of (map erase es) ≡ keys_of es
   keys-erase [] = refl
@@ -73,7 +75,13 @@ mod _ {V : Type 0} where
 
   marks-strip : (cs : List (Node V)) → marks_of (map strip cs) ≡ marks_of cs
   marks-strip [] = refl
-  marks-strip (c ∷ cs) = ap (λ r. c.marks ++ r) (marks-strip cs)
+  marks-strip (c ∷ cs) = ap (λ r. seps_in c.walk ++ r) (marks-strip cs)
+
+  weave-strip : (ss : List ℕ) (cs : List (Node V)) → weave ss (map strip cs) ≡ weave ss cs
+  weave-strip [] [] = refl
+  weave-strip [] (c ∷ cs) = ap (λ r. c.walk ++ r) (weave-strip [] cs)
+  weave-strip (s ∷ ss) [] = ap (λ r. sep_tag s ∷ r) (weave-strip ss [])
+  weave-strip (s ∷ ss) (c ∷ cs) = ap (λ r. c.walk ++ sep_tag s ∷ r) (weave-strip ss cs)
 
   sizes-strip : (cs : List (Node V)) → sizes (map strip cs) ≡ sizes cs
   sizes-strip [] = refl
@@ -87,7 +95,7 @@ mod _ {V : Type 0} where
       → strip (branch_node seps cs) ≡ branch_node seps (map strip cs)
   strip-branch seps cs = λ i. record {
     all = sym (entries-strip cs) i;
-    marks = seps ++ sym (marks-strip cs) i;
+    walk = sym (weave-strip seps cs) i;
     size = sym (sizes-strip cs) i;
     height = suc (sym (top-strip cs) i);
     fill = sym (length-map cs strip) i;
@@ -102,7 +110,7 @@ mod _ {V : Type 0} where
       → strip (leaf_node (zip ks vs)) ≡ leaf_node (zip ks (map (λ _. tt) vs))
   strip-leaf ks vs = λ i. record {
     all = zip-erase ks vs i;
-    marks = [];
+    walk = leaf_tag ((sym (keys-erase (zip ks vs)) ∙ ap keys_of (zip-erase ks vs)) i) ∷ [];
     size = 0;
     height = 0;
     fill = (sym (length-map (zip ks vs) erase) ∙ ap length (zip-erase ks vs)) i;
@@ -111,10 +119,10 @@ mod _ {V : Type 0} where
   -- ---- What the invariants see
 
   pub over-strip : (b : ℕ) (c : Node V) → Over b (strip c) ≡ Over b c
-  over-strip b c = λ i. AtLeast b (keys-erase c.all i) × AtLeast b c.marks
+  over-strip b c = λ i. AtLeast b (keys-erase c.all i) × AtLeast b (seps_in c.walk)
 
   pub under-strip : (s : ℕ) (c : Node V) → Under s (strip c) ≡ Under s c
-  under-strip s c = λ i. Below s (keys-erase c.all i) × AtMost s c.marks
+  under-strip s c = λ i. Below s (keys-erase c.all i) × AtMost s (seps_in c.walk)
 
   -- Through a path between types.
   abbrev pub along : {A B : Type 0} → A ≡ B → A → B
