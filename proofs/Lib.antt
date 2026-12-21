@@ -56,7 +56,7 @@ from Rattle.bplustree.crate.proofs.Branch use
     ascending-below-at, ascending-take, atmost-snoc, keys-zip, startsabove-at, startsabove-end
 from Rattle.bplustree.specs use AtMost, keys_of
 from RattleGenerated.Prelude use ◌++◌
-from Rattle.bplustree.crate.proofs.Entries use zip-append
+from Rattle.bplustree.crate.proofs.Entries use zip-append, zip-length
 from native.List use take-append-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, take_at
 from Rattle.bplustree.crate.needs use
@@ -82,6 +82,7 @@ from Rattle.bplustree.crate.needs use
     merge_children-merge_nodes-split-requires-goal, merge_children-returns-clause-fenced-goal,
     merge_children-returns-clause-even-goal, merge_children-returns-clause-all-goal,
     merge_children-returns-clause-narrower-goal, impl-Branch-rebalance-in_bounds-value-goal, lift-returns-goal,
+    impl-Leaf-split-returns-clause-halves-goal, impl-Branch-insert-returns-then-len-gt8-clause-fills-goal,
     impl-Branch-range-in_bounds-value-goal, impl-Branch-range-loop-i-init-goal,
     impl-Branch-range-in_bounds-value-3-goal, impl-Branch-range-loop-i-preserved-goal,
     impl-Branch-range-returns-goal
@@ -2000,3 +2001,72 @@ lift-returns known = elim known.match-root.branch [
         | inr w ↦ grind (way.value-is, w.value-is, way.in-Branch.is, it.is)
       ]
 ]
+
+-- sizes
+
+pub impl-Leaf-split-returns-clause-halves {𝓁} : impl-Leaf-split-returns-clause-halves-goal {𝓁}
+impl-Leaf-split-returns-clause-halves known =
+  let it = known.fields_of-self in
+  let h = known.half.result in
+  let lens : length (take h it.keys) ≡ length (take h it.values) =
+        grind (lengths, known.invariant_of-self.same_length) in
+  grind (known.end-self, it.is, known.split_off-keys.ensures.front, known.split_off-values.ensures.front,
+    zip-length (take h it.keys) (take h it.values) lens,
+    zip-length it.keys it.values known.invariant_of-self.same_length, known.half.is, known.len.ensures.value, lengths)
+
+pub impl-Branch-insert-returns-then-len-gt8-clause-fills {𝓁} : impl-Branch-insert-returns-then-len-gt8-clause-fills-goal {𝓁}
+impl-Branch-insert-returns-then-len-gt8-clause-fills known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let res = known.insert-was.result in
+  let S = it.seps in
+  let cs = it.children in
+  let A = entries_of (take j cs) in
+  let B = entries_of (drop (suc j) cs) in
+  let f = known.invariant_of-self.fenced in
+  let route = known.route-j.ensures.value in
+  let ms = known.match-split in
+  let after : Fenced 0 ms.self-seps ms.self-children
+      × (entries_of ms.self-children ≡ A ++ (joined x res.1 ++ B))
+      × (length (entries_of ms.self-children) + length c.all ≡ length (entries_of cs) + length (joined x res.1))
+      × Stays key (branch_node S cs) (branch_node ms.self-seps ms.self-children) = elim ms.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let sep = sp.0 in
+        let r = sp.1 in
+        let child : Splits key c x (Some sp) = subst (Splits key c x) way.in-Some.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all ++ r.all = ap (joined x) way.in-Some.is in
+        let next : j + 1 ≡ suc j = omega in
+        let children3 : ms.self-children ≡ take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x) =
+              grind (way.self-children-is, way.insert.ensures.value, children1, next) in
+        let seps3 : ms.self-seps ≡ take j S ++ sep ∷ drop j S =
+              grind (way.self-seps-is, way.insert-in-Some.ensures.value) in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) seps3
+           (subst⁻¹ (Fenced 0 (take j S ++ sep ∷ drop j S)) children3
+             (fenced-split 0 key S cs j c x r sep f route omega found child.0 child.1 child.2)),
+         ap entries_of children3 ∙ entries-split cs j x r (at_bound cs j found)
+           ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-split-length cs j c x r found, children3, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) seps3
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node (take j S ++ sep ∷ drop j S) cc)) children3
+             (branch-stays-split key S cs j c x r sep found child.0)))
+    | inr way ↦
+        let child : Stays key c x = subst (Splits key c x) way.in-None.is known.insert-was.ensures.stays in
+        let joined_is : joined x res.1 ≡ x.all = ap (joined x) way.in-None.is in
+        let children2 : ms.self-children ≡ set cs j x = way.self-children-is ∙ children1 in
+        (subst⁻¹ (λ ss. Fenced 0 ss ms.self-children) way.self-seps-is
+           (subst⁻¹ (Fenced 0 S) children2 (fenced-set 0 key S cs j c x f route omega found child)),
+         ap entries_of children2 ∙ entries-set cs j x (at_bound cs j found) ∙ ap (λ m. A ++ (m ++ B)) (sym joined_is),
+         grind (entries-set-length cs j c x found, children2, joined_is),
+         subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss ms.self-children)) way.self-seps-is
+           (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node S cc)) children2
+             (branch-stays-set key S cs j c x found child)))
+  ] in
+  let n = fenced-length 0 ms.self-seps ms.self-children after.0 in
+  grind (known.end-self, known.split_branch-sep.ensures.halves, known.if-len-gt8.is, known.len.ensures.value, n)
