@@ -1,0 +1,242 @@
+-- A node's walk in order, and what that says about its fences: the bridge between `Valid`, which sees a whole
+-- tree, and `Fenced`, which sees one branch.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], length, refl, ℕ, ⊤, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.bplustree.specs.Keyed use
+    Keys, Tag, leaf_tag, sep_tag, keys_in, seps_in, weave, Node, AllBelow, Above, Ascending, AtLeast, AtMost, Below,
+    Before, BeforeAll, AllBefore, Precedes, Walks, Valid, AllValid, Coherent, AllCoherent, Over, Under, Fenced, keys_of,
+    TopFenced, branch_node, entries_of, glue, leaf_node
+from Rattle.bplustree.crate.proofs.Keys use Laws
+from Rattle.bplustree.crate.proofs.BranchK use
+    atleast-back, atleast-front, atleast-join, atmost-back, atmost-front, atmost-join, below-back, below-front,
+    below-join, seps-append, keys-append
+
+-- ---- The keys on a walk
+
+mod _ {K : Type 0} where
+  pub keys-in-cons : (ks : List K) (ts : List (Tag K)) → keys_in (leaf_tag ks ∷ ts) ≡ ks ++ keys_in ts
+  keys-in-cons ks [] = grind append-nil
+  keys-in-cons ks (_ ∷ _) = refl
+
+  pub keys-in-append : (xs ys : List (Tag K)) → keys_in (xs ++ ys) ≡ keys_in xs ++ keys_in ys
+  keys-in-append [] _ = refl
+  keys-in-append (leaf_tag ks ∷ xs) ys =
+    grind (keys-in-cons ks (xs ++ ys), keys-in-cons ks xs, keys-in-append xs ys, append_assoc)
+  keys-in-append (sep_tag _ ∷ xs) ys = keys-in-append xs ys
+
+mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
+
+  -- ---- A separator before a walk, or after it, is a fence
+
+  pub beforeall-sep-to : (b : K) (w : List (Tag K)) → BeforeAll O (sep_tag b) w
+      → AtLeast O b (keys_in w) × AtLeast O b (seps_in w)
+  beforeall-sep-to _ [] _ = (tt, tt)
+  beforeall-sep-to b (leaf_tag ks ∷ w) h =
+    let rest = beforeall-sep-to b w h.1 in
+    (subst⁻¹ (AtLeast O b) (keys-in-cons ks w) (atleast-join L b ks (keys_in w) h.0 rest.0), rest.1)
+  beforeall-sep-to b (sep_tag s ∷ w) h = let rest = beforeall-sep-to b w h.1 in (rest.0, (h.0, rest.1))
+
+  pub beforeall-sep-from : (b : K) (w : List (Tag K)) → AtLeast O b (keys_in w) → AtLeast O b (seps_in w)
+      → BeforeAll O (sep_tag b) w
+  beforeall-sep-from _ [] _ _ = tt
+  beforeall-sep-from b (leaf_tag ks ∷ w) keys seps =
+    let split = subst (AtLeast O b) (keys-in-cons ks w) keys in
+    (atleast-front L b ks (keys_in w) split, beforeall-sep-from b w (atleast-back L b ks (keys_in w) split) seps)
+  beforeall-sep-from b (sep_tag s ∷ w) keys seps = (seps.0, beforeall-sep-from b w keys seps.1)
+
+  pub allbefore-sep-to : (s : K) (w : List (Tag K)) → AllBefore O w (sep_tag s)
+      → Below O s (keys_in w) × AtMost O s (seps_in w)
+  allbefore-sep-to _ [] _ = (tt, tt)
+  allbefore-sep-to s (leaf_tag ks ∷ w) h =
+    let rest = allbefore-sep-to s w h.1 in
+    (subst⁻¹ (Below O s) (keys-in-cons ks w) (below-join L s ks (keys_in w) h.0 rest.0), rest.1)
+  allbefore-sep-to s (sep_tag t ∷ w) h = let rest = allbefore-sep-to s w h.1 in (rest.0, (h.0, rest.1))
+
+  pub allbefore-sep-from : (s : K) (w : List (Tag K)) → Below O s (keys_in w) → AtMost O s (seps_in w)
+      → AllBefore O w (sep_tag s)
+  allbefore-sep-from _ [] _ _ = tt
+  allbefore-sep-from s (leaf_tag ks ∷ w) keys seps =
+    let split = subst (Below O s) (keys-in-cons ks w) keys in
+    (below-front L s ks (keys_in w) split, allbefore-sep-from s w (below-back L s ks (keys_in w) split) seps)
+  allbefore-sep-from s (sep_tag t ∷ w) keys seps = (seps.0, allbefore-sep-from s w keys seps.1)
+
+  mod _ {V : Type 0} where
+    pub over-walk : (b : K) (n : Node K V) → Coherent n → BeforeAll O (sep_tag b) n.walk → Over O b n
+    over-walk b n coh h = let both = beforeall-sep-to b n.walk h in (subst (AtLeast O b) coh both.0, both.1)
+
+    pub walk-over : (b : K) (n : Node K V) → Coherent n → Over O b n → BeforeAll O (sep_tag b) n.walk
+    walk-over b n coh over = beforeall-sep-from b n.walk (subst⁻¹ (AtLeast O b) coh over.0) over.1
+
+    pub under-walk : (s : K) (n : Node K V) → Coherent n → AllBefore O n.walk (sep_tag s) → Under O s n
+    under-walk s n coh h = let both = allbefore-sep-to s n.walk h in (subst (Below O s) coh both.0, both.1)
+
+    pub walk-under : (s : K) (n : Node K V) → Coherent n → Under O s n → AllBefore O n.walk (sep_tag s)
+    walk-under s n coh under = allbefore-sep-from s n.walk (subst⁻¹ (Below O s) coh under.0) under.1
+
+  -- ---- Walks joined end to end
+
+  pub beforeall-append : (t : Tag K) (xs ys : List (Tag K)) → BeforeAll O t (xs ++ ys)
+      → BeforeAll O t xs × BeforeAll O t ys
+  beforeall-append _ [] _ h = (tt, h)
+  beforeall-append t (x ∷ xs) ys h = let rest = beforeall-append t xs ys h.1 in ((h.0, rest.0), rest.1)
+
+  pub append-beforeall : (t : Tag K) (xs ys : List (Tag K)) → BeforeAll O t xs → BeforeAll O t ys
+      → BeforeAll O t (xs ++ ys)
+  append-beforeall _ [] _ _ h = h
+  append-beforeall t (x ∷ xs) ys a b = (a.0, append-beforeall t xs ys a.1 b)
+
+  pub precedes-cons : (xs : List (Tag K)) (u : Tag K) (us : List (Tag K)) → Precedes O xs (u ∷ us)
+      → AllBefore O xs u × Precedes O xs us
+  precedes-cons [] _ _ _ = (tt, tt)
+  precedes-cons (x ∷ xs) u us h = let rest = precedes-cons xs u us h.1 in ((h.0.0, rest.0), (h.0.1, rest.1))
+
+  pub cons-precedes : (xs : List (Tag K)) (u : Tag K) (us : List (Tag K)) → AllBefore O xs u → Precedes O xs us
+      → Precedes O xs (u ∷ us)
+  cons-precedes [] _ _ _ _ = tt
+  cons-precedes (x ∷ xs) u us a p = ((a.0, p.0), cons-precedes xs u us a.1 p.1)
+
+  pub walks-append : (xs ys : List (Tag K)) → Walks O (xs ++ ys) → Walks O xs × Walks O ys × Precedes O xs ys
+  walks-append [] _ w = (tt, w, tt)
+  walks-append (x ∷ xs) ys w =
+    let rest = walks-append xs ys w.2 in
+    let after = beforeall-append x xs ys w.1 in
+    ((w.0, after.0, rest.0), rest.1, (after.1, rest.2))
+
+  pub append-walks : (xs ys : List (Tag K)) → Walks O xs → Walks O ys → Precedes O xs ys → Walks O (xs ++ ys)
+  append-walks [] _ _ w _ = w
+  append-walks (x ∷ xs) ys a b p = (a.0, append-beforeall x xs ys a.1 p.0, append-walks xs ys a.2 b p.1)
+
+  -- ---- Through a separator
+
+  -- Keys below `s` are below `v` when `s ≤ v`.
+  below-raise-to : (ks : List K) (s v : K) → Below O s ks → O.le s v → Below O v ks
+  below-raise-to [] _ _ _ _ = tt
+  below-raise-to (k ∷ ks) s v below le = (L.lt-le-trans k s v below.0 le, below-raise-to ks s v below.1 le)
+
+  atleast-lower-to : (js : List K) (s a : K) → AtLeast O s js → O.le a s → AtLeast O a js
+  atleast-lower-to [] _ _ _ _ = tt
+  atleast-lower-to (j ∷ js) s a at le = (L.le-trans a s j le at.0, atleast-lower-to js s a at.1 le)
+
+  above-of : (k s : K) (js : List K) → O.lt k s → AtLeast O s js → Above O k js
+  above-of _ _ [] _ _ = tt
+  above-of k s (j ∷ js) lt at = (L.lt-le-trans k s j lt at.0, above-of k s js lt at.1)
+
+  allbelow-through : (ks : List K) (s s' : K) (js : List K) → Below O s ks → O.le s s' → AtLeast O s' js
+      → AllBelow O ks js
+  allbelow-through [] _ _ _ _ _ _ = tt
+  allbelow-through (k ∷ ks) s s' js below le at =
+    (above-of k s' js (L.lt-le-trans k s s' below.0 le) at, allbelow-through ks s s' js below.1 le at)
+
+  pub before-through : (t : Tag K) (s s' : K) (u : Tag K) → Before O t (sep_tag s) → O.le s s'
+      → Before O (sep_tag s') u → Before O t u
+  before-through (leaf_tag ks) s s' (leaf_tag js) below le at = allbelow-through ks s s' js below le at
+  before-through (leaf_tag ks) s s' (sep_tag v) below le le' = below-raise-to ks s v below (L.le-trans s s' v le le')
+  before-through (sep_tag a) s s' (leaf_tag js) le0 le at = atleast-lower-to js s' a at (L.le-trans a s s' le0 le)
+  before-through (sep_tag a) s s' (sep_tag v) le0 le le' = L.le-trans a s v le0 (L.le-trans s s' v le le')
+
+  pub beforeall-through : (t : Tag K) (s s' : K) (us : List (Tag K)) → Before O t (sep_tag s) → O.le s s'
+      → BeforeAll O (sep_tag s') us → BeforeAll O t us
+  beforeall-through _ _ _ [] _ _ _ = tt
+  beforeall-through t s s' (u ∷ us) b le h = (before-through t s s' u b le h.0, beforeall-through t s s' us b le h.1)
+
+  pub precedes-through : (xs : List (Tag K)) (s s' : K) (ys : List (Tag K)) → AllBefore O xs (sep_tag s)
+      → O.le s s' → BeforeAll O (sep_tag s') ys → Precedes O xs ys
+  precedes-through [] _ _ _ _ _ _ = tt
+  precedes-through (x ∷ xs) s s' ys a le h = (beforeall-through x s s' ys a.0 le h, precedes-through xs s s' ys a.1 le h)
+
+  pub precedes-nil : (xs : List (Tag K)) → Precedes O xs []
+  precedes-nil [] = tt
+  precedes-nil (_ ∷ xs) = (tt, precedes-nil xs)
+
+  -- ---- A branch's walk in order is its fences, and its children's walks in order
+
+  mod _ {V : Type 0} where
+    pub fenced-walk-from : (lo : K) (seps : List K) (cs : List (Node K V)) → length cs ≡ suc (length seps)
+        → AllCoherent cs → BeforeAll O (sep_tag lo) (weave seps cs) → Walks O (weave seps cs)
+        → Fenced O lo seps cs × AllValid O cs
+    fenced-walk-from _ _ [] len _ _ _ = absurd (omega only len)
+    fenced-walk-from lo [] (c ∷ []) _ coh bw w =
+      let b = beforeall-append (sep_tag lo) c.walk [] bw in
+      let wa = walks-append c.walk [] w in
+      ((over-walk lo c coh.0 b.0, refl), (wa.0, tt))
+    fenced-walk-from _ [] (_ ∷ _ ∷ _) len _ _ _ = absurd (omega only len)
+    fenced-walk-from lo (s ∷ ss) (c ∷ cs) len coh bw w =
+      let b = beforeall-append (sep_tag lo) c.walk (sep_tag s ∷ weave ss cs) bw in
+      let wa = walks-append c.walk (sep_tag s ∷ weave ss cs) w in
+      let p = precedes-cons c.walk (sep_tag s) (weave ss cs) wa.2 in
+      let rest = fenced-walk-from s ss cs (omega only len) coh.1 wa.1.1 wa.1.2 in
+      ((b.1.0, over-walk lo c coh.0 b.0, under-walk s c coh.0 p.0, rest.0), (wa.0, rest.1))
+
+    pub fenced-walk-to : (lo : K) (seps : List K) (cs : List (Node K V)) → Fenced O lo seps cs → AllCoherent cs
+        → AllValid O cs → BeforeAll O (sep_tag lo) (weave seps cs) × Walks O (weave seps cs)
+    fenced-walk-to _ _ [] f _ _ = absurd f
+    fenced-walk-to lo [] (c ∷ []) f coh v =
+      (append-beforeall (sep_tag lo) c.walk [] (walk-over lo c coh.0 f.0) tt,
+       append-walks c.walk [] v.0 tt (precedes-nil c.walk))
+    fenced-walk-to _ [] (_ ∷ _ ∷ _) f _ _ = absurd (grind only f.1)
+    fenced-walk-to lo (s ∷ ss) (c ∷ cs) f coh v =
+      let rest = fenced-walk-to s ss cs f.3 coh.1 v.1 in
+      let under = walk-under s c coh.0 f.2 in
+      (append-beforeall (sep_tag lo) c.walk (sep_tag s ∷ weave ss cs) (walk-over lo c coh.0 f.1)
+         (f.0, beforeall-through (sep_tag lo) lo s (weave ss cs) (L.le-refl lo) f.0 rest.0),
+       append-walks c.walk (sep_tag s ∷ weave ss cs) v.0 (tt, rest.0, rest.1)
+         (cons-precedes c.walk (sep_tag s) (weave ss cs) under
+           (precedes-through c.walk s s (weave ss cs) under (L.le-refl s) rest.0)))
+
+    -- With nothing below the first child.
+    pub topfenced-walk-from : (seps : List K) (cs : List (Node K V)) → length cs ≡ suc (length seps)
+        → AllCoherent cs → Walks O (weave seps cs) → TopFenced O seps cs × AllValid O cs
+    topfenced-walk-from _ [] len _ _ = absurd (omega only len)
+    topfenced-walk-from [] (c ∷ []) _ _ w = (refl, ((walks-append c.walk [] w).0, tt))
+    topfenced-walk-from [] (_ ∷ _ ∷ _) len _ _ = absurd (omega only len)
+    topfenced-walk-from (s ∷ ss) (c ∷ cs) len coh w =
+      let wa = walks-append c.walk (sep_tag s ∷ weave ss cs) w in
+      let p = precedes-cons c.walk (sep_tag s) (weave ss cs) wa.2 in
+      let rest = fenced-walk-from s ss cs (omega only len) coh.1 wa.1.1 wa.1.2 in
+      ((under-walk s c coh.0 p.0, rest.0), (wa.0, rest.1))
+
+    pub topfenced-walk-to : (seps : List K) (cs : List (Node K V)) → TopFenced O seps cs → AllCoherent cs
+        → AllValid O cs → Walks O (weave seps cs)
+    topfenced-walk-to _ [] f _ _ = absurd f
+    topfenced-walk-to [] (c ∷ []) _ _ v = append-walks c.walk [] v.0 tt (precedes-nil c.walk)
+    topfenced-walk-to [] (_ ∷ _ ∷ _) f _ _ = absurd (grind only f)
+    topfenced-walk-to (s ∷ ss) (c ∷ cs) f coh v =
+      let rest = fenced-walk-to s ss cs f.1 coh.1 v.1 in
+      let under = walk-under s c coh.0 f.0 in
+      append-walks c.walk (sep_tag s ∷ weave ss cs) v.0 (tt, rest.0, rest.1)
+        (cons-precedes c.walk (sep_tag s) (weave ss cs) under
+          (precedes-through c.walk s s (weave ss cs) under (L.le-refl s) rest.0))
+
+    -- ---- Coherence of the nodes that contracts build
+
+    pub coherent-leaf : (es : List (K × V)) → Coherent (leaf_node es)
+    coherent-leaf _ = refl
+
+    pub valid-leaf : (es : List (K × V)) → Ascending O (keys_of es) → Valid O (leaf_node es)
+    valid-leaf _ asc = (asc, tt, tt)
+
+    pub leaf-valid : (es : List (K × V)) → Valid O (leaf_node es) → Ascending O (keys_of es)
+    leaf-valid _ v = v.0
+
+    pub coherent-weave : (seps : List K) (cs : List (Node K V)) → AllCoherent cs
+        → keys_in (weave seps cs) ≡ keys_of (entries_of cs)
+    coherent-weave [] [] _ = refl
+    coherent-weave [] (c ∷ cs) coh =
+      keys-in-append c.walk (weave [] cs)
+      ∙ grind (coh.0, coherent-weave [] cs coh.1)
+      ∙ sym (keys-append L c.all (entries_of cs))
+    coherent-weave (s ∷ ss) [] _ = coherent-weave ss [] tt
+    coherent-weave (s ∷ ss) (c ∷ cs) coh =
+      keys-in-append c.walk (sep_tag s ∷ weave ss cs)
+      ∙ grind (coh.0, coherent-weave ss cs coh.1)
+      ∙ sym (keys-append L c.all (entries_of cs))
+
+    pub coherent-branch : (seps : List K) (cs : List (Node K V)) → AllCoherent cs → Coherent (branch_node seps cs)
+    coherent-branch seps cs coh = coherent-weave seps cs coh
+
+    pub coherent-glue : (a : Node K V) (sep : K) (r : Node K V) → Coherent a → Coherent r → Coherent (glue a sep r)
+    coherent-glue a sep r ca cr =
+      keys-in-append a.walk (sep_tag sep ∷ r.walk) ∙ grind (ca, cr) ∙ sym (keys-append L a.all r.all)

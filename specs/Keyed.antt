@@ -154,6 +154,14 @@ mod _ {K V : Type 0} where
     fill = length children;
   }
 
+  -- The walk's keys are the entries' keys.
+  abbrev pub Coherent : Node K V → Type 0
+  Coherent n = keys_in n.walk ≡ keys_of n.all
+
+  abbrev pub AllCoherent : List (Node K V) → Type 0
+  AllCoherent [] = ⊤
+  AllCoherent (c ∷ cs) = Coherent c × AllCoherent cs
+
   -- Every node has height `h`.
   abbrev pub Level : ℕ → List (Node K V) → Type 0
   Level _ [] = ⊤
@@ -305,7 +313,56 @@ mod _ {K : Type 0} (O : Keys K) where
   Past None ks = ks ≡ []
   Past (Some c) ks = AtLeast c ks
 
+  -- ---- A walk in order
+
+  -- Every key of `ks` is below every key of `js`.
+  abbrev pub AllBelow : List K → List K → Type 0
+  AllBelow [] _ = ⊤
+  AllBelow (k ∷ ks) js = Above k js × AllBelow ks js
+
+  -- `t` may come before `u` on a walk: keys before keys and separators are below them, and separators before keys
+  -- and separators are at most them.
+  abbrev pub Before : Tag K → Tag K → Type 0
+  Before (leaf_tag ks) (leaf_tag js) = AllBelow ks js
+  Before (leaf_tag ks) (sep_tag s) = Below s ks
+  Before (sep_tag s) (leaf_tag js) = AtLeast s js
+  Before (sep_tag s) (sep_tag t) = O.le s t
+
+  -- `t` may come before each of `us`.
+  abbrev pub BeforeAll : Tag K → List (Tag K) → Type 0
+  BeforeAll _ [] = ⊤
+  BeforeAll t (u ∷ us) = Before t u × BeforeAll t us
+
+  -- Each of `ts` may come before `u`.
+  abbrev pub AllBefore : List (Tag K) → Tag K → Type 0
+  AllBefore [] _ = ⊤
+  AllBefore (t ∷ ts) u = Before t u × AllBefore ts u
+
+  -- Each of `ts` may come before each of `us`.
+  abbrev pub Precedes : List (Tag K) → List (Tag K) → Type 0
+  Precedes [] _ = ⊤
+  Precedes (t ∷ ts) us = BeforeAll t us × Precedes ts us
+
+  -- A leaf's own keys ascend.
+  abbrev pub Inside : Tag K → Type 0
+  Inside (leaf_tag ks) = Ascending ks
+  Inside (sep_tag _) = ⊤
+
+  -- The walk is in order.
+  abbrev pub Walks : List (Tag K) → Type 0
+  Walks [] = ⊤
+  Walks (t ∷ ts) = Inside t × BeforeAll t ts × Walks ts
+
   mod _ {V : Type 0} where
+
+    -- The node is in order: its walk is.
+    abbrev pub Valid : Node K V → Type 0
+    Valid n = Walks n.walk
+
+    -- Every node is in order.
+    abbrev pub AllValid : List (Node K V) → Type 0
+    AllValid [] = ⊤
+    AllValid (c ∷ cs) = Valid c × AllValid cs
 
     -- The value of `key`.
     abbrev pub find : List (K × V) → K → Option V
@@ -354,6 +411,12 @@ mod _ {K : Type 0} (O : Keys K) where
     Fenced _ _ [] = ⊥
     Fenced lo [] (c ∷ cs) = Over lo c × (cs ≡ [])
     Fenced lo (s ∷ ss) (c ∷ cs) = O.le lo s × Over lo c × Under s c × Fenced s ss cs
+
+    -- Fences with nothing below the first child, as at the root.
+    abbrev pub TopFenced : List K → List (Node K V) → Type 0
+    TopFenced _ [] = ⊥
+    TopFenced [] (c ∷ cs) = cs ≡ []
+    TopFenced (s ∷ ss) (c ∷ cs) = Under s c × Fenced s ss cs
 
     -- `x`, in place of the node `old` where `key` goes, stays inside any fences that held `old` and `key`.
     abbrev pub Stays : K → (Node K V) → (Node K V) → Type 0
