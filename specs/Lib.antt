@@ -10,7 +10,8 @@ from RattleOwnership.References use RefValue
 
 pub use Rattle.core.specs.Traits.Iterator as iter
 from Rattle.bplustree.specs.Keyed use nat_keys
-from Rattle.bplustree.specs.Keyed use Above as KAbove, Below as KBelow, AtLeast as KAtLeast
+from Rattle.bplustree.specs.Keyed use
+    Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast, Ascending as KAscending, Rising as KRising, atmost_count as Katmost_count, below_count as Kbelow_count, BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as KRoutesTo, BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, cap_after as Kcap_after
 pub use Rattle.core.specs.Traits.Iterator.Remaining as remaining
 
 -- A map is the list of its entries, (key, value), whose keys ascend.
@@ -29,81 +30,61 @@ AtLeast = KAtLeast nat_keys
 
 -- The list doesn't start with an item smaller than `k`.
 abbrev pub StartsAtLeast : ℕ → List ℕ → Type 0
-StartsAtLeast _ [] = ⊤
-StartsAtLeast k (x ∷ _) = k ≤ x
+StartsAtLeast = KStartsAtLeast nat_keys
 
 -- Each key is smaller than every key after it.
 abbrev pub Ascending : List ℕ → Type 0
-Ascending [] = ⊤
-Ascending (x ∷ xs) = Above x xs × Ascending xs
+Ascending = KAscending nat_keys
 
 -- No item is smaller than one before it.
 abbrev pub Rising : List ℕ → Type 0
-Rising [] = ⊤
-Rising (x ∷ xs) = AtLeast x xs × Rising xs
+Rising = KRising nat_keys
 
 -- How many items are at most `k`.
 abbrev pub atmost_count : ℕ → List ℕ → ℕ
-atmost_count _ [] = 0
-atmost_count k (x ∷ xs) = cond (leb x k) 1 0 + atmost_count k xs
+atmost_count = Katmost_count nat_keys
 
 -- How many items are below `k`.
 abbrev pub below_count : ℕ → List ℕ → ℕ
-below_count _ [] = 0
-below_count k (x ∷ xs) = cond (ltb x k) 1 0 + below_count k xs
+below_count = Kbelow_count nat_keys
 
 -- `i` is where `key` belongs in `keys`: the keys before it are smaller, and the one at it isn't.
 abbrev pub BelongsAt : ℕ → List ℕ → ℕ → Type 0
-BelongsAt key keys i = (i ≤ length keys) × Below key (take i keys) × StartsAtLeast key (drop i keys)
+BelongsAt = KBelongsAt nat_keys
 
 -- No item of the list is larger than `k`.
 abbrev pub AtMost : ℕ → List ℕ → Type 0
-AtMost _ [] = ⊤
-AtMost k (x ∷ xs) = (x ≤ k) × AtMost k xs
+AtMost = KAtMost nat_keys
 
 -- The list doesn't start with an item that is `k` or smaller.
 abbrev pub StartsAbove : ℕ → List ℕ → Type 0
-StartsAbove _ [] = ⊤
-StartsAbove k (x ∷ _) = k < x
+StartsAbove = KStartsAbove nat_keys
 
 -- Leaf `j` is where `key` goes: the separators before it are at most `key`, and the one after it is larger.
 abbrev pub RoutesTo : ℕ → List ℕ → ℕ → Type 0
-RoutesTo key seps j = (j ≤ length seps) × AtMost key (take j seps) × StartsAbove key (drop j seps)
+RoutesTo = KRoutesTo nat_keys
 
 -- The list starts with `k`.
 abbrev pub Leads : ℕ → List ℕ → Type 0
-Leads _ [] = ⊥
-Leads k (x ∷ _) = x ≡ k
+Leads = KLeads
 
 -- The cap below a level whose separators are `seps`: its first separator, or the cap below it.
 abbrev pub cap_after : Option ℕ → List ℕ → Option ℕ
-cap_after cap [] = cap
-cap_after _ (s ∷ _) = Some s
+cap_after = Kcap_after
 
 -- Every key is below the cap, if there is one.
 abbrev pub BelowCap : Option ℕ → List ℕ → Type 0
-BelowCap None _ = ⊤
-BelowCap (Some c) ks = Below c ks
+BelowCap = KBelowCap nat_keys
 
 -- Every key is at least the cap; with no cap, there are none.
 abbrev pub Past : Option ℕ → List ℕ → Type 0
-Past None ks = ks ≡ []
-Past (Some c) ks = AtLeast c ks
+Past = KPast nat_keys
 
 -- ---- Entries and nodes, whose values have any type `V`.
 
 -- A node of the tree, as contracts see it.
-pub record Node (V : Type 0) : Type 0 where
-  -- Its entries, in order.
-  pub all : List (ℕ × V)
-  -- The separators in it and below it.
-  pub marks : List ℕ
-  -- How many nodes are below it.
-  pub size : ℕ
-  -- How many levels of branches are above its leaves: 0 for a leaf.
-  pub height : ℕ
-  -- How many entries a leaf has, or how many children a branch has.
-  pub fill : ℕ
+abbrev pub Node : Type 0 → Type 0
+Node V = KNode ℕ V
 
 mod _ {V : Type 0} where
 
