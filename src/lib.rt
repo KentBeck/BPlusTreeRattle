@@ -361,6 +361,37 @@ impl<V: Drop> Branch<V> {
     }
 }
 
+/// What a level of a cursor's path has left: the children after the one the cursor is in, and the separator before
+/// each.
+#[derive(Drop)]
+struct Rung<'a, V> {
+    seps: &'a [u64],
+    kids: &'a [Node<V>],
+    ghost fenced: { specs.Rung seps.now kids.now },
+}
+
+impl<'a, V> Model for Rung<'a, V> {
+    ghost Value = { List ℕ × List (specs.Node V) };
+    ghost Rung = { λ seps kids. (seps.now, kids.now) };
+}
+
+/// A cursor over the entries whose keys are in a range, in key order. It keeps the path from the root to its leaf.
+#[derive(Drop)]
+pub struct Range<'a, V> {
+    stack: Vec<Rung<'a, V>>,
+    leaf: &'a Leaf<V>,
+    i: usize,
+    hi: u64,
+    ghost capped: { specs.Capped None stack },
+    ghost under: { specs.BelowCap (specs.cap_of None stack) (specs.keys_of leaf.now) },
+}
+
+/// Contracts see a cursor as the entries it has left.
+impl<'a, V> Model for Range<'a, V> {
+    ghost Value = { List (ℕ × V) };
+    ghost Range = { λ stack leaf i hi. specs.between 0 hi (drop i leaf.now ++ specs.trail stack) };
+}
+
 /// A map from `u64` keys to values of any type, kept in key order.
 #[derive(Drop)]
 pub struct BPlusTreeMap<V> {
@@ -437,6 +468,27 @@ impl<V: Drop> BPlusTreeMap<V> {
         let root = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
         self.root = lift(root);
         was
+    }
+
+    /// A cursor over the entries whose keys are at least `lo` and below `hi`.
+    pub fn cursor(&self, lo: u64, hi: u64) -> Range<'_, V>
+        ensures { result ≡ specs.between lo hi self.now }
+    {
+        let mut stack: Vec<Rung<'_, V>> = Vec::new();
+        let mut node: &Node<V> = &self.root;
+        loop {
+            match node {
+                Node::Leaf(leaf) => {
+                    let i = search(&leaf.keys, lo);
+                    return Range { stack, leaf, i, hi };
+                }
+                Node::Branch(branch) => {
+                    let j = route(&branch.seps, lo);
+                    stack.push(Rung { seps: &branch.seps[j..], kids: &branch.children[j + 1..] });
+                    node = &branch.children[j];
+                }
+            }
+        }
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order.

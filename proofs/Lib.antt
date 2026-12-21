@@ -8,6 +8,18 @@ pub mod Leaf
 pub mod Ranges
 pub mod Branch
 pub mod Shapes
+pub mod Cursor
+
+from Rattle.bplustree.specs use Capped, Node, UnderCap, cap_of, trail
+from RattleGenerated.Prelude use List, None
+from Rattle.bplustree.crate.proofs.Branch use keys-append, atleast-join
+from Rattle.bplustree.crate.proofs.Cursor use leaf-start,
+    CapOK, around-child, cap-branch-child, cap-child, cap-ok, cap-snoc, capped-snoc, rung-drop, trail-snoc
+from Rattle.bplustree.crate.needs use
+    impl-BPlusTreeMap-V-cursor-loop-node-init-goal, impl-BPlusTreeMap-V-cursor-returns-in-Leaf-goal,
+    impl-BPlusTreeMap-V-cursor-route-j-requires-goal, impl-BPlusTreeMap-V-cursor-index-in-Branch-requires-goal,
+    impl-BPlusTreeMap-V-cursor-invariant_of-goal, impl-BPlusTreeMap-V-cursor-in_bounds-value-goal,
+    impl-BPlusTreeMap-V-cursor-loop-node-preserved-goal
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use elements, get_elem?, lengths, set
@@ -2320,3 +2332,88 @@ count_below-returns known =
         grind (take-append-drop known.loop-i.i keys, drop_of_length-le keys {i = known.loop-i.i} le, append-nil) in
   subst⁻¹ (λ n. BelongsAt known.args.key keys n) (known.loop-i.invariant.2 ∙ ap (below_count known.args.key) all)
     (belongs-count known.args.key keys known.requires)
+
+-- ---- The cursor
+
+
+pub impl-BPlusTreeMap-V-cursor-route-j-requires {𝓁} : impl-BPlusTreeMap-V-cursor-route-j-requires-goal {𝓁}
+impl-BPlusTreeMap-V-cursor-route-j-requires _ known =
+  fenced-rising 0 known.fields_of-branch.seps known.fields_of-branch.children known.invariant_of-branch.fenced
+
+pub impl-BPlusTreeMap-V-cursor-in_bounds-value {𝓁} : impl-BPlusTreeMap-V-cursor-in_bounds-value-goal {𝓁}
+impl-BPlusTreeMap-V-cursor-in_bounds-value _ known =
+  let it = known.fields_of-branch in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
+    known.deref-node.ensures.value)
+
+pub impl-BPlusTreeMap-V-cursor-index-in-Branch-requires {𝓁} : impl-BPlusTreeMap-V-cursor-index-in-Branch-requires-goal {𝓁}
+impl-BPlusTreeMap-V-cursor-index-in-Branch-requires _ known =
+  let it = known.fields_of-branch in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
+    known.deref-in-Branch.ensures.value)
+
+pub impl-BPlusTreeMap-V-cursor-invariant_of {𝓁} : impl-BPlusTreeMap-V-cursor-invariant_of-goal {𝓁}
+impl-BPlusTreeMap-V-cursor-invariant_of _ known =
+  let it = known.fields_of-branch in
+  let f = known.invariant_of-branch.fenced in
+  let j = known.route-j.result in
+  let rung = rung-drop 0 it.seps it.children j f known.route-j.ensures.value.0 in
+  grind (rung, known.index.ensures.value, known.index-in-Branch.ensures.value, known.deref.ensures.value,
+    known.deref-in-Branch.ensures.value)
+
+pub impl-BPlusTreeMap-V-cursor-loop-node-preserved {𝓁} : impl-BPlusTreeMap-V-cursor-loop-node-preserved-goal {𝓁}
+impl-BPlusTreeMap-V-cursor-loop-node-preserved g known =
+  let it = known.fields_of-branch in
+  let seps = it.seps in
+  let cs = it.children in
+  let f = known.invariant_of-branch.fenced in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
+  let c = known.element-value.value in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref-node.ensures.value, known.element-value.is) in
+  let inv = known.loop-node.invariant in
+  let S = known.loop-node.stack in
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let node_is : known.loop-node.node.now ≡ branch_node seps cs = grind (known.in-Branch.is) in
+  let pushed : List ℕ × List (Node g.V.Value) = (drop j seps, drop (suc j) cs) in
+  let stack_is : known.borrow-push.new ≡ S ++ pushed ∷ [] =
+        grind (known.push.ensures.value, known.index.ensures.value, known.index-in-Branch.ensures.value,
+          known.deref.ensures.value, known.deref-in-Branch.ensures.value) in
+  let around = around-child 0 lo seps cs j c f route found in
+  let cap = cap_of None S in
+  let under : UnderCap cap (branch_node seps cs) = subst (UnderCap cap) node_is inv.3 in
+  let trail_is = trail-snoc S pushed in
+  let before = between-below lo hi (entries_of (take j cs)) around.1 in
+  let same : between lo hi (entries_of cs ++ trail S) ≡ between lo hi (c.all ++ trail (S ++ pushed ∷ [])) =
+        grind (around.0, trail_is, before, between-append, append_assoc) in
+  let atleast : AtLeast lo (keys_of (trail (S ++ pushed ∷ []))) =
+        subst⁻¹ (λ r. AtLeast lo (keys_of r)) trail_is
+          (subst⁻¹ (AtLeast lo) (keys-append (entries_of (drop (suc j) cs)) (trail S))
+            (atleast-join lo (keys_of (entries_of (drop (suc j) cs))) (keys_of (trail S)) around.2 inv.1)) in
+  let capped = capped-snoc None S pushed inv.2 (cap-ok cap seps cs j under) in
+  let child = cap-child cap 0 seps cs j c f route.0 found (cap-branch-child cap seps cs j c under found) in
+  let child_cap : UnderCap (cap_of None (S ++ pushed ∷ [])) c = subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S pushed) child in
+  subst⁻¹ (λ T. (between lo hi known.args.self.now ≡ between lo hi (c.all ++ trail T)) × AtLeast lo (keys_of (trail T))
+      × Capped None T × UnderCap (cap_of None T) c) stack_is
+    (inv.0 ∙ grind (node_is, same), atleast, capped, child_cap)
+
+pub impl-BPlusTreeMap-V-cursor-loop-node-init {𝓁} : impl-BPlusTreeMap-V-cursor-loop-node-init-goal {𝓁}
+impl-BPlusTreeMap-V-cursor-loop-node-init _ known =
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let root = known.fields_of-self.root in
+  subst⁻¹ (λ T. (between lo hi known.args.self.now ≡ between lo hi (root.all ++ trail T)) × AtLeast lo (keys_of (trail T))
+      × Capped None T × UnderCap (cap_of None T) root) known.new-stack.ensures.value
+    (grind (append-nil root.all), tt, tt, tt)
+
+pub impl-BPlusTreeMap-V-cursor-returns-in-Leaf {𝓁} : impl-BPlusTreeMap-V-cursor-returns-in-Leaf-goal {𝓁}
+impl-BPlusTreeMap-V-cursor-returns-in-Leaf _ known =
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let inv = known.loop-node.invariant in
+  let S = known.loop-node.stack in
+  let it = known.fields_of-leaf in
+  let start = leaf-start lo hi known.search-i.result it.keys it.values (trail S)
+        known.invariant_of-leaf.same_length known.invariant_of-leaf.ascending known.search-i.ensures.value inv.1 in
+  sym (inv.0 ∙ grind (known.in-Leaf.is, start))

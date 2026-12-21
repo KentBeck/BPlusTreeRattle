@@ -2,7 +2,7 @@
 -- of a node, which may read its values differently, agree once the values are erased.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, [], length, refl, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, ◌↔◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌, ◌↔◌
 from RattleDescriptions.Reader use
     Cases, Member, Reader, Readers, all_to_a_depth, case_at, last_case, member_at, model_size, mutually, next_case
 from RattleDescriptions.Rings use Each, Leaf
@@ -11,7 +11,7 @@ from native.List use length-map
 from std.List use map, map-append
 from std.Path use ap, subst, sym, ◌∙◌
 from Rattle.bplustree.specs use
-    AllFull, AtLeast, AtMost, Below, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, leaf_node, marks_of,
+    AllFull, AllUnder, AtLeast, AtMost, Below, Capped, BelowCap, Rung, cap_after, cap_of, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, leaf_node, marks_of,
     sizes, top, zip
 
 -- ---- Two readings of the members of a ring
@@ -152,6 +152,30 @@ mod _ {V : Type 0} where
 
 -- ---- The ring of a branch and a node, both seen as nodes
 
+  -- ---- What a cursor's levels see
+
+  abbrev pub strip-level : List ℕ × List (Node V) → List ℕ × List (Node (Unit {0}))
+  strip-level l = (l.0, map strip l.1)
+
+  pub rung-strip : (ss : List ℕ) (cs : List (Node V)) → Rung ss (map strip cs) ↔ Rung ss cs
+  rung-strip [] [] = (λ it. it, λ it. it)
+  rung-strip [] (_ ∷ _) = (λ it. it, λ it. it)
+  rung-strip (s ∷ ss) cs = fenced-strip s ss cs
+
+  pub allunder-strip : (c : ℕ) (cs : List (Node V)) → AllUnder c (map strip cs) ≡ AllUnder c cs
+  allunder-strip _ [] = refl
+  allunder-strip c (n ∷ ns) = λ i. under-strip c n i × allunder-strip c ns i
+
+  pub cap-strip : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) → cap_of c (map strip-level ls) ≡ cap_of c ls
+  cap-strip _ [] = refl
+  cap-strip c (l ∷ ls) = cap-strip (cap_after c l.0) ls
+
+  pub capped-strip : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) → Capped c (map strip-level ls) ≡ Capped c ls
+  capped-strip _ [] = refl
+  capped-strip None (l ∷ ls) = capped-strip (cap_after None l.0) ls
+  capped-strip (Some c) (l ∷ ls) =
+      λ i. AtMost c l.0 × allunder-strip c l.1 i × capped-strip (cap_after (Some c) l.0) ls i
+
 abbrev pub Stripped : ℕ → Type 0
 Stripped zero = Node (Unit {0})
 Stripped (suc zero) = Node (Unit {0})
@@ -197,3 +221,35 @@ mod _ {V W : Type 0} where
 mod _ {V W : Type 0} where
   pub length-alike : (a : Node V) (b : Node W) → strip a ≡ strip b → length a.all ≡ length b.all
   length-alike a b same = sym (length-map a.all erase) ∙ ap (λ n. length n.all) same ∙ length-map b.all erase
+
+mod _ {V W : Type 0} where
+  pub rung-alike : (ss : List ℕ) (cs : List (Node V)) (ds : List (Node W)) → map strip cs ≡ map strip ds
+      → Rung ss cs → Rung ss ds
+  rung-alike ss cs ds same it = (rung-strip ss ds).0 (subst (Rung ss) same ((rung-strip ss cs).1 it))
+
+  pub capped-alike : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (ms : List (List ℕ × List (Node W)))
+      → map strip-level ls ≡ map strip-level ms → Capped c ls → Capped c ms
+  capped-alike c ls ms same it =
+      subst (λ X. X) (capped-strip c ms) (subst (Capped c) same (subst (λ X. X) (sym (capped-strip c ls)) it))
+
+  pub cap-alike : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (ms : List (List ℕ × List (Node W)))
+      → map strip-level ls ≡ map strip-level ms → cap_of c ls ≡ cap_of c ms
+  cap-alike c ls ms same = sym (cap-strip c ls) ∙ ap (cap_of c) same ∙ cap-strip c ms
+
+  pub level-alike : (seps : List ℕ) (cs : List (Node V)) (ds : List (Node W)) → map strip cs ≡ map strip ds
+      → strip-level (seps, cs) ≡ strip-level (seps, ds)
+  level-alike seps _ _ same = λ i. (seps, same i)
+
+  pub levels-alike : (r : Model → List ℕ × List (Node V)) (s : Model → List ℕ × List (Node W))
+      → ((m : Model) → strip-level (r m) ≡ strip-level (s m))
+      → (ms : List Model) → map strip-level (map r ms) ≡ map strip-level (map s ms)
+  levels-alike _ _ _ [] = refl
+  levels-alike r s h (m ∷ ms) = λ i. h m i ∷ levels-alike r s h ms i
+
+  pub keys-leaf-alike : (ks : List ℕ) (r : Model → V) (s : Model → W) (ms : List Model)
+      → keys_of (zip ks (map r ms)) ≡ keys_of (zip ks (map s ms))
+  keys-leaf-alike ks r s ms =
+      sym (keys-erase (zip ks (map r ms))) ∙ ap (λ n. keys_of n.all) (leaf-alike ks r s ms) ∙ keys-erase (zip ks (map s ms))
+
+pub belowcap-alike : (c d : Option ℕ) (ks js : List ℕ) → c ≡ d → ks ≡ js → BelowCap c ks → BelowCap d js
+belowcap-alike c d ks js p q it = subst (λ x. BelowCap x js) p (subst (BelowCap c) q it)

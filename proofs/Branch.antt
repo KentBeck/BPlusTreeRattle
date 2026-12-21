@@ -9,7 +9,7 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs use
     Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits, StartsAbove,
-    Stays, Under, Level, Even, Rising, top, Fits, AllFull, Full, Short, Pair, fill_at,
+    Stays, Under, AllUnder, Level, Even, Rising, top, Fits, AllFull, Full, Short, Pair, fill_at,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at, drop_next
 from Rattle.bplustree.crate.proofs.Entries use without-absent
@@ -412,10 +412,6 @@ mod _ {V : Type 0} where
   abbrev pub AllOver : ℕ → List (Node V) → Type 0
   AllOver _ [] = ⊤
   AllOver b (c ∷ cs) = Over b c × AllOver b cs
-
-  abbrev pub AllUnder : ℕ → List (Node V) → Type 0
-  AllUnder _ [] = ⊤
-  AllUnder s (c ∷ cs) = Under s c × AllUnder s cs
 
   pub allover-from : (b : ℕ) (cs : List (Node V)) → AtLeast b (keys_of (entries_of cs)) → AtLeast b (marks_of cs)
       → AllOver b cs

@@ -70,6 +70,16 @@ abbrev pub Leads : ℕ → List ℕ → Type 0
 Leads _ [] = ⊥
 Leads k (x ∷ _) = x ≡ k
 
+-- The cap below a level whose separators are `seps`: its first separator, or the cap below it.
+abbrev pub cap_after : Option ℕ → List ℕ → Option ℕ
+cap_after cap [] = cap
+cap_after _ (s ∷ _) = Some s
+
+-- Every key is below the cap, if there is one.
+abbrev pub BelowCap : Option ℕ → List ℕ → Type 0
+BelowCap None _ = ⊤
+BelowCap (Some c) ks = Below c ks
+
 -- ---- Entries and nodes, whose values have any type `V`.
 
 -- A node of the tree, as contracts see it.
@@ -265,3 +275,38 @@ mod _ {V : Type 0} where
   abbrev pub Fits : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
   Fits old new None = Narrower old new
   Fits old new (Some split) = Narrower old (glue new split.0 split.1) × Under split.0 new × Over split.0 split.1
+
+  -- ---- A cursor's path
+
+  -- What a level of a cursor's path has left: the children after the one the cursor is in, each with the separator
+  -- before it. The separators fence the children.
+  abbrev pub Rung : List ℕ → List (Node V) → Type 0
+  Rung [] [] = ⊤
+  Rung (s ∷ ss) cs = Fenced s ss cs
+  Rung _ _ = ⊥
+
+  -- The entries that the levels have left, the top level (the list's end) first.
+  abbrev pub trail : List (List ℕ × List (Node V)) → List (ℕ × V)
+  trail [] = []
+  trail (l ∷ ls) = trail ls ++ entries_of l.1
+
+  -- Every node is under `c`.
+  abbrev pub AllUnder : ℕ → List (Node V) → Type 0
+  AllUnder _ [] = ⊤
+  AllUnder c (n ∷ ns) = Under c n × AllUnder c ns
+
+  -- A level is under its cap, if it has one: the first separator of the nearest level below it that has one.
+  abbrev pub Capped : Option ℕ → List (List ℕ × List (Node V)) → Type 0
+  Capped _ [] = ⊤
+  Capped None (l ∷ ls) = Capped (cap_after None l.0) ls
+  Capped (Some c) (l ∷ ls) = AtMost c l.0 × AllUnder c l.1 × Capped (cap_after (Some c) l.0) ls
+
+  -- The cap of the node the cursor is in.
+  abbrev pub cap_of : Option ℕ → List (List ℕ × List (Node V)) → Option ℕ
+  cap_of cap [] = cap
+  cap_of cap (l ∷ ls) = cap_of (cap_after cap l.0) ls
+
+  -- A node is under the cap, if there is one.
+  abbrev pub UnderCap : Option ℕ → Node V → Type 0
+  UnderCap None _ = ⊤
+  UnderCap (Some c) n = Under c n

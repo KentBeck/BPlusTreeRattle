@@ -2,17 +2,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
-    Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
-    impl-Branch-V-range-given, impl-Leaf-V-range-given, route-given, search-given, count_below-given
-from Rattle.bplustree.specs use AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
+    Rung-is_parametric-goal, Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
+    impl-Branch-V-range-given, impl-Leaf-V-range-given, impl-BPlusTreeMap-V-cursor-given, route-given, search-given, count_below-given
+from Rattle.bplustree.specs use Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.core.contracts use ops-Drop-Members
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use Some, drop, length, take, ◌++◌, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?, length-map
-from Rattle.bplustree.crate.proofs.Shapes use branch-alike, holds-alike, leaf-alike, length-alike, strip-children, Alike, CasesAlike, Stripped, stripped, together
-from Rattle.bplustree.contracts use Branch-Value, Branch-cases, Branch-ring-cases, Node-cases
+from Rattle.bplustree.crate.proofs.Shapes use level-alike, belowcap-alike, keys-leaf-alike, levels-alike, rung-alike, capped-alike, cap-alike, strip-level, branch-alike, holds-alike, leaf-alike, length-alike, strip-children, Alike, CasesAlike, Stripped, stripped, together
+from Rattle.bplustree.contracts use Rung-read, Branch-Value, Branch-cases, Branch-ring-cases, Node-cases
 from RattleGenerated.Logic use cons, nil
 from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from Rattle.bplustree.specs use leaf_node
@@ -20,9 +20,9 @@ from RattleDescriptions.Function use no_ends
 from RattleDescriptions.Reader use Member, Reader, Readers, member_at, mutually
 from RattleDescriptions.Rings use Each, Leaf
 from RattleLanguage.Types use Declarations
-from RattleOwnership.Model use Model, left_of, right_of
+from RattleOwnership.Model use Model, left_of, right_of, unlisted
 from RattleGenerated.Linking use no_declarations
-from RattleGenerated.Prelude use List, [], ◌∷◌
+from RattleGenerated.Prelude use List, None, [], ◌∷◌
 from RattleOwnership.Ends use Ends
 from Prim.Native.Nat use zero
 from std.Path use ap, refl
@@ -41,6 +41,17 @@ impl-Leaf-V-range _ = record {
     × AtLeast now.lo (drop now.i now.fields_of-self.keys)
     × (now.found.old ++ between now.lo now.hi (zip (drop now.i now.fields_of-self.keys) (drop now.i now.fields_of-self.values))
         ≡ now.args.found.old ++ between now.lo now.hi (zip now.fields_of-self.keys now.fields_of-self.values));
+}
+
+-- The entries in range are those of the node and the levels' trail, whose keys are all at least `lo`; and each level
+-- and the node is under its cap.
+abbrev pub impl-BPlusTreeMap-V-cursor {𝓁} : (generics : _) → impl-BPlusTreeMap-V-cursor-given {𝓁, _} generics
+impl-BPlusTreeMap-V-cursor _ = record {
+  loop-node = λ now.
+    (between now.lo now.hi now.self.now ≡ between now.lo now.hi (now.node.now.all ++ trail now.stack))
+    × AtLeast now.lo (keys_of (trail now.stack))
+    × Capped None now.stack
+    × UnderCap (cap_of None now.stack) now.node.now;
 }
 
 -- Every separator before position `i` is at most `key`.
@@ -161,3 +172,23 @@ BPlusTreeMap-is_parametric D V e r m =
       counts = grind (it.lower.counts, length-alike-1 {𝓁} D Model V e e (read_code {𝓁}) r x) } },
     λ it. record { lower = record {
       counts = grind (it.lower.counts, length-alike-1 {𝓁} D V Model e e r (read_code {𝓁}) x) } })
+
+pub Rung-is_parametric {𝓁} : Rung-is_parametric-goal {𝓁}
+Rung-is_parametric D V e r m =
+  let to_v = strip-children _ _ (stripped-alike {𝓁} D Model V e e (read_code {𝓁}) r 1) _ in
+  let to_m = strip-children _ _ (stripped-alike {𝓁} D V Model e e r (read_code {𝓁}) 1) _ in
+  (λ it. record { lower = record { fenced = rung-alike _ _ _ to_v it.lower.fenced } },
+    λ it. record { lower = record { fenced = rung-alike _ _ _ to_m it.lower.fenced } })
+
+pub Range-is_parametric {𝓁} : Range-is_parametric-goal {𝓁}
+Range-is_parametric D V e r m =
+  let rv = at_any_ends {𝓁} (Rung-read {𝓁} D V e r) e in
+  let rm = at_any_ends {𝓁} (Rung-read {𝓁} D Model e (read_code {𝓁})) e in
+  let to_v = levels-alike rm rv
+        (λ x. level-alike _ _ _ (strip-children _ _ (stripped-alike {𝓁} D Model V e e (read_code {𝓁}) r 1) _))
+        (unlisted (left_of (right_of m))) in
+  let to_m = levels-alike rv rm
+        (λ x. level-alike _ _ _ (strip-children _ _ (stripped-alike {𝓁} D V Model e e r (read_code {𝓁}) 1) _))
+        (unlisted (left_of (right_of m))) in
+  (λ it. record { lower = record { capped = capped-alike _ _ _ to_v it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_v) (keys-leaf-alike _ _ _ _) it.lower.under } },
+    λ it. record { lower = record { capped = capped-alike _ _ _ to_m it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_m) (keys-leaf-alike _ _ _ _) it.lower.under } })
