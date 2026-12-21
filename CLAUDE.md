@@ -26,7 +26,7 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 
 - **The model is a sorted list of entries** (`(key, value)` pairs, keys strictly ascending), as Rattle's own `BTreeMap` is modeled. `get` is lookup in it, `len` is its length, and `range` is a filter of it, in order.
 - **Correctness before balance.** First prove that the leaves, read in order, are the model's entries and that separators route searches. Occupancy and equal depth come later as a stronger invariant, with no change to any contract.
-- **Boxed nodes first, an arena later, under the same contracts.** `Box` children make proofs plain induction. The arena (nodes in a `Vec`, sibling links between leaves) is the fast version, and must meet the same contracts.
+- **Boxed nodes, no arena, no leaf links.** `Box` children make proofs plain induction. In step 8 we built unproved prototypes (`bench/src/arena.rt`): nodes in `Vec`s named by index, leaves storing their rows in `Vec`s or inline arrays, and `range` going down the tree or along links between leaves. None beat the proved boxed tree on any operation, including ranges of 10,000, so none was proved.
 - **`range` returns a `Vec` first.** Contracts about what iterators yield are mostly not provable in Rattle yet; a cursor or iterator comes later.
 - **`len` is a stored count** once there is a tree, with the invariant that it equals the number of entries.
 
@@ -54,7 +54,7 @@ The API: `new`, `len`, `is_empty`, `get`, `insert`, `remove`, `range`. Every ste
 | 5 | `remove` on the tree, without rebalancing | Done in step 4 |
 | 6 | `range` on the tree: start at `lo`'s leaf and stop past `hi` | Done: each branch routes `lo` and stops at the first separator not below `hi`; the fences show that the skipped children hold nothing in range |
 | 7 | Balance: borrow, merge, shrink the root; occupancy and equal-depth invariants | Done. Nodes have a ghost `height`, and every branch's children are `Even`; `insert`/`remove` keep heights (`Tall`). After `remove`, `rebalance` merges an underfull child with a neighbour (`merge_nodes`: merge, then split again if too full, which does the work of borrowing), and `lift` shrinks the root. Every branch's children are `Full`: at least 32 entries or children each (4 until step 8), unless there is only one. |
-| 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | 8a done: `bench/` (`bazel run //bench -- [N]`). 8b done: nodes hold 32 to 64. Measured on 1M shuffled keys, best of 5: size is the big lever (8 → 64 cut every operation by more than half), and linear search beats binary search at sizes 8 to 128, so the scans stay. 8c done: `range` appends into one `Vec` that every node is passed (`found.new ≡ found.old ++ between ..`), instead of each node returning its own. |
+| 8 | Speed: binary search, node size, the arena version, benchmarks against Rattle's `BTreeMap` | Done. 8a: `bench/` (`bazel run //bench -- [N]`). 8b: nodes hold 32 to 64. Measured on 1M shuffled keys, best of 5: size is the big lever (8 → 64 cut every operation by more than half), and linear search beats binary search at sizes 8 to 128, so the scans stay. 8c: `range` appends into one `Vec` that every node is passed (`found.new ≡ found.old ++ between ..`), instead of each node returning its own. 8d: the arena and linked leaves, tried both ways as prototypes, lost (see Decisions). Best of 5 on 1M shuffled keys, ns per operation, ours / `BTreeMap`: insert 151/114, get 139/79, range of 100 342/330, range of 10,000 27194/22933, remove 148/110. |
 | 9 | Generic `K: Ord` and `V`; a cursor or iterator for `range` | |
 
 Tests check `len` after every `insert` and `remove`.
@@ -62,6 +62,5 @@ Tests check `len` after every `insert` and `remove`.
 ### Risks
 
 - Rebalancing (step 7) is most of the proof work.
-- The arena (step 8) may need proofs by hand. The boxed tree is the fallback.
 - Very large functions can exceed AnTT's step limit: keep functions small.
 - A full check takes about 6 minutes on 4 cores; check one function with `-- --only NAME`.

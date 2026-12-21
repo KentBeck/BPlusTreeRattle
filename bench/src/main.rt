@@ -1,12 +1,82 @@
-//! Times `insert`, `get`, `range` and `remove` on this map and on Rattle's `BTreeMap`, with the same keys in
-//! random order. Prints nanoseconds per operation.
+//! Times `insert`, `get`, `range` and `remove` on this map, on unproved prototypes of other layouts, and on Rattle's
+//! `BTreeMap`, with the same keys in random order. Prints nanoseconds per operation. Every map is first checked
+//! against `BTreeMap` on random operations.
 
+mod arena;
+
+use arena::{ArenaMap, Inline};
 use bplustree::BPlusTreeMap;
 use std::collections::BTreeMap;
 use std::env;
 use std::time::Instant;
 
-/// The keys 0, 1, .., n - 1 in a fixed random order (a Fisher–Yates shuffle driven by xorshift).
+/// What is timed.
+trait Timed: Drop {
+    fn make() -> Self;
+    fn put(&mut self, key: u64, value: u64) -> Option<u64>;
+    fn find(&self, key: u64) -> Option<u64>;
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)>;
+    fn take(&mut self, key: u64) -> Option<u64>;
+    fn size(&self) -> usize;
+}
+
+impl Timed for BPlusTreeMap {
+    fn make() -> Self { BPlusTreeMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key) }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.range(lo, hi) }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl Timed for BTreeMap<u64, u64> {
+    fn make() -> Self { BTreeMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(&key).copied() }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        if lo >= hi {
+            return Vec::new();
+        }
+        self.range(lo..hi).map(|(k, v)| (*k, *v)).collect()
+    }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(&key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+/// An arena map whose `range` goes down the tree.
+#[derive(Drop)]
+struct Down<R: arena::Row>(ArenaMap<R>);
+/// An arena map whose `range` follows the links between leaves.
+#[derive(Drop)]
+struct Linked<R: arena::Row>(ArenaMap<R>);
+
+impl<R: arena::Row> Timed for Down<R> {
+    fn make() -> Self { Down(ArenaMap::new()) }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.0.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.0.get(key) }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.0.range_down(lo, hi) }
+    fn take(&mut self, key: u64) -> Option<u64> { self.0.remove(key) }
+    fn size(&self) -> usize { self.0.len() }
+}
+
+impl<R: arena::Row> Timed for Linked<R> {
+    fn make() -> Self { Linked(ArenaMap::new()) }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.0.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.0.get(key) }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.0.range_linked(lo, hi) }
+    fn take(&mut self, key: u64) -> Option<u64> { self.0.remove(key) }
+    fn size(&self) -> usize { self.0.len() }
+}
+
+/// xorshift64.
+fn next(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+/// The keys 0, 1, .., n - 1 in a fixed random order.
 fn shuffled(n: u64) -> Vec<u64> {
     let mut keys = Vec::new();
     let mut i = 0;
@@ -17,84 +87,83 @@ fn shuffled(n: u64) -> Vec<u64> {
     let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut k = keys.len();
     while k > 1 {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        let j = (state % (k as u64)) as usize;
+        let j = (next(&mut state) % (k as u64)) as usize;
         keys.swap(k - 1, j);
         k -= 1;
     }
     keys
 }
 
+/// Runs random operations on `M` and on `BTreeMap`, and panics if they ever differ.
+#[unconfined]
+fn check<M: Timed>(name: &str) {
+    let mut map = M::make();
+    let mut model: BTreeMap<u64, u64> = BTreeMap::new();
+    let mut state: u64 = 12345;
+    let mut step = 0;
+    while step < 400_000 {
+        let r = next(&mut state);
+        // Few enough keys that inserts and removes meet, and a phase that drains most of them.
+        let key = (r >> 8) % 20_000;
+        let draining = (step / 100_000) % 2 == 1;
+        match r % 8 {
+            0 | 1 | 2 if !draining => assert!(map.put(key, r) == model.put(key, r), "{name}: insert {key}"),
+            0 | 1 | 2 | 3 | 4 => assert!(map.take(key) == model.take(key), "{name}: remove {key}"),
+            5 | 6 => assert!(map.find(key) == model.find(key), "{name}: get {key}"),
+            _ => {
+                let hi = key + (r >> 40) % 300;
+                assert!(map.between(key, hi) == model.between(key, hi), "{name}: range {key} {hi}");
+            }
+        }
+        assert!(map.size() == model.size(), "{name}: len");
+        step += 1;
+    }
+}
+
 fn report(map: &str, operation: &str, start: Instant, count: usize, check: u64) {
     let nanos = start.elapsed().as_nanos() as u64;
-    println!("{map:10} {operation:8} {:8} ns/op   (check {check})", nanos / (count as u64));
+    println!("{map:14} {operation:8} {:8} ns/op   (check {check})", nanos / (count as u64));
 }
 
 #[unconfined]
-fn time_ours(keys: &Vec<u64>, n: u64) {
-    let mut map = BPlusTreeMap::new();
+fn time<M: Timed>(name: &str, keys: &Vec<u64>, n: u64) {
+    let mut map = M::make();
     let start = Instant::now();
     for &k in keys.iter() {
-        map.insert(k, k + 1);
+        map.put(k, k + 1);
     }
-    report("bplustree", "insert", start, keys.len(), map.len() as u64);
+    report(name, "insert", start, keys.len(), map.size() as u64);
 
     let start = Instant::now();
     let mut sum: u64 = 0;
     for &k in keys.iter() {
-        sum = sum.wrapping_add(map.get(k).unwrap());
+        sum = sum.wrapping_add(map.find(k).unwrap());
     }
-    report("bplustree", "get", start, keys.len(), sum);
+    report(name, "get", start, keys.len(), sum);
 
     let start = Instant::now();
     let mut sum: u64 = 0;
     let mut lo = 0;
     while lo + 100 <= n {
-        sum = sum.wrapping_add(map.range(lo, lo + 100).len() as u64);
+        sum = sum.wrapping_add(map.between(lo, lo + 100).len() as u64);
         lo += 100;
     }
-    report("bplustree", "range100", start, (n / 100) as usize, sum);
-
-    let start = Instant::now();
-    for &k in keys.iter() {
-        map.remove(k);
-    }
-    report("bplustree", "remove", start, keys.len(), map.len() as u64);
-}
-
-#[unconfined]
-fn time_std(keys: &Vec<u64>, n: u64) {
-    let mut map = BTreeMap::new();
-    let start = Instant::now();
-    for &k in keys.iter() {
-        map.insert(k, k + 1);
-    }
-    report("BTreeMap", "insert", start, keys.len(), map.len() as u64);
-
-    let start = Instant::now();
-    let mut sum: u64 = 0;
-    for &k in keys.iter() {
-        sum = sum.wrapping_add(*map.get(&k).unwrap());
-    }
-    report("BTreeMap", "get", start, keys.len(), sum);
+    report(name, "range100", start, (n / 100) as usize, sum);
 
     let start = Instant::now();
     let mut sum: u64 = 0;
     let mut lo = 0;
-    while lo + 100 <= n {
-        let found: Vec<(u64, u64)> = map.range(lo..lo + 100).map(|(k, v)| (*k, *v)).collect();
-        sum = sum.wrapping_add(found.len() as u64);
-        lo += 100;
+    while lo + 10_000 <= n {
+        sum = sum.wrapping_add(map.between(lo, lo + 10_000).len() as u64);
+        lo += 10_000;
     }
-    report("BTreeMap", "range100", start, (n / 100) as usize, sum);
+    report(name, "range10k", start, (n / 10_000) as usize, sum);
 
     let start = Instant::now();
     for &k in keys.iter() {
-        map.remove(&k);
+        map.take(k);
     }
-    report("BTreeMap", "remove", start, keys.len(), map.len() as u64);
+    report(name, "remove", start, keys.len(), map.size() as u64);
 }
 
 #[unconfined]
@@ -103,8 +172,17 @@ fn main() {
         Some(text) => text.parse().unwrap(),
         None => 1_000_000,
     };
+    check::<BPlusTreeMap>("bplustree");
+    check::<Down<Vec<u64>>>("arena-vec");
+    check::<Linked<Vec<u64>>>("arena-vec-link");
+    check::<Down<Inline>>("arena-inl");
+    check::<Linked<Inline>>("arena-inl-link");
     let keys = shuffled(n);
-    println!("{n} keys, in random order");
-    time_ours(&keys, n);
-    time_std(&keys, n);
+    println!("{n} keys, in random order; every map agreed with BTreeMap on 400,000 random operations");
+    time::<BPlusTreeMap>("bplustree", &keys, n);
+    time::<Down<Vec<u64>>>("arena-vec", &keys, n);
+    time::<Linked<Vec<u64>>>("arena-vec-link", &keys, n);
+    time::<Down<Inline>>("arena-inl", &keys, n);
+    time::<Linked<Inline>>("arena-inl-link", &keys, n);
+    time::<BTreeMap<u64, u64>>("BTreeMap", &keys, n);
 }

@@ -1,0 +1,411 @@
+//! An unproved prototype, for measuring: the map with its nodes in `Vec`s, named by index, and its leaves linked
+//! to their neighbours. It is generic over how a leaf stores its keys and values, as a `Vec` or as an inline array.
+
+const MOST: usize = 64;
+const FEWEST: usize = 32;
+const NONE: u32 = u32::MAX;
+
+/// A row of `u64`s: a leaf's keys or its values.
+pub trait Row: Drop {
+    fn empty() -> Self;
+    fn len(&self) -> usize;
+    fn at(&self, i: usize) -> u64;
+    fn put(&mut self, i: usize, x: u64);
+    fn insert(&mut self, i: usize, x: u64);
+    fn remove(&mut self, i: usize) -> u64;
+    /// Keeps the first `at`, and returns the rest.
+    fn split_off(&mut self, at: usize) -> Self;
+    /// Takes all of `other`'s after its own.
+    fn take_all(&mut self, other: &mut Self);
+}
+
+impl Row for Vec<u64> {
+    fn empty() -> Self {
+        Vec::new()
+    }
+    fn len(&self) -> usize {
+        self.len()
+    }
+    fn at(&self, i: usize) -> u64 {
+        self[i]
+    }
+    fn put(&mut self, i: usize, x: u64) {
+        self[i] = x;
+    }
+    fn insert(&mut self, i: usize, x: u64) {
+        self.insert(i, x);
+    }
+    fn remove(&mut self, i: usize) -> u64 {
+        self.remove(i)
+    }
+    fn split_off(&mut self, at: usize) -> Self {
+        self.split_off(at)
+    }
+    fn take_all(&mut self, other: &mut Self) {
+        self.append(other);
+    }
+}
+
+/// Room for a full leaf and an underfull neighbour merged into it, before it splits again.
+const ROOM: usize = 2 * MOST;
+
+#[derive(Drop)]
+pub struct Inline {
+    len: usize,
+    items: [u64; ROOM],
+}
+
+impl Row for Inline {
+    fn empty() -> Self {
+        Inline { len: 0, items: [0; ROOM] }
+    }
+    fn len(&self) -> usize {
+        self.len
+    }
+    fn at(&self, i: usize) -> u64 {
+        self.items[i]
+    }
+    fn put(&mut self, i: usize, x: u64) {
+        self.items[i] = x;
+    }
+    fn insert(&mut self, i: usize, x: u64) {
+        self.items.copy_within(i..self.len, i + 1);
+        self.items[i] = x;
+        self.len += 1;
+    }
+    fn remove(&mut self, i: usize) -> u64 {
+        let x = self.items[i];
+        self.items.copy_within(i + 1..self.len, i);
+        self.len -= 1;
+        x
+    }
+    fn split_off(&mut self, at: usize) -> Self {
+        let mut rest = Inline::empty();
+        rest.items[..self.len - at].copy_from_slice(&self.items[at..self.len]);
+        rest.len = self.len - at;
+        self.len = at;
+        rest
+    }
+    fn take_all(&mut self, other: &mut Self) {
+        self.items[self.len..self.len + other.len].copy_from_slice(&other.items[..other.len]);
+        self.len += other.len;
+        other.len = 0;
+    }
+}
+
+#[derive(Drop)]
+struct Leaf<R> {
+    keys: R,
+    values: R,
+    next: u32,
+    prev: u32,
+}
+
+#[derive(Drop)]
+struct Branch {
+    seps: Vec<u64>,
+    children: Vec<u32>,
+}
+
+#[derive(Drop)]
+pub struct ArenaMap<R: Row> {
+    leaves: Vec<Leaf<R>>,
+    branches: Vec<Branch>,
+    free_leaves: Vec<u32>,
+    free_branches: Vec<u32>,
+    root: u32,
+    /// 0 when the root is a leaf. A branch at height 1 has leaves for children.
+    height: usize,
+    count: usize,
+}
+
+/// Where `key` belongs among `keys`.
+fn search<R: Row>(keys: &R, key: u64) -> usize {
+    let mut i = 0;
+    while i < keys.len() && keys.at(i) < key {
+        i += 1;
+    }
+    i
+}
+
+/// The child that `key` goes to.
+fn route(seps: &Vec<u64>, key: u64) -> usize {
+    let mut i = 0;
+    while i < seps.len() && seps[i] <= key {
+        i += 1;
+    }
+    i
+}
+
+impl<R: Row> ArenaMap<R> {
+    pub fn new() -> Self {
+        let mut map = ArenaMap {
+            leaves: Vec::new(),
+            branches: Vec::new(),
+            free_leaves: Vec::new(),
+            free_branches: Vec::new(),
+            root: 0,
+            height: 0,
+            count: 0,
+        };
+        map.root = map.new_leaf(R::empty(), R::empty());
+        map
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    fn new_leaf(&mut self, keys: R, values: R) -> u32 {
+        let leaf = Leaf { keys, values, next: NONE, prev: NONE };
+        match self.free_leaves.pop() {
+            Some(id) => {
+                self.leaves[id as usize] = leaf;
+                id
+            }
+            None => {
+                self.leaves.push(leaf);
+                (self.leaves.len() - 1) as u32
+            }
+        }
+    }
+
+    fn new_branch(&mut self, seps: Vec<u64>, children: Vec<u32>) -> u32 {
+        let branch = Branch { seps, children };
+        match self.free_branches.pop() {
+            Some(id) => {
+                self.branches[id as usize] = branch;
+                id
+            }
+            None => {
+                self.branches.push(branch);
+                (self.branches.len() - 1) as u32
+            }
+        }
+    }
+
+    /// The leaf where `key` goes.
+    fn leaf_of(&self, key: u64) -> u32 {
+        let mut node = self.root;
+        let mut h = self.height;
+        while h > 0 {
+            let branch = &self.branches[node as usize];
+            node = branch.children[route(&branch.seps, key)];
+            h -= 1;
+        }
+        node
+    }
+
+    pub fn get(&self, key: u64) -> Option<u64> {
+        let leaf = &self.leaves[self.leaf_of(key) as usize];
+        let i = search(&leaf.keys, key);
+        if i < leaf.keys.len() && leaf.keys.at(i) == key {
+            Some(leaf.values.at(i))
+        } else {
+            None
+        }
+    }
+
+    pub fn insert(&mut self, key: u64, value: u64) -> Option<u64> {
+        let (old, split) = self.insert_at(self.root, self.height, key, value);
+        if let Some((sep, right)) = split {
+            let mut seps = Vec::new();
+            seps.push(sep);
+            let mut children = Vec::new();
+            children.push(self.root);
+            children.push(right);
+            self.root = self.new_branch(seps, children);
+            self.height += 1;
+        }
+        if old.is_none() {
+            self.count += 1;
+        }
+        old
+    }
+
+    fn insert_at(&mut self, node: u32, height: usize, key: u64, value: u64) -> (Option<u64>, Option<(u64, u32)>) {
+        if height == 0 {
+            let leaf = &mut self.leaves[node as usize];
+            let i = search(&leaf.keys, key);
+            if i < leaf.keys.len() && leaf.keys.at(i) == key {
+                let old = leaf.values.at(i);
+                leaf.values.put(i, value);
+                return (Some(old), None);
+            }
+            leaf.keys.insert(i, key);
+            leaf.values.insert(i, value);
+            if leaf.keys.len() > MOST {
+                return (None, Some(self.split_leaf(node)));
+            }
+            return (None, None);
+        }
+        let j = route(&self.branches[node as usize].seps, key);
+        let child = self.branches[node as usize].children[j];
+        let (old, split) = self.insert_at(child, height - 1, key, value);
+        if let Some((sep, right)) = split {
+            let branch = &mut self.branches[node as usize];
+            branch.seps.insert(j, sep);
+            branch.children.insert(j + 1, right);
+            if branch.children.len() > MOST {
+                return (old, Some(self.split_branch(node)));
+            }
+        }
+        (old, None)
+    }
+
+    /// Moves the upper half of leaf `node` to a new leaf after it, and returns that leaf's first key and id.
+    fn split_leaf(&mut self, node: u32) -> (u64, u32) {
+        let leaf = &mut self.leaves[node as usize];
+        let half = leaf.keys.len() / 2;
+        let keys = leaf.keys.split_off(half);
+        let values = leaf.values.split_off(half);
+        let next = leaf.next;
+        let sep = keys.at(0);
+        let right = self.new_leaf(keys, values);
+        self.leaves[right as usize].next = next;
+        self.leaves[right as usize].prev = node;
+        if next != NONE {
+            self.leaves[next as usize].prev = right;
+        }
+        self.leaves[node as usize].next = right;
+        (sep, right)
+    }
+
+    fn split_branch(&mut self, node: u32) -> (u64, u32) {
+        let branch = &mut self.branches[node as usize];
+        let half = branch.seps.len() / 2;
+        let mut upper = branch.seps.split_off(half);
+        let children = branch.children.split_off(half + 1);
+        let sep = upper.remove(0);
+        let right = self.new_branch(upper, children);
+        (sep, right)
+    }
+
+    pub fn remove(&mut self, key: u64) -> Option<u64> {
+        let was = self.remove_at(self.root, self.height, key);
+        if was.is_some() {
+            self.count -= 1;
+        }
+        if self.height > 0 && self.branches[self.root as usize].children.len() == 1 {
+            let old = self.root;
+            self.root = self.branches[old as usize].children[0];
+            self.free_branches.push(old);
+            self.height -= 1;
+        }
+        was
+    }
+
+    fn fill(&self, node: u32, height: usize) -> usize {
+        if height == 0 { self.leaves[node as usize].keys.len() } else { self.branches[node as usize].children.len() }
+    }
+
+    fn remove_at(&mut self, node: u32, height: usize, key: u64) -> Option<u64> {
+        if height == 0 {
+            let leaf = &mut self.leaves[node as usize];
+            let i = search(&leaf.keys, key);
+            if i < leaf.keys.len() && leaf.keys.at(i) == key {
+                leaf.keys.remove(i);
+                return Some(leaf.values.remove(i));
+            }
+            return None;
+        }
+        let j = route(&self.branches[node as usize].seps, key);
+        let child = self.branches[node as usize].children[j];
+        let was = self.remove_at(child, height - 1, key);
+        if self.fill(child, height - 1) < FEWEST {
+            let seps = self.branches[node as usize].seps.len();
+            if j < seps {
+                self.merge_children(node, height, j);
+            } else if j > 0 {
+                self.merge_children(node, height, j - 1);
+            }
+        }
+        was
+    }
+
+    /// Merges children `i` and `i + 1` of `node`, and splits the result again if it is too full.
+    fn merge_children(&mut self, node: u32, height: usize, i: usize) {
+        let sep = self.branches[node as usize].seps.remove(i);
+        let right = self.branches[node as usize].children.remove(i + 1);
+        let left = self.branches[node as usize].children[i];
+        let split = if height == 1 {
+            let mut gone = core::mem::replace(&mut self.leaves[right as usize], Leaf {
+                keys: R::empty(),
+                values: R::empty(),
+                next: NONE,
+                prev: NONE,
+            });
+            self.free_leaves.push(right);
+            let leaf = &mut self.leaves[left as usize];
+            leaf.keys.take_all(&mut gone.keys);
+            leaf.values.take_all(&mut gone.values);
+            leaf.next = gone.next;
+            if gone.next != NONE {
+                self.leaves[gone.next as usize].prev = left;
+            }
+            if self.leaves[left as usize].keys.len() > MOST { Some(self.split_leaf(left)) } else { None }
+        } else {
+            let gone = core::mem::replace(&mut self.branches[right as usize], Branch { seps: Vec::new(), children: Vec::new() });
+            self.free_branches.push(right);
+            let Branch { mut seps, mut children } = gone;
+            let branch = &mut self.branches[left as usize];
+            branch.seps.push(sep);
+            branch.seps.append(&mut seps);
+            branch.children.append(&mut children);
+            if branch.children.len() > MOST { Some(self.split_branch(left)) } else { None }
+        };
+        if let Some((s, upper)) = split {
+            self.branches[node as usize].seps.insert(i, s);
+            self.branches[node as usize].children.insert(i + 1, upper);
+        }
+    }
+
+    /// The entries in `[lo, hi)`, found by going down the tree from each branch.
+    pub fn range_down(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        self.range_at(self.root, self.height, lo, hi, &mut found);
+        found
+    }
+
+    fn range_at(&self, node: u32, height: usize, lo: u64, hi: u64, found: &mut Vec<(u64, u64)>) {
+        if height == 0 {
+            let leaf = &self.leaves[node as usize];
+            let mut i = search(&leaf.keys, lo);
+            while i < leaf.keys.len() && leaf.keys.at(i) < hi {
+                found.push((leaf.keys.at(i), leaf.values.at(i)));
+                i += 1;
+            }
+            return;
+        }
+        let branch = &self.branches[node as usize];
+        let mut i = route(&branch.seps, lo);
+        self.range_at(branch.children[i], height - 1, lo, hi, found);
+        while i < branch.seps.len() && branch.seps[i] < hi {
+            i += 1;
+            self.range_at(branch.children[i], height - 1, lo, hi, found);
+        }
+    }
+
+    /// The entries in `[lo, hi)`, found by going down to `lo`'s leaf and then along the links.
+    pub fn range_linked(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        let mut node = self.leaf_of(lo);
+        let mut i = search(&self.leaves[node as usize].keys, lo);
+        loop {
+            let leaf = &self.leaves[node as usize];
+            while i < leaf.keys.len() {
+                let k = leaf.keys.at(i);
+                if k >= hi {
+                    return found;
+                }
+                found.push((k, leaf.values.at(i)));
+                i += 1;
+            }
+            if leaf.next == NONE {
+                return found;
+            }
+            node = leaf.next;
+            i = 0;
+        }
+    }
+}
