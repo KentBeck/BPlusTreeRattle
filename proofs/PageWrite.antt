@@ -15,6 +15,11 @@ from Rattle.bplustree.specs.Page use
     shift, slot_at, slots, u16_at, CellsIn, WellFormed, cells_of, count_of, garbage_of, insert_at, top_of, weight,
     with_cell
 from Rattle.bplustree.crate.proofs.Page use length-overwrite, length-slots
+from Rattle.bplustree.crate.needs use
+    page-insert_cell-wr-requires-goal, page-insert_cell-wr-2-requires-goal, page-insert_cell-put-requires-goal,
+    page-insert_cell-put-2-requires-goal, page-insert_cell-loop-s-init-goal, page-insert_cell-rd-slot-requires-goal,
+    page-insert_cell-wr-3-requires-goal, page-insert_cell-loop-s-preserved-goal, page-insert_cell-wr-4-requires-goal,
+    page-insert_cell-wr-5-requires-goal, page-insert_cell-wr-6-requires-goal, page-insert_cell-returns-goal
 
 -- ---- One byte
 
@@ -340,3 +345,138 @@ with-cell bs i t key value wf le room fit =
     subst⁻¹ (λ x. CellsIn b8 x (slots b8 0 (count_of b8))) top8 (subst⁻¹ (λ s. CellsIn b8 t s) newS cin),
     omega only (g8, w1, w0, wf.4, fit, inpage, c8, top8)),
    cellsNew ∙ sym ins, g8)
+
+-- One step of the loop that moves slots up: slot `s` takes slot `s - 1`, and `s` comes down by one.
+pub shift-step : (bs : List ℕ) (i s x : ℕ) → i < s → x ≡ slot_at bs (s - 1)
+    → shift (put16 bs (HDR + 2 * s) x) i (s - 1 - i) ≡ shift bs i (s - i)
+shift-step bs i s x lt xe =
+  let n = s - 1 - i in
+  let e : s - i ≡ suc n = omega only lt in
+  let e2 : i + n ≡ s - 1 = omega only lt in
+  let e3 : HDR + 2 * suc (i + n) ≡ HDR + 2 * s = omega only lt in
+  let opened : shift bs i (s - i) ≡ shift (put16 bs (HDR + 2 * suc (i + n)) (slot_at bs (i + n))) i n = ap (shift bs i) e in
+  sym (opened ∙ (λ k. shift (put16 bs (e3 k) (slot_at bs (e2 k))) i n) ∙ ap (λ y. shift (put16 bs (HDR + 2 * s) y) i n) (sym xe))
+
+-- ---- The goals of `insert_cell`
+
+abbrev Asks : List ℕ → ℕ → List ℕ → List ℕ → Type 0
+Asks bs i key value =
+  WellFormed bs × (i ≤ count_of bs) × (8 + 2 * (count_of bs + 1) + 4 + length key + length value ≤ top_of bs)
+
+pub page-insert_cell-wr-requires {𝓁} : page-insert_cell-wr-requires-goal {𝓁}
+page-insert_cell-wr-requires known =
+  let r : Asks known.args.bytes.old known.args.i known.args.key.now known.args.value.now = known.requires in
+  grind (r.0.0, r.0.2, r.2, known.rd-top.ensures.value, known.t.is, known.len.ensures.value, known.len-2.ensures.value,
+    known.len-3.ensures.value)
+
+pub page-insert_cell-wr-2-requires {𝓁} : page-insert_cell-wr-2-requires-goal {𝓁}
+page-insert_cell-wr-2-requires known =
+  let bs = known.args.bytes.old in
+  let r : Asks bs known.args.i known.args.key.now known.args.value.now = known.requires in
+  let l1 : length known.borrow-wr.new ≡ length bs =
+        ap length known.wr.ensures.value ∙ length-put16 bs known.t.result known.len-3.result in
+  grind (l1, r.0.0, r.0.2, r.2, known.rd-top.ensures.value, known.t.is, known.len.ensures.value,
+    known.len-2.ensures.value, known.len-4.ensures.value)
+
+pub page-insert_cell-put-requires {𝓁} : page-insert_cell-put-requires-goal {𝓁}
+page-insert_cell-put-requires known =
+  let bs = known.args.bytes.old in
+  let r : Asks bs known.args.i known.args.key.now known.args.value.now = known.requires in
+  let l1 : length known.borrow-wr.new ≡ length bs =
+        ap length known.wr.ensures.value ∙ length-put16 bs known.t.result known.len-3.result in
+  let l2 : length known.borrow-wr-2.new ≡ length bs =
+        ap length known.wr-2.ensures.value ∙ length-put16 known.borrow-wr.new (known.t.result + 2) known.len-4.result ∙ l1 in
+  grind (l2, r.0.0, r.0.2, r.2, known.rd-top.ensures.value, known.t.is, known.len.ensures.value,
+    known.len-2.ensures.value)
+
+pub page-insert_cell-put-2-requires {𝓁} : page-insert_cell-put-2-requires-goal {𝓁}
+page-insert_cell-put-2-requires known =
+  let bs = known.args.bytes.old in
+  let r : Asks bs known.args.i known.args.key.now known.args.value.now = known.requires in
+  let l1 : length known.borrow-wr.new ≡ length bs =
+        ap length known.wr.ensures.value ∙ length-put16 bs known.t.result known.len-3.result in
+  let l2 : length known.borrow-wr-2.new ≡ length bs =
+        ap length known.wr-2.ensures.value ∙ length-put16 known.borrow-wr.new (known.t.result + 2) known.len-4.result ∙ l1 in
+  let l3 : length known.borrow-put.new ≡ length bs =
+        ap length known.put.ensures.value ∙ length-overwrite known.borrow-wr-2.new (known.t.result + 4) known.args.key.now ∙ l2 in
+  grind (l3, r.0.0, r.0.2, r.2, known.rd-top.ensures.value, known.t.is, known.len.ensures.value,
+    known.len-2.ensures.value, known.len-5.ensures.value)
+
+-- The bytes when the loop starts: the cell written, a page's length still.
+abbrev Written : List ℕ → ℕ → List ℕ → List ℕ → List ℕ
+Written bs t key value =
+  overwrite (overwrite (put16 (put16 bs t (length key)) (t + 2) (length value)) (t + 4) key) (t + 4 + length key) value
+
+pub length-written : (bs : List ℕ) (t : ℕ) (key value : List ℕ) → length (Written bs t key value) ≡ length bs
+length-written bs t key value =
+  let b2 = put16 (put16 bs t (length key)) (t + 2) (length value) in
+  length-overwrite (overwrite b2 (t + 4) key) (t + 4 + length key) value ∙ length-overwrite b2 (t + 4) key
+    ∙ length-put16 (put16 bs t (length key)) (t + 2) (length value) ∙ length-put16 bs t (length key)
+
+pub page-insert_cell-loop-s-init {𝓁} : page-insert_cell-loop-s-init-goal {𝓁}
+page-insert_cell-loop-s-init known =
+  let bs = known.args.bytes.old in
+  let key = known.args.key.now in
+  let value = known.args.value.now in
+  let t = known.t.result in
+  let r : Asks bs known.args.i key value = known.requires in
+  let b4 : known.borrow-put-2.new ≡ Written bs t key value =
+        grind (known.wr.ensures.value, known.wr-2.ensures.value, known.put.ensures.value, known.put-2.ensures.value,
+          known.len-3.ensures.value, known.len-4.ensures.value, known.len-5.ensures.value) in
+  let l4 : length known.borrow-put-2.new ≡ length bs = ap length b4 ∙ length-written bs t key value in
+  (grind (r.1, known.rd-count.ensures.value), omega,
+   grind (l4, r.0.0, r.0.2, r.2, known.rd-count.ensures.value), refl, refl)
+
+pub page-insert_cell-rd-slot-requires {𝓁} : page-insert_cell-rd-slot-requires-goal {𝓁}
+page-insert_cell-rd-slot-requires known =
+  let I = known.loop-s.invariant in
+  grind (I.1, I.2, known.loop-s-test.is)
+
+pub page-insert_cell-wr-3-requires {𝓁} : page-insert_cell-wr-3-requires-goal {𝓁}
+page-insert_cell-wr-3-requires known =
+  let I = known.loop-s.invariant in
+  (grind (I.1, I.2, known.loop-s-test.is), known.rd-slot.ensures.value.1)
+
+pub page-insert_cell-loop-s-preserved {𝓁} : page-insert_cell-loop-s-preserved-goal {𝓁}
+page-insert_cell-loop-s-preserved known =
+  let I = known.loop-s.invariant in
+  let lb = known.loop-s.bytes in
+  let s = known.loop-s.s in
+  let i = known.args.i in
+  let lt : i < s = known.loop-s-test.is in
+  let nb : known.borrow-wr-3.new ≡ put16 lb (HDR + 2 * s) known.rd-slot.result = known.wr-3.ensures.value in
+  let ln : length known.borrow-wr-3.new ≡ length lb = ap length nb ∙ length-put16 lb (HDR + 2 * s) known.rd-slot.result in
+  let step : shift known.borrow-wr-3.new i (s - 1 - i) ≡ shift lb i (s - i) =
+        ap (λ b. shift b i (s - 1 - i)) nb ∙ shift-step lb i s known.rd-slot.result lt known.rd-slot.ensures.value.0 in
+  let sr : known.s.result ≡ s - 1 = known.s.is in
+  (grind (sr, lt), grind (sr, I.1, lt), grind (ln, I.2), grind (ln, I.3),
+   ap (λ n. shift known.borrow-wr-3.new i (n - i)) sr ∙ step ∙ I.4)
+
+pub page-insert_cell-returns {𝓁} : page-insert_cell-returns-goal {𝓁}
+page-insert_cell-returns known =
+  let bs = known.args.bytes.old in
+  let key = known.args.key.now in
+  let value = known.args.value.now in
+  let i = known.args.i in
+  let t = known.t.result in
+  let count = count_of bs in
+  let r : Asks bs i key value = known.requires in
+  let I = known.loop-s.invariant in
+  let lb = known.loop-s.bytes in
+  let c : known.rd-count.result ≡ count = known.rd-count.ensures.value.0 in
+  let tp : known.rd-top.result ≡ top_of bs = known.rd-top.ensures.value.0 in
+  let b4 : known.borrow-put-2.new ≡ Written bs t key value =
+        grind (known.wr.ensures.value, known.wr-2.ensures.value, known.put.ensures.value, known.put-2.ensures.value,
+          known.len-3.ensures.value, known.len-4.ensures.value, known.len-5.ensures.value) in
+  let z : known.loop-s.s - i ≡ 0 = omega only (I.0, known.loop-s-test.is) in
+  let b5 : lb ≡ shift (Written bs t key value) i (count - i) =
+        sym (ap (shift lb i) z) ∙ I.4 ∙ (λ k. shift (b4 k) i (c k - i)) in
+  let b8 : known.args.bytes.new ≡ with_cell bs i t key value =
+        grind (known.wr-4.ensures.value, known.wr-5.ensures.value, known.wr-6.ensures.value, b5, c) in
+  let lens : (known.len.result ≡ length key) × (known.len-2.result ≡ length value) =
+        (known.len.ensures.value, known.len-2.ensures.value) in
+  let room : HDR + 2 * suc count ≤ t = grind (r.2, known.t.is, tp, lens) in
+  let fit : t + 4 + length key + length value ≡ top_of bs = grind (r.2, known.t.is, tp, lens) in
+  let done = with-cell bs i t key value r.0 r.1 room fit in
+  subst⁻¹ (λ b. WellFormed b × (cells_of b ≡ insert_at (cells_of bs) i (key, value)) × (garbage_of b ≡ garbage_of bs))
+    b8 done

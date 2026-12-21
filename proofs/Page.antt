@@ -269,7 +269,10 @@ page-rd-returns known =
         byte-at-elem bs at _ (grind (known.deref.ensures.value, known.element-value.is)) in
   let hi : byte_at bs (suc at) ≡ known.element-value-2.value =
         byte-at-elem bs (suc at) _ (grind (known.deref-2.ensures.value, known.element-value-2.is)) in
-  grind (lo, hi)
+  let all = known.ranges.bytes-facts.1 in
+  let r0 = all at known.element-value.value (grind (known.deref.ensures.value, known.element-value.is)) in
+  let r1 = all (suc at) known.element-value-2.value (grind (known.deref-2.ensures.value, known.element-value-2.is)) in
+  (grind (lo, hi), omega only (r0, r1))
 
 pub page-impl-Page-new-invariant_of-result {𝓁} : page-impl-Page-new-invariant_of-result-goal {𝓁}
 page-impl-Page-new-invariant_of-result known =

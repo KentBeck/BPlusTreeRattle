@@ -22,7 +22,7 @@ impl Model for Page {
 #[total]
 fn rd(bytes: &Vec<u8>, at: usize) -> usize
     requires { at + 1 < length bytes.now }
-    ensures { result ≡ specs.page.u16_at bytes.now at }
+    ensures { (result ≡ specs.page.u16_at bytes.now at) × (result < 65536) }
 {
     (bytes[at] as usize) + (bytes[at + 1] as usize) * 256
 }
@@ -48,6 +48,39 @@ fn put(bytes: &mut Vec<u8>, at: usize, src: &[u8])
         bytes[at + k] = src[k];
         k += 1;
     }
+}
+
+/// Puts the cell `(key, value)` in the free bytes just below `top` and names it in slot `i`, moving the later slots
+/// up one.
+#[total]
+fn insert_cell(bytes: &mut Vec<u8>, i: usize, key: &[u8], value: &[u8])
+    requires {
+        specs.page.WellFormed bytes.old × (i ≤ specs.page.count_of bytes.old)
+          × (8 + 2 * (specs.page.count_of bytes.old + 1) + 4 + length key.now + length value.now
+               ≤ specs.page.top_of bytes.old)
+    }
+    ensures {
+        specs.page.WellFormed bytes.new
+          × (specs.page.cells_of bytes.new ≡ specs.page.insert_at (specs.page.cells_of bytes.old) i (key.now, value.now))
+          × (specs.page.garbage_of bytes.new ≡ specs.page.garbage_of bytes.old)
+    }
+{
+    let count = rd(bytes, 0);
+    let top = rd(bytes, 2);
+    let t = top - (4 + key.len() + value.len());
+    wr(bytes, t, key.len());
+    wr(bytes, t + 2, value.len());
+    put(bytes, t + 4, key);
+    put(bytes, t + 4 + key.len(), value);
+    let mut s = count;
+    while s > i {
+        let slot = rd(bytes, HDR + 2 * (s - 1));
+        wr(bytes, HDR + 2 * s, slot);
+        s -= 1;
+    }
+    wr(bytes, HDR + 2 * i, t);
+    wr(bytes, 2, t);
+    wr(bytes, 0, count + 1);
 }
 
 /// How the key of the cell at `off` compares with `key`.
