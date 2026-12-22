@@ -1102,6 +1102,48 @@ mod tests {
         }
     }
 
+    /// Ranges between any two bounds, there or not and in either order, over keys that share their first 40 bytes and
+    /// then take every byte value, against std's map.
+    #[test]
+    fn ranges_agree_with_btreemap() {
+        let mut map = BPlusTreeMap::new();
+        let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+        let mut state: u64 = 88172645463325252;
+        let mut step: u64 = 0;
+        let mut found: usize = 0;
+        while step < 6000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let mut one = [200u8; 42];
+            one[40] = (state >> 8 & 255) as u8;
+            one[41] = (state >> 16 & 255) as u8;
+            let mut two = [200u8; 42];
+            two[40] = (state >> 24 & 255) as u8;
+            two[41] = (state >> 32 & 255) as u8;
+            // A bound may also stop short, and so be the start of keys.
+            let hi = &two[..40 + (state >> 40 & 3) as usize % 3];
+            let was = map.insert(&one, &two);
+            assert!(was == model.insert(one.to_vec(), two.to_vec()));
+            if state >> 48 & 3 == 0 {
+                assert!(map.remove(&two) == model.remove(&two.to_vec()));
+            }
+            if step % 10 == 0 {
+                let mut it = map.range(&one, hi);
+                if one.as_slice() < hi {
+                    for (k, v) in model.range(one.to_vec()..hi.to_vec()) {
+                        assert!(it.next().is_some_and(|(a, b)| a == k.as_slice() && b == v.as_slice()));
+                        found = found.wrapping_add(1);
+                    }
+                }
+                assert!(it.next().is_none());
+            }
+            step += 1;
+        }
+        assert!(map.len() == model.len());
+        assert!(found > 100_000);
+    }
+
     /// Keys that differ only in their last byte need separators as long as they are, and others only two bytes. A branch
     /// holds few of the long ones, and when a merge swaps a short one for a long one, a removal can split a branch.
     #[test]

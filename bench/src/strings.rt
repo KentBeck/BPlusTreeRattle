@@ -1,0 +1,152 @@
+//! `bench N strings PAD front|back`: this map against `BTreeMap<Vec<u8>, Vec<u8>>` on keys of 8 + PAD bytes and values
+//! of eight. The eight bytes that differ come first, where separators are cut short, or last, where they can't be. The
+//! keys are made before the clock starts, so neither map is charged for them.
+
+use crate::shuffled;
+use bplustree::BPlusTreeMap;
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+trait Strings: Drop {
+    fn make() -> Self;
+    fn put(&mut self, key: &Vec<u8>, value: &Vec<u8>);
+    fn find(&self, key: &Vec<u8>) -> u64;
+    /// The sum of the last bytes of the values in range, and how many there are.
+    fn sum(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> u64;
+    fn take(&mut self, key: &Vec<u8>) -> bool;
+    fn size(&self) -> usize;
+}
+
+fn last(value: &[u8]) -> u64 { value[7] as u64 }
+
+impl Strings for BPlusTreeMap {
+    fn make() -> Self { BPlusTreeMap::new() }
+    fn put(&mut self, key: &Vec<u8>, value: &Vec<u8>) { self.insert(key.as_slice(), value.as_slice()); }
+    fn find(&self, key: &Vec<u8>) -> u64 { self.get(key.as_slice()).map(|value| last(value)).unwrap() }
+    fn sum(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> u64 {
+        let mut sum: u64 = 0;
+        let mut it = self.range(lo.as_slice(), hi.as_slice());
+        while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(last(v) + 1);
+        }
+        sum
+    }
+    fn take(&mut self, key: &Vec<u8>) -> bool { self.remove(key.as_slice()).is_some() }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl Strings for BTreeMap<Vec<u8>, Vec<u8>> {
+    fn make() -> Self { BTreeMap::new() }
+    fn put(&mut self, key: &Vec<u8>, value: &Vec<u8>) { self.insert(key.clone(), value.clone()); }
+    fn find(&self, key: &Vec<u8>) -> u64 { self.get(key).map(|value| last(value.as_slice())).unwrap() }
+    fn sum(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> u64 {
+        let mut sum: u64 = 0;
+        for (_, v) in self.range(lo.clone()..hi.clone()) {
+            sum = sum.wrapping_add(last(v.as_slice()) + 1);
+        }
+        sum
+    }
+    fn take(&mut self, key: &Vec<u8>) -> bool { self.remove(key).is_some() }
+    fn size(&self) -> usize { self.len() }
+}
+
+/// Key `n`: its eight bytes, highest first, before or after `pad` bytes that all keys share.
+#[unconfined]
+fn key(n: u64, pad: usize, front: bool) -> Vec<u8> {
+    let mut key: Vec<u8> = Vec::new();
+    if front {
+        key.extend_from_slice(&n.to_be_bytes());
+    }
+    let mut i = 0;
+    while i < pad {
+        key.push(b'k');
+        i += 1;
+    }
+    if !front {
+        key.extend_from_slice(&n.to_be_bytes());
+    }
+    key
+}
+
+/// The nanoseconds of each operation, once, and a check that must not depend on the map.
+#[unconfined]
+fn once<M: Strings>(keys: &Vec<Vec<u8>>, sorted: &Vec<Vec<u8>>) -> ([u64; 5], u64) {
+    let mut took = [0u64; 5];
+    let mut check: u64 = 0;
+    let value: Vec<u8> = 77u64.to_be_bytes().to_vec();
+    let mut map = M::make();
+    let start = Instant::now();
+    for k in keys.iter() {
+        map.put(k, &value);
+    }
+    took[0] = start.elapsed().as_nanos() as u64 / keys.len() as u64;
+    check = check.wrapping_add(map.size() as u64);
+    let start = Instant::now();
+    for k in keys.iter() {
+        check = check.wrapping_add(map.find(k));
+    }
+    took[1] = start.elapsed().as_nanos() as u64 / keys.len() as u64;
+    let mut which = 2;
+    for width in [100usize, 10_000usize] {
+        let start = Instant::now();
+        let mut lo = 0;
+        let mut count: u64 = 0;
+        while lo + width < sorted.len() {
+            check = check.wrapping_mul(31).wrapping_add(map.sum(&sorted[lo], &sorted[lo + width]));
+            lo += width;
+            count += 1;
+        }
+        took[which] = start.elapsed().as_nanos() as u64 / count;
+        which += 1;
+    }
+    let start = Instant::now();
+    for k in keys.iter() {
+        assert!(map.take(k));
+    }
+    took[4] = start.elapsed().as_nanos() as u64 / keys.len() as u64;
+    assert!(map.size() == 0);
+    (took, check)
+}
+
+/// Fills one map and stops, for measuring memory from outside.
+#[unconfined]
+pub fn fill(n: u64, pad: usize, front: bool, ours: bool) {
+    let mut kept = 0;
+    if ours {
+        let mut map = BPlusTreeMap::new();
+        for k in shuffled(n).iter() {
+            map.insert(key(*k, pad, front).as_slice(), &k.to_be_bytes());
+        }
+        kept = map.len();
+    } else {
+        let mut map: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+        for k in shuffled(n).iter() {
+            map.insert(key(*k, pad, front), k.to_be_bytes().to_vec());
+        }
+        kept = map.len();
+    }
+    assert!(kept == n as usize);
+}
+
+#[unconfined]
+pub fn run(n: u64, pad: usize, front: bool) {
+    let mut sorted: Vec<Vec<u8>> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        sorted.push(key(i, pad, front));
+        i += 1;
+    }
+    let mut keys: Vec<Vec<u8>> = Vec::new();
+    for k in shuffled(n).iter() {
+        keys.push(sorted[*k as usize].clone());
+    }
+    let (ours, a) = once::<BPlusTreeMap>(&keys, &sorted);
+    let (theirs, b) = once::<BTreeMap<Vec<u8>, Vec<u8>>>(&keys, &sorted);
+    assert!(a == b, "the maps differ");
+    let where_ = if front { "front" } else { "back" };
+    let mut which = 0;
+    for name in ["insert", "get", "range100", "range10k", "remove"] {
+        println!("{where_} {pad} {name} {} {}", ours[which], theirs[which]);
+        which += 1;
+    }
+}

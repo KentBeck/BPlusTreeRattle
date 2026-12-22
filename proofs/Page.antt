@@ -23,10 +23,6 @@ from Rattle.bplustree.crate.proofs.Bytes use bytes_laws, common-differ, common-e
 from Rattle.bplustree.crate.needs use
     page-put-in_bounds-value-goal, page-put-loop-k-preserved-goal, page-put-returns-goal,
     page-impl-Page-lower-loop-lo-init-goal, page-impl-Page-lower-loop-lo-preserved-goal, page-impl-Page-lower-returns-goal,
-    page-impl-Page-cmp_key-overflow_mul-off-goal, page-impl-Page-cmp_key-overflow_add-off-goal,
-    page-impl-Page-cmp_key-rd-off-requires-goal, page-impl-Page-cmp_key-cmp_at-requires-goal,
-    page-impl-Page-cmp_key-returns-goal,
-    page-cmp_at-returns-then-a-b-goal, page-cmp_at-loop-k-preserved-goal, page-cmp_at-returns-goal,
     page-shortest-loop-p-preserved-goal, page-shortest-returns-then-p-len-goal, page-shortest-returns-goal,
     page-rd-returns-goal, page-fresh-returns-goal,
     page-impl-Page-len-returns-goal
@@ -49,11 +45,6 @@ pub length-bytes-from : (bs : List ℕ) (from n : ℕ) → length (bytes_from bs
 length-bytes-from _ _ zero = refl
 length-bytes-from bs from (suc n) = grind only (length-bytes-from bs (suc from) n)
 
-pub elem-bytes-from : (bs : List ℕ) (from n k : ℕ) → k < n → get_elem? (bytes_from bs from n) k ≡ Some (byte_at bs (from + k))
-elem-bytes-from _ _ zero _ lt = absurd (omega only lt)
-elem-bytes-from bs from (suc n) zero _ = grind
-elem-bytes-from bs from (suc n) (suc k) lt = grind only (elem-bytes-from bs (suc from) n k (omega only lt))
-
 -- A fresh page: all zeros but `top`, which is 4096.
 pub fresh : WellFormed (set (replicate 4096 0) 3 16)
 unfolding replicate
@@ -68,30 +59,6 @@ unfolding replicate
 fresh-garbage = grind
 
 -- ---- Comparing byte strings a byte at a time
-
-pub elem-drop : (l : List ℕ) (n i : ℕ) → get_elem? (drop n l) i ≡ get_elem? l (n + i)
-elem-drop l zero i = let e : i ≡ 0 + i = omega in ap (get_elem? l) e
-elem-drop [] (suc _) _ = refl
-elem-drop (_ ∷ l) (suc n) i = grind only (elem-drop l n i)
-
-pub length-take : (l : List ℕ) (n : ℕ) → n ≤ length l → length (take n l) ≡ n
-length-take _ zero _ = refl
-length-take [] (suc _) le = absurd (omega only le)
-length-take (_ ∷ l) (suc n) le = grind only (length-take l n (omega only le))
-
-pub length-drop : (l : List ℕ) (n : ℕ) → length (drop n l) ≡ length l - n
-length-drop _ zero = omega
-length-drop [] (suc _) = omega
-length-drop (_ ∷ l) (suc n) = grind only (length-drop l n)
-
--- A key that fits in the bytes has its stated length.
-pub length-key : (bs : List ℕ) (off : ℕ) → off + 4 + klen_at bs off ≤ length bs → length (key_at bs off) ≡ klen_at bs off
-length-key bs off _ = length-bytes-from bs (off + 4) (klen_at bs off)
-
--- Byte `k` of the key of the cell at `off`.
-pub key-elem : (bs : List ℕ) (off k a : ℕ) → k < klen_at bs off → get_elem? bs (off + 4 + k) ≡ Some a
-    → get_elem? (key_at bs off) k ≡ Some a
-key-elem bs off k a lt e = elem-bytes-from bs (off + 4) (klen_at bs off) k lt ∙ ap Some (byte-at-elem bs (off + 4 + k) a e)
 
 -- Strings that agree before byte `k` and differ there compare as those bytes do.
 pub cmp-mismatch : (xs ys : List ℕ) (k a b : ℕ) → take k xs ≡ take k ys → get_elem? xs k ≡ Some a
@@ -122,11 +89,6 @@ cmp-end (x ∷ xs) (y ∷ ys) (suc k) t lx ly e =
   let rest : take k xs ≡ take k ys = grind only t in
   let shorter : (length xs ≤ k) ⊎ (length ys ≤ k) = elim e [ | inl l ↦ inl (omega only l) | inr l ↦ inr (omega only l) ] in
   grind (same, equals_itself nat_total y, cmp-end xs ys k rest (omega only lx) (omega only ly) shorter)
-
--- One more byte in common.
-pub take-step : (xs ys : List ℕ) (k a : ℕ) → take k xs ≡ take k ys → get_elem? xs k ≡ Some a → get_elem? ys k ≡ Some a
-    → take (suc k) xs ≡ take (suc k) ys
-take-step xs ys k a t ea eb = take_at xs k ea ∙ ap (λ l. l ++ (a ∷ [])) t ∙ sym (take_at ys k eb)
 
 -- ---- Writing bytes
 
@@ -221,50 +183,6 @@ starts-of {ks = _ ∷ _} all = all.0
 -- ---- Goals
 
 
-pub page-cmp_at-returns-then-a-b {𝓁} : page-cmp_at-returns-then-a-b-goal {𝓁}
-page-cmp_at-returns-then-a-b known =
-  let I = known.loop-k.invariant in
-  let bs = known.args.bytes.now in
-  let off = known.args.off in
-  let k = known.loop-k.k in
-  let ea : get_elem? (key_at bs off) k ≡ Some known.element-value.value =
-        key-elem bs off k _ (grind (I.0, known.if-k-len.is))
-          (grind (known.deref-a.ensures.value, known.element-value.is, I.1)) in
-  let m = cmp-mismatch (key_at bs off) known.args.key.now k _ _ I.4 ea known.element-key.is known.if-a-b.is in
-  elim known.if-a-b-then-a-b.branch [
-    | inl way ↦ grind (way.value-is, m, way.if-a-b-then-a-b.is)
-    | inr way ↦ grind (way.value-is, m, way.if-a-b-then-a-b.is, known.if-a-b.is)
-  ]
-
-pub page-cmp_at-loop-k-preserved {𝓁} : page-cmp_at-loop-k-preserved-goal {𝓁}
-page-cmp_at-loop-k-preserved known =
-  let I = known.loop-k.invariant in
-  let bs = known.args.bytes.now in
-  let off = known.args.off in
-  let k = known.loop-k.k in
-  let ea : get_elem? (key_at bs off) k ≡ Some known.element-value.value =
-        key-elem bs off k _ (grind (I.0, known.if-k-len.is))
-          (grind (known.deref-a.ensures.value, known.element-value.is, I.1)) in
-  let eb : get_elem? known.args.key.now k ≡ Some known.element-value.value = grind (known.element-key.is, known.if-a-b.is) in
-  (I.0, I.1, grind (known.k.is, known.if-k-len.is), grind (known.k.is, known.if-k-len-then-k-len.is, known.len.ensures.value),
-   let next : known.k.result ≡ suc k = grind (known.k.is) in
-   subst⁻¹ (λ n. take n (key_at bs off) ≡ take n known.args.key.now) next
-     (take-step (key_at bs off) known.args.key.now k _ I.4 ea eb))
-
-pub page-cmp_at-returns {𝓁} : page-cmp_at-returns-goal {𝓁}
-page-cmp_at-returns known =
-  let I = known.loop-k.invariant in
-  let bs = known.args.bytes.now in
-  let off = known.args.off in
-  let k = known.loop-k.k in
-  let lens : length (key_at bs off) ≡ klen_at bs off = length-key bs off (grind (known.requires)) in
-  let shorter : (length (key_at bs off) ≤ k) ⊎ (length known.args.key.now ≤ k) = elim known.not-then-k-len.branch [
-    | inl way ↦ inl (grind (way.if-k-len.is, I.0, lens))
-    | inr way ↦ inr (grind (way.if-k-len-then-k-len.is, known.len-2.ensures.value))
-  ] in
-  let e = cmp-end (key_at bs off) known.args.key.now k I.4 (grind (I.2, I.0, lens)) I.3 shorter in
-  grind (known.cmp.ensures.value, e, lens, I.0, known.len-2.ensures.value, known.rd-len.ensures.value)
-
 
 pub page-rd-returns {𝓁} : page-rd-returns-goal {𝓁}
 page-rd-returns known =
@@ -289,52 +207,6 @@ page-fresh-returns known =
 pub page-impl-Page-len-returns {𝓁} : page-impl-Page-len-returns-goal {𝓁}
 page-impl-Page-len-returns known =
   grind (known.rd.ensures.value, known.fields_of-self.is, length-cells-from known.fields_of-self.bytes 0 (count_of known.fields_of-self.bytes))
-
-pub page-impl-Page-cmp_key-overflow_mul-off {𝓁} : page-impl-Page-cmp_key-overflow_mul-off-goal {𝓁}
-page-impl-Page-cmp_key-overflow_mul-off known =
-  let bs = known.fields_of-self.bytes in
-  let w = known.invariant_of-self.formed in
-  let lt : known.args.i < count_of bs =
-        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
-  let ok = slot-ok bs known.args.i w lt in
-  grind (ok.0, w.0)
-
-pub page-impl-Page-cmp_key-overflow_add-off {𝓁} : page-impl-Page-cmp_key-overflow_add-off-goal {𝓁}
-page-impl-Page-cmp_key-overflow_add-off known =
-  let bs = known.fields_of-self.bytes in
-  let w = known.invariant_of-self.formed in
-  let lt : known.args.i < count_of bs =
-        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
-  let ok = slot-ok bs known.args.i w lt in
-  grind (ok.0, w.0)
-
-pub page-impl-Page-cmp_key-rd-off-requires {𝓁} : page-impl-Page-cmp_key-rd-off-requires-goal {𝓁}
-page-impl-Page-cmp_key-rd-off-requires known =
-  let bs = known.fields_of-self.bytes in
-  let w = known.invariant_of-self.formed in
-  let lt : known.args.i < count_of bs =
-        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
-  let ok = slot-ok bs known.args.i w lt in
-  grind (ok.0)
-
-pub page-impl-Page-cmp_key-cmp_at-requires {𝓁} : page-impl-Page-cmp_key-cmp_at-requires-goal {𝓁}
-page-impl-Page-cmp_key-cmp_at-requires known =
-  let bs = known.fields_of-self.bytes in
-  let w = known.invariant_of-self.formed in
-  let lt : known.args.i < count_of bs =
-        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
-  let ok = slot-ok bs known.args.i w lt in
-  grind (ok.1, known.rd-off.ensures.value)
-
-pub page-impl-Page-cmp_key-returns {𝓁} : page-impl-Page-cmp_key-returns-goal {𝓁}
-page-impl-Page-cmp_key-returns known =
-  let bs = known.fields_of-self.bytes in
-  let w = known.invariant_of-self.formed in
-  let lt : known.args.i < count_of bs =
-        grind (known.requires, known.fields_of-self.is, length-cells-from bs 0 (count_of bs)) in
-  let ok = slot-ok bs known.args.i w lt in
-  grind (known.cmp_at.ensures.value, known.rd-off.ensures.value, known.fields_of-self.is,
-    key-cells-from bs 0 (count_of bs) known.args.i lt)
 
 pub page-impl-Page-lower-loop-lo-init {𝓁} : page-impl-Page-lower-loop-lo-init-goal {𝓁}
 page-impl-Page-lower-loop-lo-init known =

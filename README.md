@@ -27,6 +27,21 @@ Invariants that hold after every operation:
 - Below the root, each leaf has at least 1024 bytes of entries, and each branch at least 1024 bytes of separators (counting 6 bytes of bookkeeping each). After a removal, or an insert that replaces a value with a shorter one, leaves a child with too little, it is merged with a neighbour and split again if that makes it too full; a root branch with one child is replaced by that child.
 - The map's stored count is the number of entries, so `len` takes constant time.
 
+## Speed
+
+Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with one million random keys and 8-byte values, in nanoseconds (the best of three runs on a shared machine, so read them as rough):
+
+| | 8-byte keys: this map | `BTreeMap` | 72-byte keys: this map | `BTreeMap` |
+|---|---|---|---|---|
+| insert | 485 | 726 | 1454 | 1162 |
+| get | 547 | 973 | 1497 | 1150 |
+| remove | 662 | 885 | 1346 | 1085 |
+| range of 100 | 1137 | 2691 | 4043 | 2789 |
+| range of 10,000 | 95,309 | 127,144 | 384,794 | 82,352 |
+| memory per entry | 32 bytes | 100 bytes | 132 bytes | 214 bytes |
+
+The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. With 100,000 keys, `BTreeMap` is level or ahead except on short ranges of short keys. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
+
 See `CLAUDE.md` for the plan.
 
 ## Building

@@ -142,7 +142,8 @@ fn compact(bytes: &Vec<u8>) -> Vec<u8>
     out
 }
 
-/// Compares two byte strings, byte by byte.
+/// Compares two byte strings. Always inlined: a call for each key made scans a quarter slower.
+#[inline(always)]
 #[total]
 pub(crate) fn compare(a: &[u8], b: &[u8]) -> Ordering
     ensures { result ≡ specs.bytes.key_cmp a.now b.now }
@@ -164,26 +165,6 @@ pub(crate) fn shortest<'a>(left: &[u8], right: &'a [u8]) -> &'a [u8]
         return &right[..p + 1];
     }
     right
-}
-
-/// How the key of the cell at `off` compares with `key`.
-#[total]
-fn cmp_at(bytes: &Vec<u8>, off: usize, key: &[u8]) -> Ordering
-    requires { off + 4 + specs.page.klen_at bytes.now off ≤ length bytes.now }
-    ensures { result ≡ specs.bytes.key_cmp (specs.page.key_at bytes.now off) key.now }
-{
-    let len = rd(bytes, off);
-    let start = off + 4;
-    let mut k = 0;
-    while k < len && k < key.len() {
-        let a = bytes[start + k];
-        let b = key[k];
-        if a != b {
-            return if a < b { Ordering::Less } else { Ordering::Greater };
-        }
-        k += 1;
-    }
-    len.cmp(&key.len())
 }
 
 impl Page {
@@ -238,8 +219,7 @@ impl Page {
         requires { i < length self.now }
         ensures { result ≡ specs.bytes.key_cmp (specs.page.key_of_cell self.now i) key.now }
     {
-        let off = rd(&self.bytes, HDR + 2 * i);
-        cmp_at(&self.bytes, off, key)
+        compare(self.key(i), key)
     }
 
     /// Where `key` belongs among the keys, which ascend: by halving.

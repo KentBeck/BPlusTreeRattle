@@ -6,6 +6,7 @@ mod arena;
 mod bytes;
 mod ordtree;
 mod pages;
+mod strings;
 
 use arena::{ArenaMap, Inline};
 use bplustree::BPlusTreeMap;
@@ -329,6 +330,20 @@ fn main() {
             None => 0,
         };
         bytes::sizes(n, pad);
+        return;
+    }
+    if env::args().nth(2).is_some_and(|mode| mode == "strings" || mode == "fill-ours" || mode == "fill-std") {
+        // `bench N strings PAD front|back`: long byte-string keys. `fill-ours` and `fill-std` only fill one map.
+        let pad = match env::args().nth(3) {
+            Some(text) => text.parse::<usize>().unwrap(),
+            None => 0,
+        };
+        let front = env::args().nth(4).is_some_and(|which| which == "front");
+        if env::args().nth(2).is_some_and(|mode| mode == "strings") {
+            strings::run(n, pad, front);
+        } else {
+            strings::fill(n, pad, front, env::args().nth(2).is_some_and(|mode| mode == "fill-ours"));
+        }
         return;
     }
     if env::args().nth(2).is_some_and(|mode| mode == "cursor") {

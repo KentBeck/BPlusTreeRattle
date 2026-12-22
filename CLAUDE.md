@@ -116,7 +116,24 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
    - A cursor's `Rung` keeps the branch's `Seps` and the children left; the separators left are the last ones, as many as the children (`last_rung`).
    - Tests: `Seps` on its own, and 20,000 random operations on keys of 1000 bytes that differ in the last one, mixed with keys of two bytes; it asserts that some removal splits a branch. Mutation checks, all refused: children divided one off, a new or resplit separator in the wrong place, `is_light` at half, `range` skipping a child, a root split dropped on `remove`, the wrong neighbour merged, `Seps` splitting at a third, `merge` losing a separator, `pop` taking the first.
    - Speed before and after (8-byte keys and values, 200,000 keys, best of eight interleaved runs, ns): insert 346 and 358, get 302 and 314, remove 353 and 416, range of 100 791 and 748, range of 10,000 63,450 and 55,759. The unchanged `BTreeMap<Vec<u8>, Vec<u8>>` moved by up to 1.6 times between the two builds, so none of these differences is established. Long keys are not measured yet (10f).
-- 10f. Tests, the bench against `BTreeMap<Vec<u8>, Vec<u8>>`, docs.
+- 10f (done). Long keys measured, the page size settled, tests, docs.
+   - `bench N strings PAD front|back` (`bench/src/strings.rt`) times keys of 8 + PAD bytes against `BTreeMap<Vec<u8>, Vec<u8>>`, the bytes that differ first or last, with keys made before the clock starts. `bench N fill-ours|fill-std PAD front|back` only fills one map, to measure its memory from outside.
+   - It showed that keys with a shared prefix cost over twice `BTreeMap`'s time: `cmp_key` compared byte by byte. It now compares slices with core's `cmp`, which does it in one operation; `cmp_at`, its loop invariant and about 130 lines of proof went, and `cmp_key` needs no answer by hand. `compare` is `#[inline(always)]`: with two callers it stopped being inlined, and every operation got slower.
+   - Results, ns, best of 12 interleaved runs at 100,000 keys and of 3 at 1M, 8-byte values, ours / `BTreeMap`. An identical copy of one build differed by up to 6%.
+
+     | | 8-byte keys, 100,000 | 72-byte keys, shared prefix, 100,000 | 8-byte keys, 1M | 72-byte keys, shared prefix, 1M |
+     |---|---|---|---|---|
+     | insert | 262 / 263 | 496 / 418 | 485 / 726 | 1454 / 1162 |
+     | get | 231 / 221 | 458 / 436 | 547 / 973 | 1497 / 1150 |
+     | remove | 267 / 224 | 502 / 393 | 662 / 885 | 1346 / 1085 |
+     | range of 100 | 568 / 733 | 1720 / 1285 | 1137 / 2691 | 4043 / 2789 |
+     | range of 10,000 | 39,510 / 30,938 | 132,039 / 29,908 | 95,309 / 127,144 | 384,794 / 82,352 |
+
+   - Memory per entry at 1M to 2M keys, ours / `BTreeMap`: 8-byte keys 32 / 100 bytes, 72-byte keys 132 / 214.
+   - Page size, tried both ways on the proved tree (8 KiB is fully proved with only constants changed: `PAGE`, the first `top`, and 1024, 1020, 1014 and what follows from them doubled). At 1M keys 8 KiB scans 18 to 23% faster, but with 72-byte keys inserts, gets and removes are 13 to 27% slower; memory differs by 1 to 5%. **Kept at 4 KiB.**
+   - Weakest spot: long scans over long keys, over four times `BTreeMap`'s time. `next` compares every key with `hi`. Comparing a leaf's last key once on entering it would avoid that; not tried.
+   - Tests: ranges between any two bounds, over keys that share 40 bytes and then take every byte value. Mutation checks, all refused: `compare` swapped, `cmp_key` on the wrong key or on the value.
+- Open question: Kent didn't ask for byte strings of any length, and asked about fixed-size keys and values, a fixed number to a node, sized for the L1 and L2 caches. Not prototyped; Kent chose to finish 10f first.
 
 ### Risks
 

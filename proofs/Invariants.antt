@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
-    impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-cmp_at-given, page-shortest-given, page-impl-Page-lower-given, page-put-given, page-insert_cell-given, page-compact-given, page-remove_cell-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
+    impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-put-given, page-insert_cell-given, page-compact-given, page-remove_cell-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
 from Rattle.bplustree.specs.Page use klen_at, key_at, overwrite, run, shift, unshift, WellFormed, cells_of, count_of, garbage_of
@@ -52,15 +52,6 @@ page-shortest = record {
     (now.p ≤ length now.left.now) × (now.p ≤ length now.right.now)
       × (common now.left.now now.right.now ≡ now.p + common (drop now.p now.left.now) (drop now.p now.right.now));
   loop-p-measure = λ now. length now.left - now.p;
-}
-
--- The first `k` bytes of the cell's key and of `key` are the same.
-abbrev pub page-cmp_at {𝓁} : page-cmp_at-given {𝓁, _}
-page-cmp_at = record {
-  loop-k = λ now.
-    (now.len ≡ klen_at now.bytes.now now.off) × (now.start ≡ now.off + 4) × (now.k ≤ now.len)
-      × (now.k ≤ length now.key.now) × (take now.k (key_at now.bytes.now now.off) ≡ take now.k now.key.now);
-  loop-k-measure = λ now. now.len - now.k;
 }
 
 -- Every key before `lo` is below `key`, and every key from `hi` on is at least `key`.
