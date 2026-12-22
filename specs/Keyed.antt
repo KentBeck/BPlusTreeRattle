@@ -270,9 +270,10 @@ mod _ {K V : Type 0} (F : Fill K V) where
     AllFull (take i cs) × AllFull (drop (suc (suc i)) cs) × (F.low ≤ fill_at cs i + F.slack)
       × (F.low ≤ fill_at cs (suc i) + F.slack) × (F.low ≤ fill_at cs i + fill_at cs (suc i))
 
-  -- Inserting didn't make the node lighter, and if it split, both halves weigh enough.
+  -- Inserting took at most the slack from the node: a new value can weigh less than the one it replaced. If the node
+  -- split, both halves weigh enough.
   abbrev pub Grows : (Node K V) → (Node K V) → Option (K × (Node K V)) → Type 0
-  Grows old new None = old.fill ≤ new.fill
+  Grows old new None = old.fill ≤ new.fill + F.slack
   Grows old new (Some split) = Enough new × Enough split.1
 
   -- Removing took at most the slack from the node.

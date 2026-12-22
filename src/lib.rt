@@ -300,15 +300,7 @@ impl<V: Drop> Branch<V> {
         ensures fills { specs.Grows self.old self.new result.1 }
         ensures coherent { specs.Coherent self.new × specs.SplitCoherent result.1 }
     {
-        let j = route(&self.seps, key);
-        let (was, split) = self.children[j].insert(key, value);
-        match split {
-            Some((sep, right)) => {
-                self.children.insert(j + 1, right);
-                self.seps.insert(j, sep);
-            }
-            None => {}
-        }
+        let was = insert_below(&mut self.seps, &mut self.children, key, value);
         if self.children.len() > MOST {
             let (sep, upper) = split_branch(&mut self.seps, &mut self.children);
             return (was, Some((sep, Node::Branch(upper))));
@@ -557,6 +549,39 @@ fn split_branch<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>) -> (u
     let sep = middle[0];
     let upper_children = children.split_off(half + 1);
     (sep, Branch { seps: upper_seps, children: upper_children })
+}
+
+/// Puts `key` in the child where it goes. If that child splits, its new half goes after it, and otherwise the child
+/// merges with a neighbour if it got too light: a new value can weigh less than the one it replaced. Returns the value
+/// that `key` had.
+fn insert_below<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, key: u64, value: V) -> Option<V>
+    requires {
+        specs.Fenced 0 seps.old children.old × specs.Even children.old × specs.Full children.old
+            × specs.AllCoherent children.old
+    }
+    ensures fenced { specs.Fenced 0 seps.new children.new }
+    ensures even { specs.Even children.new }
+    ensures full { specs.Full children.new }
+    ensures was { result ≡ specs.find (specs.entries_of children.old) key }
+    ensures puts { specs.entries_of children.new ≡ specs.put key value (specs.entries_of children.old) }
+    ensures grows { length (specs.entries_of children.new) ≡ specs.grown result (length (specs.entries_of children.old)) }
+    ensures stays {
+        specs.Stays key (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new)
+    }
+    ensures tall { specs.top children.new ≡ specs.top children.old }
+    ensures fills { length children.old ≤ length children.new + 1 }
+    ensures coherent { specs.AllCoherent children.new }
+{
+    let j = route(seps, key);
+    let (was, split) = children[j].insert(key, value);
+    match split {
+        Some((sep, right)) => {
+            children.insert(j + 1, right);
+            seps.insert(j, sep);
+        }
+        None => rebalance(seps, children, j),
+    }
+    was
 }
 
 /// Merges child `j` of a branch with a neighbour, if it has too few entries or children.

@@ -244,7 +244,7 @@ mod _ {V : Type 0} where
   abbrev pub Pair : ℕ → List (Node V) → Type 0
   Pair = KPair counts
 
-  -- Inserting didn't make the node smaller, and if it split, both halves have at least 32 entries or children.
+  -- Inserting took at most one entry or child from the node, and if it split, both halves have at least 32 entries or children.
   abbrev pub Grows : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
   Grows = KGrows counts
 
