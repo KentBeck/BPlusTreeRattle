@@ -11,7 +11,7 @@ from Rattle.bplustree.crate.proofs.BranchK use
     insert-next, leaf-resplit, level-at, merged-narrower, narrower-merge, narrower-merge-split, over-branch,
     pair-left, pair-right, set-middle, short-full, under-branch
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws as laws, nil-atmost
-from Rattle.bplustree.crate.proofs.Cells use allbelow-between
+from Rattle.bplustree.crate.proofs.Cells use heavy-some, allbelow-between
 from Rattle.bplustree.crate.proofs.CoherenceK use
     allcoherent-append, allcoherent-at, append-allcoherent, splitcoherent-some
 from Rattle.bplustree.crate.proofs.Fill use halves, heavy, light-of, near-two, tree-laws
@@ -715,7 +715,8 @@ merge_leaf-returns-clause-fits known =
               let halves = subst (Halved a) w.in-Some.is ens.halves in
               let parts = subst (Parted a) w.in-Some.is ens.parts in
               let done : Fits (glue (leaf_node l) sep (leaf_node r)) (leaf_node a) (Some (sp.0, leaf_node sp.1)) =
-                    (leaf-resplit laws tree_fill sep sp.0 l r a sp.1 all halves.2, (parts.0, tt), (parts.1, tt)) in
+                    (leaf-resplit laws tree_fill sep sp.0 l r a sp.1 all (heavy-some a (omega only halves.0))
+                      (heavy-some sp.1 (omega only halves.1)) parts.0 parts.1, (parts.0, tt), (parts.1, tt)) in
               subst⁻¹ (Fits (glue (leaf_node l) sep known.args.right) (leaf_node a)) (way.value-is ∙ w.value-2-is)
                 (subst⁻¹ (λ y. Fits (glue (leaf_node l) sep y) (leaf_node a) (Some (sp.0, leaf_node sp.1)))
                   way.in-Leaf.is done)

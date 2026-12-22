@@ -2,18 +2,20 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    List, None, Option, Some, [], cond, drop, false, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+    List, None, Option, Some, [], cond, drop, false, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
 from native.List use get_elem?
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Traits.Cmp use Equal, nat_cmp, text_cmp
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
-from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.bplustree.specs.Bytes use bytes_keys, common
+from Rattle.bplustree.specs.Leaf use Divides, Small
 from Rattle.bplustree.specs.Keyed use
-    Above, AllBelow, Ascending, AtLeast, Below, Leads, find, grown, keys_of, put, shrunk, without
+    Above, AllBelow, Ascending, AtLeast, Below, find, grown, keys_of, put, shrunk, without
 from Rattle.bplustree.specs.Page use LARGEST, Modest, key_of_cell, run, value_of_cell, weight
-from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
+from Rattle.bplustree.crate.proofs.Bytes use bytes_laws, shortest-above, shortest-atmost
+from Rattle.bplustree.crate.proofs.RangesK use atleast-from-above
 from Rattle.bplustree.crate.proofs.Keys use eqb-of-gt, eqb-of-lt, eqb-refl, eqb-sym, lt-not-le, ltb-of-le, ltb-of-lt
-from Rattle.bplustree.crate.proofs.SortedK use above-atleast, above-lower
+from Rattle.bplustree.crate.proofs.SortedK use above-lower
 from Rattle.bplustree.crate.proofs.BranchK use find-some-length
 
 abbrev Key : Type 0
@@ -267,20 +269,66 @@ without-length key (e ∷ cs) =
 
 -- ---- Two halves of a leaf, and two leaves that meet
 
-above-leads : (x s : Key) (a b : Cells) → Above bytes_keys x (keys_of (a ++ b)) → Leads s (keys_of b) → bytes_keys.lt x s
-above-leads _ _ [] [] _ leads = absurd leads
-above-leads x _ [] (_ ∷ _) above leads = subst (bytes_keys.lt x) leads above.0
-above-leads x s (_ ∷ a) b above leads = above-leads x s a b above.1 leads
+pub heavy-some : (cs : Cells) → 0 < weight cs → 0 < length cs
+heavy-some [] some = absurd (omega only some)
+heavy-some (_ ∷ _) _ = omega
 
--- The second half's first key divides the halves.
-pub parted-at : (s : Key) (a b : Cells) → Ascending bytes_keys (keys_of (a ++ b)) → Leads s (keys_of b)
-    → Below bytes_keys s (keys_of a) × AtLeast bytes_keys s (keys_of b)
-parted-at _ [] [] _ leads = absurd leads
-parted-at s [] (e ∷ b) asc leads =
-  (tt, (subst (λ k. bytes_keys.le k e.0) leads (bytes_laws.le-refl e.0),
-        subst (λ k. AtLeast bytes_keys k (keys_of b)) leads (above-atleast bytes_laws e.0 (keys_of b) asc.0)))
-parted-at s (e ∷ a) b asc leads =
-  let r = parted-at s a b asc.1 leads in ((above-leads e.0 s a b asc.0 leads, r.0), r.1)
+above-second : (x : Key) (a b : Cells) → Above bytes_keys x (keys_of (a ++ b)) → 0 < length b
+    → bytes_keys.lt x (key_of_cell b 0)
+above-second _ _ [] _ some = absurd (omega only some)
+above-second _ [] (_ ∷ _) above _ = above.0
+above-second x (_ ∷ a) (e ∷ b) above some = above-second x a (e ∷ b) above.1 some
+
+last-suc : (e : Key × Key) (a : Cells) → 0 < length a
+    → key_of_cell (e ∷ a) (length (e ∷ a) - 1) ≡ key_of_cell a (length a - 1)
+last-suc _ [] some = absurd (omega only some)
+last-suc e (d ∷ a) _ =
+  let up : length (e ∷ d ∷ a) - 1 ≡ suc (length a) = omega in
+  let down : length (d ∷ a) - 1 ≡ length a = omega in
+  ap (key_of_cell (e ∷ d ∷ a)) up ∙ sym (ap (key_of_cell (d ∷ a)) down)
+
+last-below : (a b : Cells) → Ascending bytes_keys (keys_of (a ++ b)) → 0 < length a → 0 < length b
+    → bytes_keys.lt (key_of_cell a (length a - 1)) (key_of_cell b 0)
+last-below [] _ _ some _ = absurd (omega only some)
+last-below (e ∷ []) b asc _ some = above-second e.0 [] b asc.0 some
+last-below (d ∷ e ∷ a) b asc _ some =
+  subst⁻¹ (λ k. bytes_keys.lt k (key_of_cell b 0)) (last-suc d (e ∷ a) (omega)) (last-below (e ∷ a) b asc.1 (omega) some)
+
+below-last : (s : Key) (a : Cells) → Ascending bytes_keys (keys_of a)
+    → bytes_keys.lt (key_of_cell a (length a - 1)) s → Below bytes_keys s (keys_of a)
+below-last _ [] _ _ = tt
+below-last _ (e ∷ []) _ lt = (lt, tt)
+below-last s (d ∷ e ∷ a) asc lt =
+  let rest = below-last s (e ∷ a) asc.1 (subst (λ k. bytes_keys.lt k s) (last-suc d (e ∷ a) (omega)) lt) in
+   (bytes_laws.lt-trans d.0 e.0 s asc.0.0 rest.0, rest)
+
+atleast-first : (s : Key) (b : Cells) → Ascending bytes_keys (keys_of b) → bytes_keys.le s (key_of_cell b 0)
+    → AtLeast bytes_keys s (keys_of b)
+atleast-first _ [] _ _ = tt
+atleast-first s (e ∷ b) asc le = (le, atleast-from-above bytes_laws s e.0 (keys_of b) le asc.0)
+
+-- The shortest string that divides two halves is above every key of the first and at most every key of the second.
+pub parted-at : (s : Key) (a b : Cells) → Ascending bytes_keys (keys_of (a ++ b)) → 0 < length a → 0 < length b
+    → Divides a b s → Below bytes_keys s (keys_of a) × AtLeast bytes_keys s (keys_of b)
+parted-at s a b asc some_a some_b divides =
+  let x = key_of_cell a (length a - 1) in
+  let y = key_of_cell b 0 in
+  let sorted = ascending-parts a b asc in
+  let lt : bytes_keys.lt x s = subst⁻¹ (bytes_keys.lt x) divides (shortest-above x y (last-below a b asc some_a some_b)) in
+  let le : bytes_keys.le s y = subst⁻¹ (λ k. bytes_keys.le k y) divides (shortest-atmost x y) in
+  (below-last s a sorted.0 lt, atleast-first s b sorted.1 le)
+
+-- It is no longer than the second half's first key, so it fits wherever that key does.
+pub small-sep : (s : Key) (a b : Cells) → Modest b → 0 < length b → Divides a b s → Small s []
+small-sep _ _ [] _ some _ = absurd (omega only some)
+small-sep s a (e ∷ b) modest _ divides =
+  let x = key_of_cell a (length a - 1) in
+  omega only (modest.0, ap (λ l. length l) divides, shorter (suc (common x e.0)) e.0)
+  where
+    shorter : (n : ℕ) (l : Key) → length (take n l) ≤ length l
+    shorter zero _ = omega
+    shorter (suc _) [] = omega
+    shorter (suc n) (_ ∷ l) = omega only (shorter n l)
 
 above-both : (x : Key) (a b : Cells) → Above bytes_keys x (keys_of a) → Above bytes_keys x (keys_of b)
     → Above bytes_keys x (keys_of (a ++ b))

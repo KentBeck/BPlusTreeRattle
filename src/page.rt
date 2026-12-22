@@ -150,6 +150,22 @@ pub(crate) fn compare(a: &[u8], b: &[u8]) -> Ordering
     a.cmp(&b)
 }
 
+/// The start of `right` one byte past what it has in common with `left`: for `left` below `right`, the shortest string
+/// that divides them.
+#[total]
+pub(crate) fn shortest<'a>(left: &[u8], right: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.bytes.shortest left.now right.now }
+{
+    let mut p = 0;
+    while p < left.len() && p < right.len() && left[p] == right[p] {
+        p += 1;
+    }
+    if p < right.len() {
+        return &right[..p + 1];
+    }
+    right
+}
+
 /// How the key of the cell at `off` compares with `key`.
 #[total]
 fn cmp_at(bytes: &Vec<u8>, off: usize, key: &[u8]) -> Ordering

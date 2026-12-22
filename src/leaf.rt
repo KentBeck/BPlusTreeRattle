@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 use core::marker::Model;
-use crate::page::{HDR, PAGE, Page};
+use crate::page::{HDR, PAGE, Page, shortest};
 
 #[derive(Drop)]
 pub(crate) struct Leaf {
@@ -80,7 +80,7 @@ impl Leaf {
         None
     }
 
-    /// Returns the value that `key` had, and, if the page had no room, the leaf split off with its first key.
+    /// Returns the value that `key` had, and, if the page had no room, the leaf split off with a separator.
     #[total]
     pub(crate) fn insert(&mut self, key: &[u8], value: &[u8]) -> (Option<Vec<u8>>, Option<(Vec<u8>, Leaf)>)
         requires { specs.leaf.Small key.now value.now }
@@ -89,6 +89,7 @@ impl Leaf {
         ensures grows { length (specs.leaf.both self.new result.1) ≡ specs.grown result.0 (length self.old) }
         ensures parts { specs.leaf.Parted self.new result.1 }
         ensures halves { specs.leaf.Halved self.new result.1 }
+        ensures small { specs.leaf.SmallSep result.1 }
         ensures loses { (result.1 ≡ None) → specs.page.weight self.old ≤ specs.page.weight self.new + specs.page.LARGEST }
     {
         let (i, found) = seek(&self.page, key);
@@ -121,7 +122,7 @@ impl Leaf {
     }
 
     /// Takes the entries of `right`, which come after its own; one of the two must be light. If one page can't hold
-    /// them all, splits them again, and returns the second leaf with its first key.
+    /// them all, splits them again, and returns the second leaf with a separator.
     #[total]
     pub(crate) fn absorb(&mut self, right: Leaf) -> Option<(Vec<u8>, Leaf)>
         requires {
@@ -130,6 +131,7 @@ impl Leaf {
         }
         ensures all { specs.leaf.both self.new result ≡ self.old ++ right }
         ensures halves { specs.leaf.Halved self.new result }
+        ensures small { specs.leaf.SmallSep result }
         ensures parts { specs.leaf.Parted self.new result }
     {
         let end = self.page.len();
@@ -143,7 +145,7 @@ impl Leaf {
         let mut upper = Page::new();
         deal(&mut lower, &mut upper, total / 2, &self.page, 0, end);
         deal(&mut lower, &mut upper, total / 2, &right.page, 0, more);
-        let sep = upper.key(0).to_vec();
+        let sep = divider(&lower, &upper);
         self.page = lower;
         Some((sep, Leaf { page: upper }))
     }
@@ -160,12 +162,13 @@ fn seek(page: &Page, key: &[u8]) -> (usize, bool)
 }
 
 /// Puts `(key, value)` in the page at `i`. If it has no room, splits the cells at half their weight, and returns the
-/// second page with its first key.
+/// second page with a separator.
 #[total]
 fn place(page: &mut Page, i: usize, key: &[u8], value: &[u8]) -> Option<(Vec<u8>, Page)>
     requires { (i ≤ length page.old) × specs.page.Modest page.old × specs.leaf.Small key.now value.now }
     ensures all { specs.leaf.both page.new result ≡ specs.page.insert_at page.old i (key.now, value.now) }
     ensures halves { specs.leaf.Halved page.new result }
+    ensures small { specs.leaf.SmallSep result }
 {
     if page.insert(i, key, value) {
         return None;
@@ -177,9 +180,19 @@ fn place(page: &mut Page, i: usize, key: &[u8], value: &[u8]) -> Option<(Vec<u8>
     deal(&mut lower, &mut upper, goal, page, 0, i);
     deal_one(&mut lower, &mut upper, goal, key, value);
     deal(&mut lower, &mut upper, goal, page, i, end);
-    let sep = upper.key(0).to_vec();
+    let sep = divider(&lower, &upper);
     *page = lower;
     Some((sep, upper))
+}
+
+/// A separator for two pages, one after the other: the shortest string above the first one's last key and at most the
+/// second one's first key.
+#[total]
+fn divider(lower: &Page, upper: &Page) -> Vec<u8>
+    requires { (0 < length lower.now) × (0 < length upper.now) }
+    ensures { specs.leaf.Divides lower.now upper.now result }
+{
+    shortest(lower.key(lower.len() - 1), upper.key(0)).to_vec()
 }
 
 /// Puts the cells of `from` from `lo` up to `hi` after those of the two pages, in order: in the left page until it
@@ -305,5 +318,20 @@ mod tests {
         let split = leaf.insert(&key(4), &value).1;
         assert!(split.is_some());
         assert!(leaf.weight() == 3060);
+    }
+    #[test]
+    fn a_separator_is_cut_short() {
+        let value = [1u8; 1000];
+        let mut leaf = Leaf::new();
+        assert!(leaf.insert(b"apple", &value).1.is_none());
+        assert!(leaf.insert(b"apricot", &value).1.is_none());
+        assert!(leaf.insert(b"cherry", &value).1.is_none());
+        assert!(leaf.insert(b"citrus", &value).1.is_none());
+        let split = leaf.insert(b"damson", &value).1;
+        // The left leaf keeps three, so the separator divides `cherry` from `citrus`.
+        assert!(leaf.len() == 3);
+        assert!(split.is_some_and(|(sep, right)| sep.as_slice() == b"ci" && right.len() == 2));
+        assert!(shortest(b"ab", b"abcd") == b"abc");
+        assert!(shortest(b"", b"x") == b"x");
     }
 }

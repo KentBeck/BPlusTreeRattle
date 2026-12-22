@@ -1,7 +1,9 @@
 -- Byte strings keep the order laws, and the shortest separator lies between the halves it divides.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, [], refl, take, ℕ, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use List, Some, [], drop, length, refl, take, ◌+◌, ◌≤◌, ◌⊎◌, inl, inr, ℕ, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+from std.Path use ap
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, Less, nat_cmp, text_cmp
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_total, text_total
 from Rattle.bplustree.specs.Keyed use AtLeast
@@ -44,3 +46,47 @@ shortest-above (x ∷ xs) (y ∷ ys) lt =
     (λ e. let rest : text_cmp xs ys ≡ Less = grind only (lt, e) in
           grind only (e, shortest-above xs ys rest))
     (λ e. absurd (grind only (lt, e)))
+
+-- ---- Counting what two strings have in common, from position `p` on
+
+pub common-step : (l r : List ℕ) (p b : ℕ) → get_elem? l p ≡ Some b → get_elem? r p ≡ Some b
+    → common (drop p l) (drop p r) ≡ suc (common (drop (suc p) l) (drop (suc p) r))
+common-step [] _ _ _ el _ = absurd (grind only el)
+common-step (_ ∷ _) [] _ _ _ er = absurd (grind only er)
+common-step (x ∷ l) (y ∷ r) zero b el er =
+  let ex : x ≡ b = grind only el in
+  let ey : y ≡ b = grind only er in
+  grind (ex, ey, equals_itself nat_total b)
+common-step (_ ∷ l) (_ ∷ r) (suc p) b el er = common-step l r p b el er
+
+pub common-differ : (l r : List ℕ) (p a b : ℕ) → get_elem? l p ≡ Some a → get_elem? r p ≡ Some b → (a ≡ b → ⊥)
+    → common (drop p l) (drop p r) ≡ 0
+common-differ [] _ _ _ _ el _ _ = absurd (grind only el)
+common-differ (_ ∷ _) [] _ _ _ _ er _ = absurd (grind only er)
+common-differ (x ∷ l) (y ∷ r) zero a b el er differ =
+  let ex : x ≡ a = grind only el in
+  let ey : y ≡ b = grind only er in
+  by_ordering (nat_cmp x y)
+    (λ e. grind only e)
+    (λ e. absurd (differ (grind only (e, ex, ey))))
+    (λ e. grind only e)
+common-differ (_ ∷ l) (_ ∷ r) (suc p) a b el er differ = common-differ l r p a b el er differ
+
+pub common-end : (l r : List ℕ) (p : ℕ) → (length l ≤ p) ⊎ (length r ≤ p) → common (drop p l) (drop p r) ≡ 0
+common-end [] _ zero _ = refl
+common-end [] _ (suc _) _ = refl
+common-end (_ ∷ _) [] zero _ = refl
+common-end (_ ∷ l) [] (suc p) _ = none (drop p l)
+  where
+    none : (l : List ℕ) → common l [] ≡ 0
+    none [] = refl
+    none (_ ∷ _) = refl
+common-end (_ ∷ _) (_ ∷ _) zero ends = elim ends [ | inl e ↦ absurd (omega only e) | inr e ↦ absurd (omega only e) ]
+common-end (_ ∷ l) (_ ∷ r) (suc p) ends =
+  common-end l r p (elim ends [ | inl e ↦ inl (omega only e) | inr e ↦ inr (omega only e) ])
+
+pub take-past : {A : Type 0} (n : ℕ) (l : List A) → length l ≤ n → take n l ≡ l
+take-past zero [] _ = refl
+take-past zero (_ ∷ _) le = absurd (omega only le)
+take-past (suc _) [] _ = refl
+take-past (suc n) (x ∷ l) le = ap (λ t. x ∷ t) (take-past n l (omega only le))

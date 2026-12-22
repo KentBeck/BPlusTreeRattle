@@ -6,6 +6,7 @@ mod Nodes ⦃this_target : ThisTarget⦄ where
 from Rattle.bplustree.crate.proofs.BranchK use
     entries-single, fenced-find, fenced-length, fenced-rising, leaf-splits, size-at, splits-at, stays-at,
     stays-put, stays-without
+from Rattle.bplustree.crate.proofs.Cells use heavy-some
 from Rattle.bplustree.crate.proofs.Bytes use atleast-nil, bytes_laws as laws, nil-atmost
 from Rattle.bplustree.crate.proofs.Fill use halves
 from Rattle.bplustree.specs use AllCoherent, Even, Fenced, Full, Splits, Stays, keys_of, leaf_node, put, without
@@ -124,7 +125,8 @@ impl-Node-insert-returns-clause-stays known =
               let halves = subst (Halved a) w.in-Some.is ens.halves in
               let parts = subst (Parted a) w.in-Some.is ens.parts in
               let done : Splits key (leaf_node l) (leaf_node a) (Some (sp.0, leaf_node sp.1)) =
-                    (leaf-splits laws tree_fill key sp.0 l (put key known.args.value.now l) a sp.1 stays puts halves.2,
+                    (leaf-splits laws tree_fill key sp.0 l (put key known.args.value.now l) a sp.1 stays puts (heavy-some a (omega only halves.0))
+                      (heavy-some sp.1 (omega only halves.1)) parts.0 parts.1,
                      (parts.0, tt), (parts.1, tt)) in
               subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) (way.value-is ∙ w.value-is)
                 (splits-at laws key {v = Some (sp.0, leaf_node sp.1)} way.in-Leaf.is (known.end-self ∙ way.self-is) done)

@@ -1,9 +1,9 @@
 -- What a leaf's contracts say. A leaf is its list of entries, (key, value), both byte strings.
 
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ⊤
-from Rattle.bplustree.specs.Bytes use bytes_keys, keys
-from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, Leads, find as Kfind, put as Kput, without as Kwithout
+    Bool, List, None, Option, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ⊤
+from Rattle.bplustree.specs.Bytes use bytes_keys, keys, shortest
+from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, find as Kfind, put as Kput, without as Kwithout
 from Rattle.bplustree.specs.Page use LARGEST, key_of_cell, page_fill, weight
 
 abbrev Cells : Type 0
@@ -27,11 +27,21 @@ abbrev pub both : Cells → Option (List ℕ × Cells) → Cells
 both cells None = cells
 both cells (Some split) = cells ++ split.1
 
--- If the leaf split, both halves weigh enough to stand below a branch, and the separator is the second one's first key.
+-- The separator is the shortest string above the last key of the first cells and at most the first key of the others.
+abbrev pub Divides : Cells → Cells → List ℕ → Type 0
+Divides lower upper sep = sep ≡ shortest (key_of_cell lower (length lower - 1)) (key_of_cell upper 0)
+
+-- A separator split off a leaf fits in a branch's cell, with no value.
+abbrev pub SmallSep : Option (List ℕ × Cells) → Type 0
+SmallSep None = ⊤
+SmallSep (Some split) = Small split.0 []
+
+-- If the leaf split, both halves weigh enough to stand below a branch, and the separator is the shortest that divides
+-- them.
 abbrev pub Halved : Cells → Option (List ℕ × Cells) → Type 0
 Halved _ None = ⊤
 Halved cells (Some split) =
-  (page_fill.low ≤ weight cells) × (page_fill.low ≤ weight split.1) × Leads split.0 (keys split.1)
+  (page_fill.low ≤ weight cells) × (page_fill.low ≤ weight split.1) × Divides cells split.1 split.0
 
 -- If the leaf split, the separator is above every key of the first half and at most every key of the second.
 abbrev pub Parted : Cells → Option (List ℕ × Cells) → Type 0

@@ -17,9 +17,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, take_at
 from RattleGenerated.Prelude use drop, take, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
 from std.Path use ap, sym, ◌∙◌
 from Rattle.bplustree.specs.Page use key_at, klen_at, CellsIn, PAGE, HDR, cell_size, slot_at, key_of_cell, top_of, garbage_of
-from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.bplustree.specs.Bytes use bytes_keys, common, shortest
 from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, Ascending, StartsAtLeast, keys_of
-from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
+from Rattle.bplustree.crate.proofs.Bytes use bytes_laws, common-differ, common-end, common-step, take-past
 from Rattle.bplustree.crate.needs use
     page-put-in_bounds-value-goal, page-put-loop-k-preserved-goal, page-put-returns-goal,
     page-impl-Page-lower-loop-lo-init-goal, page-impl-Page-lower-loop-lo-preserved-goal, page-impl-Page-lower-returns-goal,
@@ -27,6 +27,7 @@ from Rattle.bplustree.crate.needs use
     page-impl-Page-cmp_key-rd-off-requires-goal, page-impl-Page-cmp_key-cmp_at-requires-goal,
     page-impl-Page-cmp_key-returns-goal,
     page-cmp_at-returns-then-a-b-goal, page-cmp_at-loop-k-preserved-goal, page-cmp_at-returns-goal,
+    page-shortest-loop-p-preserved-goal, page-shortest-returns-then-p-len-goal, page-shortest-returns-goal,
     page-rd-returns-goal, page-fresh-returns-goal,
     page-impl-Page-len-returns-goal
 
@@ -414,3 +415,38 @@ page-put-returns known =
   let src = known.args.src.now in
   let all : take known.loop-k.k src ≡ src = take_of_length-le src (grind (known.loop-k-test.is, known.len.ensures.value)) in
   grind (known.end-bytes, I.2, all)
+
+-- ---- The goals of `shortest`
+
+pub page-shortest-loop-p-preserved {𝓁} : page-shortest-loop-p-preserved-goal {𝓁}
+page-shortest-loop-p-preserved known =
+  let I = known.loop-p.invariant in
+  let l = known.args.left.now in
+  let r = known.args.right.now in
+  let p = known.loop-p.p in
+  let step = common-step l r p known.element-left.value known.element-left.is
+        (grind only (known.element-right.is, known.if-left-right.is)) in
+  let next : known.p.result ≡ suc p = grind (known.p.is) in
+  (grind (known.p.is, known.if-p-len.is, known.len.ensures.value),
+   grind (known.p.is, known.if-p-len-then-p-len.is, known.len-then-p-len.ensures.value),
+   subst⁻¹ (λ n. common l r ≡ n + common (drop n l) (drop n r)) next (omega only (I.2, step)))
+
+pub page-shortest-returns-then-p-len {𝓁} : page-shortest-returns-then-p-len-goal {𝓁}
+page-shortest-returns-then-p-len known =
+  let I = known.loop-p.invariant in
+  let l = known.args.left.now in
+  let r = known.args.right.now in
+  let p = known.loop-p.p in
+  let stops : common (drop p l) (drop p r) ≡ 0 = elim known.not-then-p-len.branch [
+    | inl way ↦ common-end l r p (inl (grind (way.if-p-len.is, known.len.ensures.value)))
+    | inr (inl way) ↦ common-end l r p (inr (grind (way.if-p-len-then-p-len.is, way.len-then-p-len.ensures.value)))
+    | inr (inr way) ↦ common-differ l r p _ _ way.element-left.is way.element-right.is way.if-left-right.is
+  ] in
+  let whole : p + 1 ≡ suc (common l r) = omega only (I.2, stops) in
+  grind (known.index.ensures.value) ∙ ap (λ n. take n r) whole
+
+pub page-shortest-returns {𝓁} : page-shortest-returns-goal {𝓁}
+page-shortest-returns known =
+  let I = known.loop-p.invariant in
+  let r = known.args.right.now in
+  sym (take-past (suc (common known.args.left.now r)) r (grind (I.2, known.if-p-len-2.is, known.len-2.ensures.value)))

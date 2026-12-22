@@ -241,19 +241,31 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     stays-without F key l =
       (λ b _ over. (atleast-without b key l over.0, tt), λ s _ under. (below-without s key l under.0, tt))
 
+    -- A separator above some key that is at least `b` is above `b`; one at most some key below `t` is below `t`.
+    floor-below : (b s : K) (es : List (K × V)) → 0 < length es → AtLeast O b (keys_of es) → Below O s (keys_of es)
+        → O.le b s
+    floor-below _ _ [] some _ _ = absurd (omega only some)
+    floor-below b s (e ∷ _) _ at below = L.lt-le b s (L.le-lt-trans b e.0 s at.0 below.0)
+
+    floor-above : (t s : K) (es : List (K × V)) → 0 < length es → Below O t (keys_of es) → AtLeast O s (keys_of es)
+        → O.le s t
+    floor-above _ _ [] some _ _ = absurd (omega only some)
+    floor-above t s (e ∷ _) _ below at = L.lt-le s t (L.le-lt-trans s e.0 t at.0 below.0)
+
     -- A leaf that splits after a change stays inside the fences, with its separator.
     pub leaf-splits : (F : Fill K V) → (key sep : K) (l m a r : List (K × V)) → Stays O key (leaf_node F l) (leaf_node F m) → a ++ r ≡ m
-        → Leads sep (keys_of r) → Stays O key (leaf_node F l) (glue (leaf_node F a) sep (leaf_node F r))
-    leaf-splits F key sep l m a r stays parts leads =
+        → 0 < length a → 0 < length r → Below O sep (keys_of a) → AtLeast O sep (keys_of r)
+        → Stays O key (leaf_node F l) (glue (leaf_node F a) sep (leaf_node F r))
+    leaf-splits F key sep l m a r stays parts some_a some_r under_a over_r =
       let keys : keys_of m ≡ keys_of a ++ keys_of r = ap keys_of (sym parts) ∙ keys-append a r in
       (λ b le over.
          let at : AtLeast O b (keys_of a ++ keys_of r) = subst (AtLeast O b) keys (stays.0 b le over).0 in
          (subst⁻¹ (AtLeast O b) (keys-append a r) at,
-          (atleast-leads b sep (keys_of r) (atleast-back b (keys_of a) (keys_of r) at) leads, tt)),
+          (floor-below b sep a some_a (atleast-front b (keys_of a) (keys_of r) at) under_a, tt)),
        λ s lt under.
          let below : Below O s (keys_of a ++ keys_of r) = subst (Below O s) keys (stays.1 s lt under).0 in
          (subst⁻¹ (Below O s) (keys-append a r) below,
-          (L.lt-le sep s (below-leads s sep (keys_of r) (below-back s (keys_of a) (keys_of r) below) leads), tt)))
+          (floor-above s sep r some_r (below-back s (keys_of a) (keys_of r) below) over_r, tt)))
 
     -- ---- Children read in order
 
@@ -996,18 +1008,19 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
         (level-append (top xs) xs ys (even-level xs ex) (subst (λ h. Level h ys) same (even-level ys ey)))
 
     -- Two leaves merged and split again fit any fences that held them side by side.
-    pub leaf-resplit : (F : Fill K V) → (sep s : K) (l r a u : List (K × V)) → a ++ u ≡ l ++ r → Leads s (keys_of u)
+    pub leaf-resplit : (F : Fill K V) → (sep s : K) (l r a u : List (K × V)) → a ++ u ≡ l ++ r
+        → 0 < length a → 0 < length u → Below O s (keys_of a) → AtLeast O s (keys_of u)
         → Narrower O (glue (leaf_node F l) sep (leaf_node F r)) (glue (leaf_node F a) s (leaf_node F u))
-    leaf-resplit F sep s l r a u parts leads =
+    leaf-resplit F sep s l r a u parts some_a some_u under_a over_u =
       let keys : keys_of (l ++ r) ≡ keys_of a ++ keys_of u = ap keys_of (sym parts) ∙ keys-append a u in
       (λ b over.
          let at : AtLeast O b (keys_of a ++ keys_of u) = subst (AtLeast O b) keys over.0 in
          (subst⁻¹ (AtLeast O b) (keys-append a u) at,
-          (atleast-leads b s (keys_of u) (atleast-back b (keys_of a) (keys_of u) at) leads, tt)),
+          (floor-below b s a some_a (atleast-front b (keys_of a) (keys_of u) at) under_a, tt)),
        λ t under.
          let below : Below O t (keys_of a ++ keys_of u) = subst (Below O t) keys under.0 in
          (subst⁻¹ (Below O t) (keys-append a u) below,
-          (L.lt-le s t (below-leads t s (keys_of u) (below-back t (keys_of a) (keys_of u) below) leads), tt)))
+          (floor-above t s u some_u (below-back t (keys_of a) (keys_of u) below) over_u, tt)))
 
     pub fits-at : (sep : K) {o o' r r' n n' : (Node K V)} {v : Option (K × (Node K V))} → o ≡ o' → r ≡ r' → n ≡ n'
         → Fits O (glue o' sep r') n' v → Fits O (glue o sep r) n v
