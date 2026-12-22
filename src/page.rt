@@ -83,6 +83,29 @@ fn insert_cell(bytes: &mut Vec<u8>, i: usize, key: &[u8], value: &[u8])
     wr(bytes, 0, count + 1);
 }
 
+/// Takes out slot `i`, moving the later slots down one. Its cell's bytes become garbage.
+#[total]
+fn remove_cell(bytes: &mut Vec<u8>, i: usize)
+    requires { specs.page.WellFormed bytes.old × (i < specs.page.count_of bytes.old) }
+    ensures {
+        specs.page.WellFormed bytes.new
+          × (specs.page.cells_of bytes.new ≡ specs.page.remove_at (specs.page.cells_of bytes.old) i)
+    }
+{
+    let last = rd(bytes, 0) - 1;
+    let off = rd(bytes, HDR + 2 * i);
+    let size = 4 + rd(bytes, off) + rd(bytes, off + 2);
+    let garbage = rd(bytes, 4) + size;
+    let mut s = i;
+    while s < last {
+        let slot = rd(bytes, HDR + 2 * (s + 1));
+        wr(bytes, HDR + 2 * s, slot);
+        s += 1;
+    }
+    wr(bytes, 4, garbage);
+    wr(bytes, 0, last);
+}
+
 /// The bytes of a page with no cells.
 #[total]
 fn fresh() -> Vec<u8>
@@ -174,6 +197,15 @@ impl Page {
         }
         insert_cell(&mut self.bytes, i, key, value);
         true
+    }
+
+    /// Takes out cell `i`.
+    #[total]
+    pub(crate) fn remove(&mut self, i: usize)
+        requires { i < length self.old }
+        ensures { self.new ≡ specs.page.remove_at self.old i }
+    {
+        remove_cell(&mut self.bytes, i);
     }
 
     /// How the key of cell `i` compares with `key`.
@@ -286,5 +318,36 @@ mod tests {
         assert_eq!(again.len(), 2);
         assert!(again.cmp_key(0, b"a") == Ordering::Equal);
         assert!(again.cmp_key(1, b"b") == Ordering::Equal);
+    }
+
+    #[test]
+    fn remove_takes_out_one_cell() {
+        let mut page = Page::new();
+        assert!(page.insert(0, b"a", b"1"));
+        assert!(page.insert(1, b"b", b"2"));
+        assert!(page.insert(2, b"c", b"3"));
+        page.remove(1);
+        assert_eq!(page.len(), 2);
+        assert!(page.cmp_key(0, b"a") == Ordering::Equal);
+        assert!(page.cmp_key(1, b"c") == Ordering::Equal);
+        page.remove(1);
+        page.remove(0);
+        assert_eq!(page.len(), 0);
+    }
+
+    #[test]
+    fn insert_reuses_the_bytes_of_removed_cells() {
+        let mut page = Page::new();
+        let half: Vec<u8> = Vec::zeroed(2000);
+        assert!(page.insert(0, b"a", &half));
+        assert!(page.insert(1, b"b", &half));
+        assert!(!page.insert(2, b"c", &half));
+        page.remove(0);
+        // The free gap is too small: only compacting makes room.
+        assert!(page.insert(1, b"c", &half));
+        assert_eq!(page.len(), 2);
+        assert!(page.cmp_key(0, b"b") == Ordering::Equal);
+        assert!(page.cmp_key(1, b"c") == Ordering::Equal);
+        assert!(!page.insert(2, b"d", &half));
     }
 }

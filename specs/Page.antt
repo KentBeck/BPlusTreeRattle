@@ -135,6 +135,19 @@ with_cell bs i t key value =
              (t + 4 + length key) value in
   put16 (put16 (put16 (shift b4 i (count - i)) (HDR + 2 * i) t) 2 t) 0 (suc count)
 
+-- The slots from `i + 1` to `i + n` moved down one place: slot `p` takes slot `p + 1`, the lowest first.
+abbrev pub unshift : List ℕ → ℕ → ℕ → List ℕ
+unshift bs _ zero = bs
+unshift bs i (suc n) = unshift (put16 bs (HDR + 2 * i) (slot_at bs (suc i))) (suc i) n
+
+-- The bytes after `remove_cell` takes out slot `i`; its cell becomes garbage.
+abbrev pub without_cell : List ℕ → ℕ → List ℕ
+without_cell bs i =
+  put16 (put16 (unshift bs i (count_of bs - 1 - i)) 4 (garbage_of bs + cell_size bs (slot_at bs i))) 0 (count_of bs - 1)
+
 mod _ {A : Type 0} where
+  abbrev pub remove_at : List A → ℕ → List A
+  remove_at l i = take i l ++ drop (suc i) l
+
   abbrev pub insert_at : List A → ℕ → A → List A
   insert_at l i x = take i l ++ x ∷ drop i l

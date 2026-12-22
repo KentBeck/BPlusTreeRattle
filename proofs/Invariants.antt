@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
     Range-is_parametric-goal, Leaf-is_parametric-goal, Branch-is_parametric-goal, BPlusTreeMap-is_parametric-goal, impl-Node-V-get-size-settled-goal,
-    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given, page-cmp_at-given, page-impl-Page-lower-given, page-put-given, page-insert_cell-given, page-compact-given
+    impl-Iterator-for-Range-a-V-next-given, impl-BPlusTreeMap-V-range-given, route-given, search-given, count_below-given, page-cmp_at-given, page-impl-Page-lower-given, page-put-given, page-insert_cell-given, page-compact-given, page-remove_cell-given
 from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, AtMost, Below, Node, atmost_count, below_count, between, entries_of, lookup, zip
 from RattleOwnership.References use RefValue
 from Rattle.bplustree.contracts use Node-Value
@@ -17,7 +17,7 @@ from RattleGenerated.Logic use cons, nil
 from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from Rattle.bplustree.specs use leaf_node
 from Rattle.bplustree.specs use until
-from Rattle.bplustree.specs.Page use klen_at, key_at, overwrite, shift, WellFormed, cells_of, count_of, garbage_of
+from Rattle.bplustree.specs.Page use klen_at, key_at, overwrite, shift, unshift, WellFormed, cells_of, count_of, garbage_of
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, keys_of as Kkeys_of
 from RattleDescriptions.Function use no_ends
@@ -232,4 +232,11 @@ page-compact = record {
   loop-k = λ now. (now.k ≤ now.count) × WellFormed now.out × (cells_of now.out ≡ take now.k (cells_of now.bytes.now))
     × (garbage_of now.out ≡ 0);
   loop-k-measure = λ now. now.count - now.k;
+}
+
+abbrev pub page-remove_cell {𝓁} : page-remove_cell-given {𝓁, _}
+page-remove_cell = record {
+  loop-s = λ now. (now.s ≤ now.last) × (8 + 2 * (now.last + 1) ≤ length now.bytes.old)
+    × (unshift now.bytes.old now.s (now.last - now.s) ≡ unshift now.bytes-initial.old now.i (now.last - now.i));
+  loop-s-measure = λ now. now.last - now.s;
 }
