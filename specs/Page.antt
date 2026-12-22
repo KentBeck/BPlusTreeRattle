@@ -83,6 +83,10 @@ weight (e ∷ es) = 6 + length e.0 + length e.1 + weight es
 abbrev pub Fits : List (List ℕ × List ℕ) → List ℕ → List ℕ → Type 0
 Fits cells key value = HDR + weight cells + (6 + length key + length value) ≤ PAGE
 
+-- The cells from position `from` up to `to`.
+abbrev pub run : List (List ℕ × List ℕ) → ℕ → ℕ → List (List ℕ × List ℕ)
+run cells from to = drop from (take to cells)
+
 -- The cells at `offs` lie between `top` and the end of the page.
 abbrev pub CellsIn : List ℕ → ℕ → List ℕ → Type 0
 CellsIn _ _ [] = ⊤

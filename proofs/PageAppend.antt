@@ -1,0 +1,91 @@
+-- Copying a run of cells from one page to another: the goals of `Page::append`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod PageAppend ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, [], drop, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+from std.Path use ap, sym, subst, subst⁻¹, ◌∙◌
+from Rattle.bplustree.specs.Page use Fits, insert_at, key_of_cell, run, value_of_cell, weight
+from Rattle.bplustree.crate.proofs.PageInsert use insert-end, weight-snoc
+from Rattle.bplustree.crate.proofs.PageWrite use weight-app
+from Rattle.bplustree.crate.needs use page-impl-Page-append-loop-k-init-goal, page-impl-Page-append-loop-k-preserved-goal
+
+mod _ {A : Type 0} where
+  pub app-none : (xs : List A) → xs ++ [] ≡ xs
+  app-none [] = refl
+  app-none (x ∷ xs) = λ k. x ∷ app-none xs k
+
+  pub app-assoc : (xs ys zs : List A) → (xs ++ ys) ++ zs ≡ xs ++ (ys ++ zs)
+  app-assoc [] _ _ = refl
+  app-assoc (x ∷ xs) ys zs = λ k. x ∷ app-assoc xs ys zs k
+
+abbrev Cells : Type 0
+Cells = List (List ℕ × List ℕ)
+
+-- A run one cell longer.
+pub run-snoc : (cs : Cells) (from k : ℕ) → from ≤ k → k < length cs
+    → run cs from (suc k) ≡ run cs from k ++ (key_of_cell cs k, value_of_cell cs k) ∷ []
+run-snoc [] _ _ _ lt = absurd (omega only lt)
+run-snoc (_ ∷ _) zero zero _ _ = refl
+run-snoc (c ∷ cs) zero (suc k) _ lt = λ d. c ∷ run-snoc cs zero k (omega) (omega only lt) d
+run-snoc (_ ∷ _) (suc _) zero le _ = absurd (omega only le)
+run-snoc (_ ∷ cs) (suc from) (suc k) le lt = run-snoc cs from k (omega only le) (omega only lt)
+
+pub run-none : (cs : Cells) (from : ℕ) → run cs from from ≡ []
+run-none _ zero = refl
+run-none [] (suc _) = refl
+run-none (_ ∷ cs) (suc from) = run-none cs from
+
+-- A shorter run weighs no more.
+pub weight-run : (cs : Cells) (from k to : ℕ) → k ≤ to → weight (run cs from k) ≤ weight (run cs from to)
+weight-run [] zero zero zero _ = omega
+weight-run [] zero zero (suc _) _ = omega
+weight-run [] zero (suc _) zero _ = omega
+weight-run [] zero (suc _) (suc _) _ = omega
+weight-run [] (suc _) zero zero _ = omega
+weight-run [] (suc _) zero (suc _) _ = omega
+weight-run [] (suc _) (suc _) zero _ = omega
+weight-run [] (suc _) (suc _) (suc _) _ = omega
+weight-run (_ ∷ _) zero zero _ _ = omega
+weight-run (_ ∷ _) (suc _) zero _ _ = omega
+weight-run (_ ∷ _) _ (suc _) zero le = absurd (omega only le)
+weight-run (_ ∷ cs) zero (suc k) (suc to) le = grind only (weight-run cs zero k to (omega only le))
+weight-run (_ ∷ cs) (suc from) (suc k) (suc to) le = weight-run cs from k to (omega only le)
+
+pub page-impl-Page-append-loop-k-init {𝓁} : page-impl-Page-append-loop-k-init-goal {𝓁}
+page-impl-Page-append-loop-k-init known =
+  let was = known.args.self.old in
+  (omega, known.requires.0,
+   sym (ap (λ l. was ++ l) (run-none known.args.other.now known.args.from) ∙ app-none was))
+
+pub page-impl-Page-append-loop-k-preserved {𝓁} : page-impl-Page-append-loop-k-preserved-goal {𝓁}
+page-impl-Page-append-loop-k-preserved known =
+  let I = known.loop-k.invariant in
+  let was = known.args.self.old in
+  let cs = known.args.other.now in
+  let from = known.args.from in
+  let k = known.loop-k.k in
+  let now = known.loop-k.self in
+  let part = run cs from k in
+  let r = known.requires in
+  let lt : k < known.args.to = known.loop-k-test.is in
+  let key : known.key.result.now ≡ key_of_cell cs k = known.key.ensures.value in
+  let value : known.value.result.now ≡ value_of_cell cs k = known.value.ensures.value in
+  let c : List ℕ × List ℕ = (key_of_cell cs k, value_of_cell cs k) in
+  let longer : run cs from (suc k) ≡ part ++ c ∷ [] = run-snoc cs from k I.0 (omega only (lt, r.1)) in
+  -- The next cell fits: a run up to it weighs no more than the whole run.
+  let fits : Fits now known.key.result.now known.value.result.now =
+        omega only (r.2, ap weight I.2 ∙ weight-app was part, ap weight longer ∙ weight-snoc part c,
+          weight-run cs from (suc k) known.args.to (omega only lt), ap length key, ap length value) in
+  let next : known.k.result ≡ suc k = known.k.is ∙ omega in
+  elim known.insert.ensures.value [
+    | inl went ↦
+        let grown : known.borrow-insert.new ≡ now ++ c ∷ [] =
+              went.2 ∙ (λ d. insert_at now (known.len-end.ensures.value d) (key d, value d)) ∙ insert-end now c in
+        (omega only (I.0, next), omega only (lt, next),
+         grown ∙ ap (λ l. l ++ c ∷ []) I.2 ∙ app-assoc was part (c ∷ []) ∙ ap (λ l. was ++ l) (sym longer)
+           ∙ ap (λ n. was ++ run cs from n) (sym next))
+    | inr full ↦ absurd (full.1 fits)
+  ]
