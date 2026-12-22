@@ -21,12 +21,10 @@ pub mod PageAppend
 pub mod Cells
 pub mod LeafPage
 pub mod Seps
-pub mod Route
-pub mod Nodes
 pub mod Split
+pub mod Settle
 pub mod Merge
-pub mod Remove
-pub mod Insert
+pub mod Nodes
 pub mod Scan
 
 from Rattle.core.specs.Lemmas.Auto use auto

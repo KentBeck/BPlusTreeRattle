@@ -1,6 +1,6 @@
 //! A B+ tree map from byte strings to byte strings.
 //!
-//! A leaf is one page of bytes, and a branch still keeps its separators and children in `Vec`s. A node splits when it is too full, and its parent takes the new half. A root that splits gets a new root.
+//! A leaf is one page of bytes. A branch keeps its separators in one page too, and its children in a `Vec`. A node splits when it is too full, and its parent takes the new half. A root that splits gets a new root.
 
 #![targets("x86_64-linux")]
 
@@ -12,15 +12,10 @@ use core::cmp::Ordering;
 use core::marker::Model;
 use crate::leaf::Leaf;
 use crate::page::compare;
+use crate::seps::Seps;
 
-/// A branch splits when it has more children than this.
-const MOST: usize = 64;
-
-/// A leaf below the root merges with a neighbour when its entries take fewer bytes than this.
+/// A node below the root merges with a neighbour when its cells take fewer bytes than this.
 const FEWEST: usize = 1024;
-
-/// A branch below the root merges with a neighbour when it has fewer separators than this.
-const FEWEST_SEPS: usize = 31;
 
 /// A node of the tree: a leaf, or a branch over other nodes.
 #[derive(Drop)]
@@ -41,7 +36,7 @@ impl Model for Node {
 /// at most every key and separator in the children after it.
 #[derive(Drop)]
 struct Branch {
-    seps: Vec<Vec<u8>>,
+    seps: Seps,
     children: Vec<Node>,
     ghost fenced: { specs.Fenced [] seps children },
     ghost even: { specs.Even children },
@@ -63,7 +58,7 @@ impl Node {
         match self {
             Node::Leaf(leaf) => leaf.get(key),
             Node::Branch(branch) => {
-                let j = route(&branch.seps, key);
+                let j = branch.seps.route(key);
                 branch.children[j].get(key)
             }
         }
@@ -79,6 +74,7 @@ impl Node {
         ensures tall { specs.Tall self.old self.new result.1 }
         ensures fills { specs.Grows self.old self.new result.1 }
         ensures coherent { specs.Coherent self.new × specs.SplitCoherent result.1 }
+        ensures small { specs.SmallSplit result.1 }
     {
         match self {
             Node::Leaf(leaf) => {
@@ -92,18 +88,20 @@ impl Node {
         }
     }
 
-    /// Returns the value that `key` had.
-    fn remove(&mut self, key: &[u8]) -> Option<Vec<u8>>
-        ensures was { result ≡ specs.find self.old.all key.now }
-        ensures takes { self.new.all ≡ specs.without key.now self.old.all }
-        ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
-        ensures stays { specs.Stays key.now self.old self.new }
-        ensures tall { self.new.height ≡ self.old.height }
-        ensures fills { specs.Loses self.old self.new }
-        ensures coherent { specs.Coherent self.new }
+    /// Returns the value that `key` had, and, if the node grew too full, a separator and the node split off it. That can
+    /// happen here too: a separator can give way to a longer one when children below merge.
+    fn remove(&mut self, key: &[u8]) -> (Option<Vec<u8>>, Option<(Vec<u8>, Node)>)
+        ensures was { result.0 ≡ specs.find self.old.all key.now }
+        ensures takes { specs.joined self.new result.1 ≡ specs.without key.now self.old.all }
+        ensures shrinks { length (specs.joined self.new result.1) ≡ specs.shrunk result.0 (length self.old.all) }
+        ensures stays { specs.Splits key.now self.old self.new result.1 }
+        ensures tall { specs.Tall self.old self.new result.1 }
+        ensures fills { specs.Grows self.old self.new result.1 }
+        ensures coherent { specs.Coherent self.new × specs.SplitCoherent result.1 }
+        ensures small { specs.SmallSplit result.1 }
     {
         match self {
-            Node::Leaf(leaf) => leaf.remove(key),
+            Node::Leaf(leaf) => (leaf.remove(key), None),
             Node::Branch(branch) => branch.remove(key),
         }
     }
@@ -114,50 +112,31 @@ impl Node {
     {
         match self {
             Node::Leaf(leaf) => leaf.weight() < FEWEST,
-            Node::Branch(branch) => branch.seps.len() < FEWEST_SEPS,
+            Node::Branch(branch) => branch.seps.weight() < FEWEST,
         }
     }
 }
 
 impl Branch {
-    /// Takes `right`'s separators and children after its own, with `sep` between them.
-    fn merge(&mut self, sep: Vec<u8>, right: Branch)
-        requires {
-            specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × specs.Near self.old
-                × specs.Near right
-        }
-        ensures all { self.new.all ≡ self.old.all ++ right.all }
-        ensures narrower { specs.Narrower (specs.glue self.old sep right) self.new }
-        ensures tall { self.new.height ≡ self.old.height }
-        ensures fills { self.new.fill ≡ self.old.fill + right.fill + 34 }
-        ensures coherent { specs.Coherent self.new }
-    {
-        let Branch { mut seps, mut children } = right;
-        self.seps.push(sep);
-        self.seps.append(&mut seps);
-        self.children.append(&mut children);
-    }
-
     /// Takes `right`, a branch whose keys are all at least `sep`, and splits the result again if it is too full.
     fn absorb(&mut self, sep: Vec<u8>, right: Node) -> Option<(Vec<u8>, Node)>
         requires {
             specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × specs.Near self.old
-                × specs.Near right × specs.Coherent right
+                × specs.Near right × specs.Coherent right × specs.OneLight self.old.fill right.fill
+                × specs.leaf.Small sep []
         }
         ensures all { specs.joined self.new result ≡ self.old.all ++ right.all }
         ensures fits { specs.Fits (specs.glue self.old sep right) self.new result }
         ensures tall { specs.Tall self.old self.new result }
         ensures fills { specs.Merged self.old right self.new result }
         ensures coherent { specs.Coherent self.new × specs.SplitCoherent result }
+        ensures small { specs.SmallSplit result }
     {
         match right {
-            Node::Branch(more) => {
-                self.merge(sep, more);
-                if self.children.len() > MOST {
-                    let (s, upper) = split_branch(&mut self.seps, &mut self.children);
-                    return Some((s, Node::Branch(upper)));
-                }
-                None
+            Node::Branch(Branch { seps, mut children }) => {
+                self.children.append(&mut children);
+                let over = self.seps.merge(sep.as_slice(), &seps);
+                divide(&self.seps, &mut self.children, over)
             }
             Node::Leaf(other) => {
                 // Never happens: a leaf has height 0 and this branch doesn't. Reading a field lets the proof see it.
@@ -177,44 +156,42 @@ impl Branch {
         ensures tall { specs.Tall self.old self.new result.1 }
         ensures fills { specs.Grows self.old self.new result.1 }
         ensures coherent { specs.Coherent self.new × specs.SplitCoherent result.1 }
+        ensures small { specs.SmallSplit result.1 }
     {
-        let was = insert_below(&mut self.seps, &mut self.children, key, value);
-        if self.children.len() > MOST {
-            let (sep, upper) = split_branch(&mut self.seps, &mut self.children);
-            return (was, Some((sep, Node::Branch(upper))));
-        }
-        (was, None)
+        let j = self.seps.route(key);
+        let (was, split) = self.children[j].insert(key, value);
+        (was, settle(&mut self.seps, &mut self.children, j, split))
     }
 
-    /// Returns the value that `key` had, and merges the child it came from with a neighbour if it got too small.
-    fn remove(&mut self, key: &[u8]) -> Option<Vec<u8>>
-        ensures was { result ≡ specs.find self.old.all key.now }
-        ensures takes { self.new.all ≡ specs.without key.now self.old.all }
-        ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
-        ensures stays { specs.Stays key.now self.old self.new }
-        ensures tall { self.new.height ≡ self.old.height }
-        ensures fills { specs.Loses self.old self.new }
-        ensures coherent { specs.Coherent self.new }
+    /// Returns the value that `key` had, and, if the branch grew too full, a separator and the branch split off it. That can
+    /// happen here too: a separator can give way to a longer one when children below merge.
+    fn remove(&mut self, key: &[u8]) -> (Option<Vec<u8>>, Option<(Vec<u8>, Node)>)
+        ensures was { result.0 ≡ specs.find self.old.all key.now }
+        ensures takes { specs.joined self.new result.1 ≡ specs.without key.now self.old.all }
+        ensures shrinks { length (specs.joined self.new result.1) ≡ specs.shrunk result.0 (length self.old.all) }
+        ensures stays { specs.Splits key.now self.old self.new result.1 }
+        ensures tall { specs.Tall self.old self.new result.1 }
+        ensures fills { specs.Grows self.old self.new result.1 }
+        ensures coherent { specs.Coherent self.new × specs.SplitCoherent result.1 }
+        ensures small { specs.SmallSplit result.1 }
     {
-        let j = route(&self.seps, key);
-        let was = self.children[j].remove(key);
-        rebalance(&mut self.seps, &mut self.children, j);
-        was
+        let j = self.seps.route(key);
+        let (was, split) = self.children[j].remove(key);
+        (was, settle(&mut self.seps, &mut self.children, j, split))
     }
-
 }
 
 /// What a level of a cursor's path has left: the children after the one the cursor is in, and the separator before
-/// each.
+/// each, which are the last of the branch's separators.
 #[derive(Drop)]
 struct Rung<'a> {
-    seps: &'a [Vec<u8>],
+    seps: &'a Seps,
     kids: &'a [Node],
 }
 
 impl<'a> Model for Rung<'a> {
     ghost Value = { List (List ℕ) × List specs.Node };
-    ghost Rung = { λ seps kids. (seps.now, kids.now) };
+    ghost Rung = { λ seps kids. specs.last_rung seps.now kids.now };
 }
 
 /// A cursor over the entries whose keys are in a range, in key order. It keeps the path from the root to its leaf.
@@ -263,7 +240,7 @@ impl<'a> Iterator for Range<'a> {
             if rung.kids.len() == 0 {
                 continue;
             }
-            self.stack.push(Rung { seps: &rung.seps[1..], kids: &rung.kids[1..] });
+            self.stack.push(Rung { seps: rung.seps, kids: &rung.kids[1..] });
             let mut node: &'a Node = &rung.kids[0];
             loop {
                 match node {
@@ -273,7 +250,7 @@ impl<'a> Iterator for Range<'a> {
                         break;
                     }
                     Node::Branch(branch) => {
-                        self.stack.push(Rung { seps: &branch.seps[..], kids: &branch.children[1..] });
+                        self.stack.push(Rung { seps: &branch.seps, kids: &branch.children[1..] });
                         node = &branch.children[0];
                     }
                 }
@@ -353,12 +330,15 @@ impl BPlusTreeMap {
         ensures takes { self.new ≡ specs.without key.now self.old }
         ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
     {
-        let was = self.root.remove(key);
+        let (was, split) = self.root.remove(key);
         if was.is_some() {
             self.count -= 1;
         }
         let root = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
-        self.root = lift(root);
+        self.root = match split {
+            Some((sep, right)) => Node::Branch(new_root(root, sep, right)),
+            None => lift(root),
+        };
         was
     }
 
@@ -376,8 +356,8 @@ impl BPlusTreeMap {
                     return Range { stack, leaf, i, hi };
                 }
                 Node::Branch(branch) => {
-                    let j = route(&branch.seps, lo);
-                    stack.push(Rung { seps: &branch.seps[j..], kids: &branch.children[j + 1..] });
+                    let j = branch.seps.route(lo);
+                    stack.push(Rung { seps: &branch.seps, kids: &branch.children[j + 1..] });
                     node = &branch.children[j];
                 }
             }
@@ -402,114 +382,121 @@ fn lift(root: Node) -> Node
     }
 }
 
-/// Keeps the lower children and separators, and returns the middle separator and a branch of the upper ones.
-fn split_branch(seps: &mut Vec<Vec<u8>>, children: &mut Vec<Node>) -> (Vec<u8>, Branch)
+/// Splits a branch's children where its separators split, if they did, and returns the middle separator and a branch of
+/// the upper ones.
+fn divide(seps: &Seps, children: &mut Vec<Node>, split: Option<(Vec<u8>, Seps)>) -> Option<(Vec<u8>, Node)>
     requires {
-        (1 ≤ length seps.old) × specs.Fenced [] seps.old children.old × specs.Even children.old × specs.Full children.old
-            × specs.AllCoherent children.old
+        specs.Fenced [] (specs.seps.whole seps.now split) children.old × specs.Even children.old × specs.Full children.old
+            × specs.AllCoherent children.old × specs.seps.Halved seps.now split
     }
-    ensures fenced { specs.Fenced [] seps.new children.new }
+    ensures fenced { specs.Fenced [] seps.now children.new }
     ensures even { specs.Even children.new }
     ensures full { specs.Full children.new }
-    ensures tall {
-        (specs.top children.new ≡ specs.top children.old) × (result.1.height ≡ specs.top children.old + 1)
+    ensures all { specs.joined (specs.branch_node seps.now children.new) result ≡ specs.entries_of children.old }
+    ensures fits {
+        specs.Fits (specs.branch_node (specs.seps.whole seps.now split) children.old) (specs.branch_node seps.now children.new)
+            result
     }
-    ensures halves {
-        (length seps.new ≡ length seps.old / 2) × (result.1.fill ≡ 34 * (length seps.old - length seps.old / 2 - 1))
-    }
-    ensures parts { specs.entries_of children.new ++ result.1.all ≡ specs.entries_of children.old }
-    ensures narrower {
-        specs.Narrower (specs.branch_node seps.old children.old)
-            (specs.glue (specs.branch_node seps.new children.new) result.0 result.1)
-    }
-    ensures fence { specs.Under result.0 (specs.branch_node seps.new children.new) × specs.Over result.0 result.1 }
-    ensures coherent { specs.AllCoherent children.new × specs.Coherent result.1 }
+    ensures tall { specs.Halves (specs.top children.old + 1) (specs.branch_node seps.now children.new) result }
+    ensures fills { specs.Keeps (specs.branch_node (specs.seps.whole seps.now split) children.old) (specs.branch_node seps.now children.new) result }
+    ensures coherent { specs.AllCoherent children.new × specs.SplitCoherent result }
+    ensures small { specs.SmallSplit result }
 {
-    let half = seps.len() / 2;
-    let mut middle = seps.split_off(half);
-    let upper_seps = middle.split_off(1);
-    let sep = middle.remove(0);
-    let upper_children = children.split_off(half + 1);
-    (sep, Branch { seps: upper_seps, children: upper_children })
+    match split {
+        Some((sep, upper)) => {
+            let rest = children.split_off(children.len() - 1 - upper.len());
+            Some((sep, Node::Branch(Branch { seps: upper, children: rest })))
+        }
+        None => None,
+    }
 }
 
-/// Puts `key` in the child where it goes. If that child splits, its new half goes after it, and otherwise the child
-/// merges with a neighbour if it got too light: a new value can weigh less than the one it replaced. Returns the value
-/// that `key` had.
-fn insert_below(seps: &mut Vec<Vec<u8>>, children: &mut Vec<Node>, key: &[u8], value: &[u8]) -> Option<Vec<u8>>
+/// Finishes a change to child `j`, which left `split`. If the child split, its new half goes after it, and otherwise the
+/// child merges with a neighbour if it got too light: a new value can weigh less than the one it replaced. Then, if one
+/// page can't hold the separators, returns the upper half of the branch, with the separator before it.
+fn settle(seps: &mut Seps, children: &mut Vec<Node>, j: usize, split: Option<(Vec<u8>, Node)>) -> Option<(Vec<u8>, Node)>
     requires {
-        specs.Fenced [] seps.old children.old × specs.Even children.old × specs.Full children.old
-            × specs.AllCoherent children.old × specs.leaf.Small key.now value.now
+        (j ≤ length seps.old) × specs.Fenced [] (specs.seps_with seps.old j split) (specs.kids_with children.old j split)
+            × specs.Even (specs.kids_with children.old j split) × specs.Settling j children.old split
+            × specs.AllCoherent (specs.kids_with children.old j split) × specs.SmallSplit split
     }
     ensures fenced { specs.Fenced [] seps.new children.new }
     ensures even { specs.Even children.new }
     ensures full { specs.Full children.new }
-    ensures was { result ≡ specs.find (specs.entries_of children.old) key.now }
-    ensures puts { specs.entries_of children.new ≡ specs.put key.now value.now (specs.entries_of children.old) }
-    ensures grows { length (specs.entries_of children.new) ≡ specs.grown result (length (specs.entries_of children.old)) }
-    ensures stays {
-        specs.Stays key.now (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new)
+    ensures all { specs.joined (specs.branch_node seps.new children.new) result ≡ specs.entries_of (specs.kids_with children.old j split) }
+    ensures fits {
+        specs.Fits (specs.branch_node (specs.seps_with seps.old j split) (specs.kids_with children.old j split))
+            (specs.branch_node seps.new children.new) result
     }
-    ensures tall { specs.top children.new ≡ specs.top children.old }
-    ensures fills { length seps.old ≤ length seps.new + 1 }
-    ensures coherent { specs.AllCoherent children.new }
+    ensures tall { specs.Halves (specs.top (specs.kids_with children.old j split) + 1) (specs.branch_node seps.new children.new) result }
+    ensures fills { specs.Grows (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new) result }
+    ensures coherent { specs.AllCoherent children.new × specs.SplitCoherent result }
+    ensures small { specs.SmallSplit result }
 {
-    let j = route(seps, key);
-    let (was, split) = children[j].insert(key, value);
-    match split {
+    let over = match split {
         Some((sep, right)) => {
             children.insert(j + 1, right);
-            seps.insert(j, sep);
+            seps.insert(j, sep.as_slice())
         }
         None => rebalance(seps, children, j),
-    }
-    was
+    };
+    divide(seps, children, over)
 }
 
-/// Merges child `j` of a branch with a neighbour, if it is too light.
-fn rebalance(seps: &mut Vec<Vec<u8>>, children: &mut Vec<Node>, j: usize)
+/// Merges child `j` of a branch with a neighbour, if it is too light. Returns the separators split off the branch's, if
+/// a longer separator made them too heavy for one page; the children stay together.
+fn rebalance(seps: &mut Seps, children: &mut Vec<Node>, j: usize) -> Option<(Vec<u8>, Seps)>
     requires {
         (j ≤ length seps.old) × specs.Fenced [] seps.old children.old × specs.Even children.old
             × specs.Short j children.old × specs.AllCoherent children.old
     }
-    ensures fenced { specs.Fenced [] seps.new children.new }
+    ensures fenced { specs.Fenced [] (specs.seps.whole seps.new result) children.new }
     ensures even { specs.Even children.new }
     ensures full { specs.Full children.new }
     ensures all { specs.entries_of children.new ≡ specs.entries_of children.old }
     ensures narrower {
-        specs.Narrower (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new)
+        specs.Narrower (specs.branch_node seps.old children.old)
+            (specs.branch_node (specs.seps.whole seps.new result) children.new)
     }
     ensures tall { specs.top children.new ≡ specs.top children.old }
-    ensures fills { length seps.old ≤ length seps.new + 1 }
+    ensures fills { specs.seps.weight seps.old ≤ specs.seps.weight (specs.seps.whole seps.new result) + specs.page.LARGEST }
     ensures coherent { specs.AllCoherent children.new }
+    ensures halves { specs.seps.Halved seps.new result }
 {
     if children[j].is_light() {
         if j < seps.len() {
-            merge_children(seps, children, j);
+            merge_children(seps, children, j)
         } else if j > 0 {
-            merge_children(seps, children, j - 1);
+            merge_children(seps, children, j - 1)
+        } else {
+            None
         }
+    } else {
+        None
     }
 }
 
 /// Merges child `i` with the child after it, dropping the separator between them, and puts back the node split
-/// off the result if it was too full. One of the two must be light, or two leaves could be more than two pages hold.
-fn merge_children(seps: &mut Vec<Vec<u8>>, children: &mut Vec<Node>, i: usize)
+/// off the result if it was too full. One of the two must be light, or they could be more than two pages hold. Returns
+/// what `rebalance` does.
+fn merge_children(seps: &mut Seps, children: &mut Vec<Node>, i: usize) -> Option<(Vec<u8>, Seps)>
     requires {
         (i < length seps.old) × specs.Fenced [] seps.old children.old × specs.Even children.old × specs.Pair i children.old
             × specs.AllCoherent children.old
             × specs.OneLight (specs.fill_at children.old i) (specs.fill_at children.old (i + 1))
     }
-    ensures fenced { specs.Fenced [] seps.new children.new }
+    ensures fenced { specs.Fenced [] (specs.seps.whole seps.new result) children.new }
     ensures even { specs.Even children.new }
     ensures full { specs.Full children.new }
     ensures all { specs.entries_of children.new ≡ specs.entries_of children.old }
     ensures narrower {
-        specs.Narrower (specs.branch_node seps.old children.old) (specs.branch_node seps.new children.new)
+        specs.Narrower (specs.branch_node seps.old children.old)
+            (specs.branch_node (specs.seps.whole seps.new result) children.new)
     }
     ensures tall { specs.top children.new ≡ specs.top children.old }
-    ensures fills { length seps.old ≤ length seps.new + 1 }
+    ensures fills { specs.seps.weight seps.old ≤ specs.seps.weight (specs.seps.whole seps.new result) + specs.page.LARGEST }
     ensures coherent { specs.AllCoherent children.new }
+    ensures halves { specs.seps.Halved seps.new result }
 {
     let right = children.remove(i + 1);
     let sep = seps.remove(i);
@@ -517,9 +504,9 @@ fn merge_children(seps: &mut Vec<Vec<u8>>, children: &mut Vec<Node>, i: usize)
     match split {
         Some((s, upper)) => {
             children.insert(i + 1, upper);
-            seps.insert(i, s);
+            seps.insert(i, s.as_slice())
         }
-        None => {}
+        None => None,
     }
 }
 
@@ -529,12 +516,14 @@ fn merge_nodes(left: &mut Node, sep: Vec<u8>, right: Node) -> Option<(Vec<u8>, N
     requires {
         specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) × specs.Near left.old
             × specs.Near right × specs.Coherent left.old × specs.Coherent right × specs.OneLight left.old.fill right.fill
+            × specs.leaf.Small sep []
     }
     ensures all { specs.joined left.new result ≡ left.old.all ++ right.all }
     ensures fits { specs.Fits (specs.glue left.old sep right) left.new result }
     ensures tall { specs.Tall left.old left.new result }
     ensures fills { specs.Merged left.old right left.new result }
     ensures coherent { specs.Coherent left.new × specs.SplitCoherent result }
+    ensures small { specs.SmallSplit result }
 {
     match left {
         Node::Leaf(leaf) => merge_leaf(leaf, sep, right),
@@ -554,6 +543,7 @@ fn merge_leaf(left: &mut Leaf, sep: Vec<u8>, right: Node) -> Option<(Vec<u8>, No
     ensures tall { specs.Tall (specs.leaf_node left.old) (specs.leaf_node left.new) result }
     ensures fills { specs.Merged (specs.leaf_node left.old) right (specs.leaf_node left.new) result }
     ensures coherent { specs.SplitCoherent result }
+    ensures small { specs.SmallSplit result }
 {
     match right {
         Node::Leaf(more) => match left.absorb(more) {
@@ -568,16 +558,14 @@ fn merge_leaf(left: &mut Leaf, sep: Vec<u8>, right: Node) -> Option<(Vec<u8>, No
 fn new_root(left: Node, sep: Vec<u8>, right: Node) -> Branch
     requires {
         specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) × specs.Enough left
-            × specs.Enough right × specs.Coherent left × specs.Coherent right
+            × specs.Enough right × specs.Coherent left × specs.Coherent right × specs.leaf.Small sep []
     }
     ensures { result.all ≡ left.all ++ right.all }
 {
-    let mut seps = Vec::new();
-    seps.push(sep);
     let mut children = Vec::new();
     children.push(left);
     children.push(right);
-    Branch { seps, children }
+    Branch { seps: Seps::of(sep.as_slice()), children }
 }
 
 /// One more than `count`. No map can have that many entries, so reaching the limit means memory ran out.
@@ -588,25 +576,6 @@ fn one_more(count: usize) -> usize
         std::alloc::out_of_memory();
     }
     count + 1
-}
-
-/// The child where `key` goes: how many separators are at or below it. By halving.
-#[total]
-fn route(seps: &Vec<Vec<u8>>, key: &[u8]) -> usize
-    requires { specs.Rising seps.now }
-    ensures { specs.RoutesTo key.now seps.now result }
-{
-    let mut lo = 0;
-    let mut hi = seps.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if compare(&seps[mid], key) == Ordering::Greater {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo
 }
 
 #[cfg(test)]
@@ -1003,6 +972,20 @@ mod tests {
         }
     }
 
+    /// How many branches are at or below `node`.
+    fn branches(node: &Node) -> usize {
+        match node {
+            Node::Leaf(_) => 0,
+            Node::Branch(branch) => {
+                let mut n: usize = 1;
+                for child in branch.children.iter() {
+                    n = n.wrapping_add(branches(child));
+                }
+                n
+            }
+        }
+    }
+
     /// Whether the map gives `value` for `key`.
     fn gives(map: &BPlusTreeMap, key: &[u8], value: &[u8]) -> bool {
         match map.get(key) {
@@ -1117,5 +1100,55 @@ mod tests {
             }
             step += 1;
         }
+    }
+
+    /// Keys that differ only in their last byte need separators as long as they are, and others only two bytes. A branch
+    /// holds few of the long ones, and when a merge swaps a short one for a long one, a removal can split a branch.
+    #[test]
+    fn long_separators_split_branches() {
+        let mut map = BPlusTreeMap::new();
+        let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+        let mut state: u64 = 88172645463325252;
+        let mut split_by_remove: usize = 0;
+        let mut most_branches: usize = 0;
+        let mut step: u64 = 0;
+        while step < 20000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let group = (state >> 8 & 31) as u8;
+            let last = (state >> 16 & 15) as u8;
+            let mut long = [100u8; 1000];
+            long[0] = group;
+            long[999] = last;
+            let short = [group, last];
+            let key: &[u8] = if state >> 24 & 1 == 0 { &long } else { &short };
+            let growing = step / 4000 % 2 == 0;
+            let before = branches(&map.root);
+            if (state >> 32 & 3 == 0) != growing {
+                let was = map.insert(key, &[last; 10]);
+                assert!(was == model.insert(key.to_vec(), [last; 10].to_vec()));
+            } else {
+                assert!(map.remove(key) == model.remove(key));
+                if branches(&map.root) > before {
+                    split_by_remove = split_by_remove.wrapping_add(1);
+                }
+            }
+            if before > most_branches {
+                most_branches = before;
+            }
+            assert!(map.len() == model.len());
+            if step % 500 == 0 {
+                let mut it = map.range(b"", &[255u8]);
+                for (k, v) in model.iter() {
+                    assert!(it.next().is_some_and(|(a, b)| a == k.as_slice() && b == v.as_slice()));
+                    assert!(gives(&map, k.as_slice(), v.as_slice()));
+                }
+                assert!(it.next().is_none());
+            }
+            step += 1;
+        }
+        assert!(split_by_remove > 0);
+        assert!(most_branches > 20);
     }
 }

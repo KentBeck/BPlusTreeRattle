@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.bplustree.crate.given use
-    impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, route-given, page-cmp_at-given, page-shortest-given, page-impl-Page-lower-given, page-put-given, page-insert_cell-given, page-compact-given, page-remove_cell-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
+    impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-cmp_at-given, page-shortest-given, page-impl-Page-lower-given, page-put-given, page-insert_cell-given, page-compact-given, page-remove_cell-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
 from Rattle.bplustree.specs.Page use klen_at, key_at, overwrite, run, shift, unshift, WellFormed, cells_of, count_of, garbage_of
@@ -39,15 +39,6 @@ impl-Iterator-for-Range-a-next = record {
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)
     × Capped None now.fields_of-self.stack
     × UnderCap (cap_of None now.fields_of-self.stack) now.node.now;
-}
-
--- Every separator before `lo` is at most `key`, and every separator from `hi` on is above it.
-abbrev pub route {𝓁} : route-given {𝓁, _}
-route = record {
-  loop-lo = λ now.
-    (now.lo ≤ now.hi) × (now.hi ≤ length now.seps.now) × KAtMost bytes_keys now.key.now (take now.lo now.seps.now)
-      × KAbove bytes_keys now.key.now (drop now.hi now.seps.now);
-  loop-lo-measure = λ now. now.hi - now.lo;
 }
 
 -- Each call goes to a smaller node.

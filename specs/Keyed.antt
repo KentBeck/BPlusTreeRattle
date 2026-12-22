@@ -88,11 +88,6 @@ pub record Fill (K V : Type 0) : Type 0 where
   pub slack : ℕ
 
 mod _ {K : Type 0} where
-  -- The list starts with `k`.
-  abbrev pub Leads : K → List K → Type 0
-  Leads _ [] = ⊥
-  Leads k (x ∷ _) = x ≡ k
-
   -- The cap below a level whose separators are `seps`: its first separator, or the cap below it.
   abbrev pub cap_after : Option K → List K → Option K
   cap_after cap [] = cap
@@ -262,10 +257,6 @@ mod _ {K V : Type 0} (F : Fill K V) where
   abbrev pub Grows : (Node K V) → (Node K V) → Option (K × (Node K V)) → Type 0
   Grows old new None = old.fill ≤ new.fill + F.slack
   Grows old new (Some split) = Enough new × Enough split.1
-
-  -- Removing took at most the slack from the node.
-  abbrev pub Loses : (Node K V) → (Node K V) → Type 0
-  Loses old new = old.fill ≤ new.fill + F.slack
 
   -- Merging `old` and `right` left one node at least as heavy as the two, or split them into two that weigh enough.
   -- One node can be heavier than the two were: a branch takes the separator between them.

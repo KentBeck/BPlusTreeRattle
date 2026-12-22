@@ -1,19 +1,16 @@
--- How a tree weighs its nodes: what its proofs need of any weight, and that the weights of the tree and of pages keep it.
+-- How a tree weighs its nodes: what its proofs need of any weight, and that the weight of pages keeps it.
 
-from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, [], drop, length, refl, take, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌*◌, ◌∷◌, ◌≡◌, ◌≤◌, ltb, true, false
-from std.Path use subst, subst⁻¹
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use List, [], false, length, ltb, true, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from std.Path use subst
 from Rattle.bplustree.specs.Keyed use Fill, Keys, Node, Fenced, Near, branch_node
-from Rattle.bplustree.specs.Page use HDR, LARGEST, Modest, PAGE, cut, page_fill, tree_fill, weight
+from Rattle.bplustree.specs.Page use page_fill
 from Rattle.bplustree.crate.proofs.BranchK use fenced-length
 from Rattle.bplustree.crate.proofs.Keys use Laws
 
 -- What the proofs need of a weight: a branch within the slack of enough has a separator, so at least two children.
 pub record FillLaws {K V : Type 0} (F : Fill K V) : Type 0 where
   pub parted : (seps : List K) → F.low ≤ F.branch seps (suc (length seps)) + F.slack → 1 ≤ length seps
-
-pub tree-laws : FillLaws tree_fill
-tree-laws = record { parted = λ seps near. omega only near; }
 
 page-parted : (seps : List (List ℕ)) → page_fill.low ≤ page_fill.branch seps (suc (length seps)) + page_fill.slack
     → 1 ≤ length seps
@@ -30,69 +27,6 @@ mod _ {K V : Type 0} {O : Keys K} (L : Laws O) {F : Fill K V} (W : FillLaws F) w
   near-two lo seps cs f near =
     let len : length cs ≡ suc (length seps) = fenced-length L lo seps cs f in
     omega only (len, W.parted seps (subst (λ n. F.low ≤ F.branch seps n + F.slack) len near))
-
--- ---- Splitting by weight
-
--- The cut reaches the goal, and passes it by less than one cell. A goal of 0 keeps nothing: the last bound says so.
-pub cut-reaches : (goal : ℕ) (cs : List (List ℕ × List ℕ)) → Modest cs → goal ≤ weight cs
-    → (goal ≤ weight (take (cut goal cs) cs)) × (weight (take (cut goal cs) cs) ≤ goal + LARGEST - 1)
-      × (weight (take (cut goal cs) cs) ≤ goal * LARGEST)
-cut-reaches zero cs _ _ = (omega, omega, omega)
-cut-reaches (suc g) [] _ le = absurd (omega only le)
-cut-reaches (suc g) (e ∷ es) m le =
-  let w = 6 + length e.0 + length e.1 in
-  let r = cut-reaches (suc g - w) es m.1 (omega only le) in
-  (omega only r.0, omega only (r.1, r.2, m.0), omega only (r.2, m.0))
-
-pub weight-cut : (k : ℕ) (cs : List (List ℕ × List ℕ)) → weight (take k cs) + weight (drop k cs) ≡ weight cs
-weight-cut zero _ = omega
-weight-cut (suc _) [] = omega
-weight-cut (suc k) (e ∷ es) = omega only (weight-cut k es)
-
--- Cells too heavy for one page, but no heavier than two merged nodes with a separator between them can be, split at
--- half their weight into two pages that weigh enough.
-pub halves : (cs : List (List ℕ × List ℕ)) → Modest cs → PAGE < HDR + weight cs
-    → weight cs ≤ (page_fill.low - 1) + LARGEST + (PAGE - HDR)
-    → let k = cut (weight cs / 2) cs in
-      (page_fill.low ≤ weight (take k cs)) × (page_fill.low ≤ weight (drop k cs))
-        × (HDR + weight (take k cs) ≤ PAGE) × (HDR + weight (drop k cs) ≤ PAGE)
-halves cs m over most =
-  let r = cut-reaches (weight cs / 2) cs m (omega) in
-  let c = weight-cut (cut (weight cs / 2) cs) cs in
-  (omega only (r.0, over), omega only (r.1, c, over), omega only (r.1, most), omega only (r.0, c, most))
-
-cut-some : (g : ℕ) (cs : List (List ℕ × List ℕ)) → 1 ≤ g → g ≤ weight cs → 1 ≤ cut g cs
-cut-some zero _ one _ = absurd (omega only one)
-cut-some (suc g) [] _ le = absurd (omega only le)
-cut-some (suc g) (_ ∷ _) _ _ = omega
-
--- One cell adds at most `LARGEST`.
-weight-next : (k : ℕ) (cs : List (List ℕ × List ℕ)) → Modest cs → weight (take (suc k) cs) ≤ weight (take k cs) + LARGEST
-weight-next _ [] _ = omega
-weight-next zero (_ ∷ _) m = omega only m.0
-weight-next (suc k) (_ ∷ es) m = omega only (weight-next k es m.1)
-
-weight-grows : (k : ℕ) (cs : List (List ℕ × List ℕ)) → weight (take k cs) ≤ weight (take (suc k) cs)
-weight-grows zero _ = omega
-weight-grows (suc _) [] = omega
-weight-grows (suc k) (_ ∷ es) = omega only (weight-grows k es)
-
--- The same for a branch's cells. The cell where the weight passes half goes up to the parent, and in neither page.
-pub halves-around : (cs : List (List ℕ × List ℕ)) → Modest cs → PAGE < HDR + weight cs
-    → weight cs ≤ (page_fill.low - 1) + LARGEST + (PAGE - HDR)
-    → let k = cut (weight cs / 2) cs - 1 in
-      (page_fill.low ≤ weight (take k cs)) × (page_fill.low ≤ weight (drop (suc k) cs))
-        × (HDR + weight (take k cs) ≤ PAGE) × (HDR + weight (drop (suc k) cs) ≤ PAGE)
-halves-around cs m over most =
-  let c = cut (weight cs / 2) cs in
-  let some : 1 ≤ c = cut-some (weight cs / 2) cs (omega only over) omega in
-  let back : suc (c - 1) ≡ c = omega only some in
-  let r = subst⁻¹ (λ n. (weight cs / 2 ≤ weight (take n cs)) × (weight (take n cs) ≤ weight cs / 2 + LARGEST - 1)
-            × (weight (take n cs) ≤ (weight cs / 2) * LARGEST)) back (cut-reaches (weight cs / 2) cs m omega) in
-  let s = weight-cut (suc (c - 1)) cs in
-  let n = weight-next (c - 1) cs m in
-  (omega only (r.0, n, over), omega only (r.1, s, over),
-   omega only (weight-grows (c - 1) cs, r.1, most), omega only (r.0, s, most))
 
 -- What `is_light` says of a fill.
 pub heavy : (n : ℕ) → ltb n 1024 ≡ false → 1024 ≤ n

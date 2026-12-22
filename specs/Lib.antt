@@ -18,18 +18,18 @@ pub use Rattle.bplustree.specs.Bytes as bytes
 pub use Rattle.bplustree.specs.Leaf as leaf
 pub use Rattle.bplustree.specs.Seps as seps
 from Rattle.bplustree.specs.Bytes use bytes_keys
-from Rattle.bplustree.specs.Page use tree_fill
+from Rattle.bplustree.specs.Page use page_fill
 from Rattle.bplustree.specs.Keyed use
     Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast, Ascending as KAscending,
     Rising as KRising, BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as
-    KRoutesTo, BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, find as Kfind, put as Kput,
+    KRoutesTo, BelowCap as KBelowCap, Past as KPast, Node as KNode, find as Kfind, put as Kput,
     without as Kwithout, shrunk as Kshrunk, between as Kbetween, until as Kuntil, grown as Kgrown, keys_of as
     Kkeys_of, leaf_node as Kleaf_node, entries_of as Kentries_of, marks_of as Kmarks_of, Coherent as KCoherent,
     AllCoherent as KAllCoherent, SplitCoherent as KSplitCoherent, weave as Kweave, Tag, keys_in, seps_in, sizes as
     Ksizes, top as Ktop, branch_node as Kbranch_node, Level as KLevel, Even as KEven, Tall as KTall, Over as KOver,
     Under as KUnder, Fenced as KFenced, Stays as KStays, glue as Kglue, joined as Kjoined, Narrower as KNarrower,
     Splits as KSplits, AllFull as KAllFull, Full as KFull, fill_at as Kfill_at, Short as KShort, Pair as KPair,
-    Grows as KGrows, Merged as KMerged, Enough as KEnough, Near as KNear, Loses as KLoses, Fits as KFits, Rung as
+    Grows as KGrows, Merged as KMerged, Enough as KEnough, Near as KNear, Fits as KFits, Rung as
     KRung, trail as Ktrail, AllUnder as KAllUnder, CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now
     as Kboth_now, UnderCap as KUnderCap, cap_after as Kcap_after
 pub use Rattle.core.specs.Traits.Iterator.Remaining as remaining
@@ -79,10 +79,6 @@ StartsAbove = KStartsAbove bytes_keys
 -- Leaf `j` is where `key` goes: the separators before it are at most `key`, and the one after it is larger.
 abbrev pub RoutesTo : Key → List Key → ℕ → Type 0
 RoutesTo = KRoutesTo bytes_keys
-
--- The list starts with `k`.
-abbrev pub Leads : Key → List Key → Type 0
-Leads = KLeads
 
 -- The cap below a level whose separators are `seps`: its first separator, or the cap below it.
 abbrev pub cap_after : Option Key → List Key → Option Key
@@ -135,7 +131,7 @@ abbrev pub keys_of : List (Key × Key) → List Key
 keys_of = Kkeys_of
 
 abbrev pub leaf_node : List (Key × Key) → Node
-leaf_node = Kleaf_node tree_fill
+leaf_node = Kleaf_node page_fill
 
 -- The entries of the nodes, one node after another.
 abbrev pub entries_of : List Node → List (Key × Key)
@@ -164,7 +160,7 @@ abbrev pub top : List Node → ℕ
 top = Ktop
 
 abbrev pub branch_node : List Key → List Node → Node
-branch_node = Kbranch_node tree_fill
+branch_node = Kbranch_node page_fill
 
 -- Every node has height `h`.
 abbrev pub Level : ℕ → List Node → Type 0
@@ -211,25 +207,21 @@ Narrower = KNarrower bytes_keys
 abbrev pub Splits : Key → Node → Node → Option (Key × Node) → Type 0
 Splits = KSplits bytes_keys
 
--- The node weighs enough: 1024 bytes of cells in a leaf, or 32 children.
+-- The node weighs enough: 1024 bytes of cells, which are entries in a leaf and separators in a branch.
 abbrev pub Enough : Node → Type 0
-Enough = KEnough tree_fill
+Enough = KEnough page_fill
 
 -- The node weighs enough, but for what one removal can take.
 abbrev pub Near : Node → Type 0
-Near = KNear tree_fill
-
--- Removing took at most one entry or child from the node.
-abbrev pub Loses : Node → Node → Type 0
-Loses = KLoses tree_fill
+Near = KNear page_fill
 
 -- Each node weighs enough.
 abbrev pub AllFull : List Node → Type 0
-AllFull = KAllFull tree_fill
+AllFull = KAllFull page_fill
 
 -- Below a branch, each node weighs enough, unless it is the only one.
 abbrev pub Full : List Node → Type 0
-Full = KFull tree_fill
+Full = KFull page_fill
 
 -- The fill of node `j`, or 0 if there is none.
 abbrev pub fill_at : List Node → ℕ → ℕ
@@ -237,23 +229,52 @@ fill_at = Kfill_at
 
 -- After a removal from node `j`: there is only one node, or every node but `j` weighs enough and `j` nearly does.
 abbrev pub Short : ℕ → List Node → Type 0
-Short = KShort tree_fill
+Short = KShort page_fill
 
 -- Nodes `i` and `i + 1` nearly weigh enough, and do together. Every other node weighs enough.
 abbrev pub Pair : ℕ → List Node → Type 0
-Pair = KPair tree_fill
+Pair = KPair page_fill
 
 -- One of two weights is too light to stand below a branch.
 abbrev pub OneLight : ℕ → ℕ → Type 0
-OneLight a b = (a < tree_fill.low) ⊎ (b < tree_fill.low)
+OneLight a b = (a < page_fill.low) ⊎ (b < page_fill.low)
 
--- Inserting took at most one entry or child from the node, and if it split, both halves weigh enough.
+-- A change took at most one cell from the node, and if it split, both halves weigh enough.
 abbrev pub Grows : Node → Node → Option (Key × Node) → Type 0
-Grows = KGrows tree_fill
+Grows = KGrows page_fill
+
+-- The node is at least as heavy as `old`, or it split and both halves weigh enough.
+abbrev pub Keeps : Node → Node → Option (Key × Node) → Type 0
+Keeps old new None = old.fill ≤ new.fill
+Keeps _ new (Some split) = Enough new × Enough split.1
+
+-- The node, and the node split off it, if any, have height `h`.
+abbrev pub Halves : ℕ → Node → Option (Key × Node) → Type 0
+Halves h new None = new.height ≡ h
+Halves h new (Some split) = (new.height ≡ h) × (split.1.height ≡ h)
+
+-- The separator before the node split off fits in a branch's cell.
+abbrev pub SmallSplit : Option (Key × Node) → Type 0
+SmallSplit None = ⊤
+SmallSplit (Some split) = leaf.Small split.0 []
+
+-- A branch's separators and children once the node split off child `j`, if any, is in after it.
+abbrev pub seps_with : List Key → ℕ → Option (Key × Node) → List Key
+seps_with seps _ None = seps
+seps_with seps j (Some split) = page.insert_at seps j split.0
+
+abbrev pub kids_with : List Node → ℕ → Option (Key × Node) → List Node
+kids_with kids _ None = kids
+kids_with kids j (Some split) = page.insert_at kids (suc j) split.1
+
+-- After a change to child `j`: it split, and every node weighs enough, or it may be light.
+abbrev pub Settling : ℕ → List Node → Option (Key × Node) → Type 0
+Settling j kids None = Short j kids
+Settling j kids (Some split) = Full (kids_with kids j (Some split))
 
 -- Merging `old` and `right` left one node at least as heavy as both, or two halves that weigh enough.
 abbrev pub Merged : Node → Node → Node → Option (Key × Node) → Type 0
-Merged = KMerged tree_fill
+Merged = KMerged page_fill
 
 -- What merging left in place of `old`, which may be two nodes glued: the node, and the node split off it, if any.
 -- Any fence that held `old` holds them.
@@ -264,6 +285,10 @@ Fits = KFits bytes_keys
 -- before it. The separators fence the children.
 abbrev pub Rung : List Key → List Node → Type 0
 Rung = KRung bytes_keys
+
+-- What a level has left when `kids` are left of its children: they come after the last separators, one each.
+abbrev pub last_rung : List Key → List Node → List Key × List Node
+last_rung seps kids = (drop (length seps - length kids) seps, kids)
 
 -- The entries that the levels have left, the top level (the list's end) first.
 abbrev pub trail : List (List Key × List Node) → List (Key × Key)

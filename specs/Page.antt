@@ -100,17 +100,6 @@ sep_cells (s ∷ ss) = (s, []) ∷ sep_cells ss
 abbrev pub page_fill : Fill (List ℕ) (List ℕ)
 page_fill = record { leaf = weight; branch = λ seps _. weight (sep_cells seps); low = 1024; slack = LARGEST; }
 
--- Weight in the tree while its branches aren't pages yet: a leaf weighs its cells, and a branch 34 a separator, so that
--- 32 children are the fewest that weigh enough.
-abbrev pub tree_fill : Fill (List ℕ) (List ℕ)
-tree_fill = record { leaf = weight; branch = λ seps _. 34 * length seps; low = 1024; slack = LARGEST; }
-
--- How many cells to keep for their weight to reach `goal`.
-abbrev pub cut : ℕ → List (List ℕ × List ℕ) → ℕ
-cut zero _ = 0
-cut (suc _) [] = 0
-cut (suc g) (e ∷ es) = suc (cut (suc g - (6 + length e.0 + length e.1)) es)
-
 -- A page of `cells` has room for one more, `(key, value)`.
 abbrev pub Fits : List (List ℕ × List ℕ) → List ℕ → List ℕ → Type 0
 Fits cells key value = HDR + weight cells + (6 + length key + length value) ≤ PAGE

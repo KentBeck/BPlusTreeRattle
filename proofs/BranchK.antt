@@ -8,7 +8,7 @@ from native.List use get_elem?, lengths, set, take-append-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
-    Fill, Keys, Tag, leaf_tag, sep_tag, seps_in, weave, Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits,
+    Fill, Keys, Tag, leaf_tag, sep_tag, seps_in, weave, Above, Ascending, AtLeast, AtMost, Below, Fenced, Narrower, Node, Over, RoutesTo, Splits,
     StartsAbove, Stays, Under, AllUnder, Level, Even, Rising, top, Fits, AllFull, Full, Short, Pair, fill_at,
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at, drop_next
@@ -84,14 +84,6 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
   pub above-from-atleast : (s k : K) (xs : List K) → AtLeast O s xs → O.lt k s → Above O k xs
   above-from-atleast _ _ [] _ _ = tt
   above-from-atleast s k (x ∷ xs) at lt = (L.lt-le-trans k s x lt at.0, above-from-atleast s k xs at.1 lt)
-
-  pub atleast-leads : (k x : K) (xs : List K) → AtLeast O k xs → Leads x xs → O.le k x
-  atleast-leads _ _ [] _ leads = absurd leads
-  atleast-leads k x (y ∷ ys) at leads = subst (O.le k) leads at.0
-
-  pub below-leads : (k x : K) (xs : List K) → Below O k xs → Leads x xs → O.lt x k
-  below-leads _ _ [] _ leads = absurd leads
-  below-leads k x (y ∷ ys) below leads = subst (λ z. O.lt z k) leads below.0
 
   pub above-take : (k : K) (i : ℕ) (xs : List K) → Above O k xs → Above O k (take i xs)
   above-take _ zero _ _ = tt

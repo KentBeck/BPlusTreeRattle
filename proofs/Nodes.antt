@@ -8,11 +8,10 @@ from Rattle.bplustree.crate.proofs.BranchK use
     stays-put, stays-without
 from Rattle.bplustree.crate.proofs.Cells use heavy-some
 from Rattle.bplustree.crate.proofs.Bytes use atleast-nil, bytes_laws as laws, nil-atmost
-from Rattle.bplustree.crate.proofs.Fill use halves
 from Rattle.bplustree.specs use AllCoherent, Even, Fenced, Full, Splits, Stays, keys_of, leaf_node, put, without
 from Rattle.bplustree.specs.Keyed use seps_in
 from Rattle.bplustree.specs.Leaf use Halved, Parted, both
-from Rattle.bplustree.specs.Page use tree_fill
+from Rattle.bplustree.specs.Page use page_fill
 from RattleGenerated.Prelude use Some, [], inl, inr, length, refl, ◌++◌, ◌∷◌, ◌≡◌
 from native.List use get_elem?
 from std.List use append-nil
@@ -61,8 +60,11 @@ impl-Node-remove-returns-clause-stays known =
         let l = way.in-Leaf.field-0 in
         let new : known.args.self.new ≡ leaf_node (without key l) =
               grind (known.end-self, way.self-is, way.remove.ensures.takes) in
-        stays-at laws key way.in-Leaf.is new (stays-without laws tree_fill key l)
-    | inr way ↦ stays-at laws key way.in-Branch.is (known.end-self ∙ way.self-is) way.remove-in-Branch.ensures.stays
+        subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) way.value-is
+          (stays-at laws key way.in-Leaf.is new (stays-without laws page_fill key l))
+    | inr way ↦
+        subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) way.value-is
+          (splits-at laws key way.in-Branch.is (known.end-self ∙ way.self-is) way.remove-in-Branch.ensures.stays)
   ]
 
 pub new_root-invariant_of-result {𝓁} : new_root-invariant_of-result-goal {𝓁}
@@ -70,13 +72,13 @@ new_root-invariant_of-result known =
   let left = known.args.left in
   let right = known.args.right in
   let sep = known.args.sep in
-  let seps : known.borrow-push.new ≡ sep ∷ [] = grind (known.push.ensures.value, known.new-seps.ensures.value) in
-  let children : known.borrow-push-3.new ≡ left ∷ right ∷ [] =
-        grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value) in
+  let seps : known.of.result ≡ sep ∷ [] = known.of.ensures.value ∙ ap (λ s. s ∷ []) known.as_slice.ensures.value in
+  let children : known.borrow-push-2.new ≡ left ∷ right ∷ [] =
+        grind (known.push-2.ensures.value, known.push.ensures.value, known.new-children.ensures.value) in
   let fenced : Fenced [] (sep ∷ []) (left ∷ right ∷ []) =
         (nil-atmost sep, (atleast-nil (keys_of left.all), atleast-nil (seps_in left.walk)), known.requires.0, (known.requires.1, refl)) in
   record {
-    fenced = subst⁻¹ (λ ss. Fenced [] ss known.borrow-push-3.new) seps (subst⁻¹ (Fenced [] (sep ∷ [])) children fenced);
+    fenced = subst⁻¹ (λ ss. Fenced [] ss known.borrow-push-2.new) seps (subst⁻¹ (Fenced [] (sep ∷ [])) children fenced);
     even = subst⁻¹ Even children (known.requires.2, tt);
     full = subst⁻¹ Full children (known.requires.3, (known.requires.4, tt));
     coherent = subst⁻¹ AllCoherent children (known.requires.5, (known.requires.6, tt));
@@ -84,7 +86,7 @@ new_root-invariant_of-result known =
 
 pub new_root-returns {𝓁} : new_root-returns-goal {𝓁}
 new_root-returns known =
-  grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value, append-nil)
+  grind (known.push-2.ensures.value, known.push.ensures.value, known.new-children.ensures.value, append-nil)
 
 pub lift-returns {𝓁} : lift-returns-goal {𝓁}
 lift-returns known = elim known.match-root.branch [
@@ -116,7 +118,7 @@ impl-Node-insert-returns-clause-stays known =
         let a = way.borrow-leaf.new in
         let ens = way.insert-was.ensures in
         let stays : Stays key (leaf_node l) (leaf_node (put key known.args.value.now l)) =
-              stays-put laws tree_fill key known.args.value.now l in
+              stays-put laws page_fill key known.args.value.now l in
         elim way.match-split.branch [
           | inl w ↦
               let sp = w.in-Some.field-0 in
@@ -125,7 +127,7 @@ impl-Node-insert-returns-clause-stays known =
               let halves = subst (Halved a) w.in-Some.is ens.halves in
               let parts = subst (Parted a) w.in-Some.is ens.parts in
               let done : Splits key (leaf_node l) (leaf_node a) (Some (sp.0, leaf_node sp.1)) =
-                    (leaf-splits laws tree_fill key sp.0 l (put key known.args.value.now l) a sp.1 stays puts (heavy-some a (omega only halves.0))
+                    (leaf-splits laws page_fill key sp.0 l (put key known.args.value.now l) a sp.1 stays puts (heavy-some a (omega only halves.0))
                       (heavy-some sp.1 (omega only halves.1)) parts.0 parts.1,
                      (parts.0, tt), (parts.1, tt)) in
               subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) (way.value-is ∙ w.value-is)

@@ -1,9 +1,9 @@
--- The goals of merging: two branches, child `i` with the one after it, and a light child with a neighbour.
+-- The goals of merging: a branch with another, child `i` with the one after it, and a light child with a neighbour.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Merge ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, ◌-◌
+from Prim.Native.Nat use suc, zero, ◌-◌
 from Rattle.bplustree.crate.proofs.BranchK use
     allfull-append, allfull-full, around, entries-append, entries-merge, entries-merge-split, even-append,
     even-level, even-merge, even-merge-split, fenced-join, fenced-length, fenced-merge, fenced-merge-split,
@@ -14,23 +14,29 @@ from Rattle.bplustree.crate.proofs.Bytes use bytes_laws as laws, nil-atmost
 from Rattle.bplustree.crate.proofs.Cells use heavy-some, allbelow-between
 from Rattle.bplustree.crate.proofs.CoherenceK use
     allcoherent-append, allcoherent-at, append-allcoherent, splitcoherent-some
-from Rattle.bplustree.crate.proofs.Fill use halves, heavy, light-of, near-two, tree-laws
+from Rattle.bplustree.crate.proofs.Fill use heavy, light-of, near-two, page-laws
 from Rattle.bplustree.crate.proofs.PageWrite use weight-app
+from Rattle.bplustree.crate.proofs.Settle use narrower-fits, weight-in
 from Rattle.bplustree.crate.proofs.WalkK use coherent-branch
 from Rattle.bplustree.specs use
-    AllCoherent, AtLeast, Below, Coherent, Even, Fenced, Fits, Full, Merged, Narrower, Near, Over, Short, Tall,
-    Under, branch_node, entries_of, fill_at, glue, joined, keys_of, leaf_node, top
+    AllCoherent, AtLeast, Below, Coherent, Even, Fenced, Fits, Full, Keeps, Key, Merged, Narrower, Near, Node, Over, Short,
+    SplitCoherent, Tall, Under, branch_node, entries_of, fill_at, glue, joined, keys_of, leaf_node, top
 from Rattle.bplustree.specs.Leaf use Halved, Parted, both
-from Rattle.bplustree.specs.Page use tree_fill, weight
+from Rattle.bplustree.specs.Page use insert_at, page_fill, remove_at, weight
+from Rattle.bplustree.specs.Seps use Halved as SepsHalved, weight as seps_weight, whole
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, at_front, at_take, take_at
-from RattleGenerated.Prelude use None, Some, [], drop, inl, inr, length, take, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use ℕ, List, None, Option, Some, [], drop, inl, inr, length, take, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
 from native.List use drop-drop, elements, get_elem?, lengths, set
 from std.List use append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.crate.needs use
-    impl-Branch-merge-invariant_of-self-goal,
-    impl-Branch-merge-returns-clause-all-goal,
-    impl-Branch-merge-returns-clause-narrower-goal,
+    impl-Branch-absorb-divide-requires-goal,
+    impl-Branch-absorb-returns-clause-all-goal,
+    impl-Branch-absorb-returns-clause-fits-goal,
+    impl-Branch-absorb-returns-clause-fills-goal,
+    impl-Branch-absorb-returns-clause-coherent-goal,
+    merge_children-overflow_add-right-goal,
+    merge_children-returns-clause-fills-goal,
     merge_children-merge_nodes-split-requires-goal,
     merge_children-returns-clause-fenced-goal,
     merge_children-returns-clause-even-goal,
@@ -41,67 +47,208 @@ from Rattle.bplustree.crate.needs use
     rebalance-in_bounds-value-goal,
     rebalance-merge_children-requires-goal,
     rebalance-merge_children-then-j-gt0-requires-goal,
-    impl-Branch-merge-returns-clause-coherent-goal,
     merge_children-returns-clause-coherent-goal,
     merge_leaf-absorb-requires-goal,
     merge_leaf-returns-clause-fits-goal,
     merge_leaf-returns-clause-fills-goal
 
-pub impl-Branch-merge-invariant_of-self {𝓁} : impl-Branch-merge-invariant_of-self-goal {𝓁}
-impl-Branch-merge-invariant_of-self known =
-  let it = known.fields_of-self in
-  let rt = known.fields_of-right in
-  let sep = known.args.sep in
-  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
-        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
-  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
-  let u = under-branch laws tree_fill sep it.seps it.children (subst (Under sep) it.is known.requires.0) in
-  let o = over-branch laws tree_fill sep rt.seps rt.children (subst (Over sep) rt.is known.requires.1) in
-  let same : top rt.children ≡ top it.children = grind (known.requires.2, it.is, rt.is) in
-  record {
-    fenced = subst⁻¹ (λ ss. Fenced [] ss known.borrow-append-4.new) seps
-      (subst⁻¹ (Fenced [] (it.seps ++ sep ∷ rt.seps)) children
-        (fenced-join laws [] sep it.seps it.children rt.seps rt.children known.invariant_of-self.fenced (nil-atmost sep) u.0 u.1
-          (fenced-raise laws [] sep rt.seps rt.children known.invariant_of-right.fenced o.0 o.1)));
-    even = subst⁻¹ Even children
-      (even-append laws it.children rt.children known.invariant_of-self.even known.invariant_of-right.even same);
-    full = subst⁻¹ Full children
-      (allfull-full laws tree_fill (it.children ++ rt.children)
-        (allfull-append laws tree_fill it.children rt.children
-          (full-allfull laws tree_fill it.children known.invariant_of-self.full
-            (near-two laws tree-laws [] it.seps it.children known.invariant_of-self.fenced
-              (subst Near it.is known.requires.3)))
-          (full-allfull laws tree_fill rt.children known.invariant_of-right.full
-            (near-two laws tree-laws [] rt.seps rt.children known.invariant_of-right.fenced
-              (subst Near rt.is known.requires.4)))));
-    coherent = subst⁻¹ AllCoherent children
-      (allcoherent-append it.children rt.children known.invariant_of-self.coherent known.invariant_of-right.coherent);
-  }
+-- ---- Two branches
 
-pub impl-Branch-merge-returns-clause-all {𝓁} : impl-Branch-merge-returns-clause-all-goal {𝓁}
-impl-Branch-merge-returns-clause-all known =
-  let it = known.fields_of-self in
-  let rt = known.fields_of-right in
-  let sep = known.args.sep in
-  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
-        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
-  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
-  grind (known.end-self, children, entries-append laws it.children rt.children, it.is, rt.is)
+-- Two branches with `sep` between them make one in order.
+joining : (sep : Key) (A : List Key) (C : List Node) (B : List Key) (D : List Node) → Fenced [] A C → Even C → Full C
+    → Fenced [] B D → Even D → Full D → Under sep (branch_node A C) → Over sep (branch_node B D)
+    → (branch_node B D).height ≡ (branch_node A C).height → Near (branch_node A C) → Near (branch_node B D)
+    → Fenced [] (A ++ sep ∷ B) (C ++ D) × Even (C ++ D) × Full (C ++ D)
+        × Narrower (glue (branch_node A C) sep (branch_node B D)) (branch_node (A ++ sep ∷ B) (C ++ D))
+joining sep A C B D fa ea la fb eb lb under over tall na nb =
+  let u = under-branch laws page_fill sep A C under in
+  let o = over-branch laws page_fill sep B D over in
+  (fenced-join laws [] sep A C B D fa (nil-atmost sep) u.0 u.1 (fenced-raise laws [] sep B D fb o.0 o.1),
+   even-append laws C D ea eb (omega only tall),
+   allfull-full laws page_fill (C ++ D)
+     (allfull-append laws page_fill C D
+       (full-allfull laws page_fill C la (near-two laws page-laws [] A C fa na))
+       (full-allfull laws page_fill D lb (near-two laws page-laws [] B D fb nb))),
+   merged-narrower laws page_fill sep A C B D)
 
-pub impl-Branch-merge-returns-clause-narrower {𝓁} : impl-Branch-merge-returns-clause-narrower-goal {𝓁}
-impl-Branch-merge-returns-clause-narrower known =
+weight-join : (A : List Key) (s : Key) (B : List Key) → seps_weight A + seps_weight B ≤ seps_weight (A ++ s ∷ B)
+weight-join [] _ _ = omega
+weight-join (_ ∷ A) s B = omega only (weight-join A s B)
+
+keeps-merged : (a b m n : Node) (split : Option (Key × Node)) → a.fill + b.fill ≤ m.fill → Keeps m n split → Merged a b n split
+keeps-merged _ _ _ _ None more keeps = omega only (more, keeps)
+keeps-merged _ _ _ _ (Some _) _ keeps = keeps
+
+pub impl-Branch-absorb-divide-requires {𝓁} : impl-Branch-absorb-divide-requires-goal {𝓁}
+impl-Branch-absorb-divide-requires known =
   let it = known.fields_of-self in
-  let rt = known.fields_of-right in
+  let rt = known.fields_of-right-field-0 in
   let sep = known.args.sep in
-  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
-        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
-  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
-  let new : known.args.self.new ≡ branch_node (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children) =
-        grind (known.end-self, seps, children) in
-  subst⁻¹ (λ o. Narrower (glue o sep known.args.right) known.args.self.new) it.is
-    (subst⁻¹ (λ r. Narrower (glue (branch_node it.seps it.children) sep r) known.args.self.new) rt.is
-      (subst⁻¹ (Narrower (glue (branch_node it.seps it.children) sep (branch_node rt.seps rt.children))) new
-        (merged-narrower laws tree_fill sep it.seps it.children rt.seps rt.children)))
+  let right_is : known.args.right ≡ branch_node rt.seps rt.children = known.in-Branch.is ∙ rt.is in
+  let W = whole known.borrow-merge.new known.merge-over.result in
+  let M = known.borrow-append-in-Branch.new in
+  let seps : W ≡ it.seps ++ sep ∷ rt.seps =
+        known.merge-over.ensures.all ∙ ap (λ s. it.seps ++ s ∷ rt.seps) known.as_slice.ensures.value in
+  let children : M ≡ it.children ++ rt.children = known.append.ensures.elements in
+  let j = joining sep it.seps it.children rt.seps rt.children known.invariant_of-self.fenced known.invariant_of-self.even
+        known.invariant_of-self.full known.invariant_of-right-field-0.fenced known.invariant_of-right-field-0.even
+        known.invariant_of-right-field-0.full (subst (Under sep) it.is known.requires.0)
+        (subst (Over sep) right_is known.requires.1) (ap (λ n. n.height) (sym right_is) ∙ known.requires.2 ∙ ap (λ n. n.height) it.is)
+        (subst Near it.is known.requires.3) (subst Near right_is known.requires.4) in
+  (subst⁻¹ (λ ss. Fenced [] ss M) seps (subst⁻¹ (Fenced [] (it.seps ++ sep ∷ rt.seps)) children j.0), subst⁻¹ Even children j.1,
+   subst⁻¹ Full children j.2,
+   subst⁻¹ AllCoherent children
+     (allcoherent-append it.children rt.children known.invariant_of-self.coherent known.invariant_of-right-field-0.coherent),
+   known.merge-over.ensures.halves)
+
+pub impl-Branch-absorb-returns-clause-all {𝓁} : impl-Branch-absorb-returns-clause-all-goal {𝓁}
+impl-Branch-absorb-returns-clause-all known =
+  elim known.match-right.branch [
+    | inl way ↦
+        let it = way.fields_of-self in
+        let rt = way.fields_of-right-field-0 in
+        let sep = known.args.sep in
+        let right_is : known.args.right ≡ branch_node rt.seps rt.children = way.in-Branch.is ∙ rt.is in
+        let W = whole way.borrow-merge.new way.merge-over.result in
+        let M = way.borrow-append-in-Branch.new in
+        let seps : W ≡ it.seps ++ sep ∷ rt.seps =
+              way.merge-over.ensures.all ∙ ap (λ s. it.seps ++ s ∷ rt.seps) way.as_slice.ensures.value in
+        let children : M ≡ it.children ++ rt.children = way.append.ensures.elements in
+        let j = joining sep it.seps it.children rt.seps rt.children way.invariant_of-self.fenced way.invariant_of-self.even
+              way.invariant_of-self.full way.invariant_of-right-field-0.fenced way.invariant_of-right-field-0.even
+              way.invariant_of-right-field-0.full (subst (Under sep) it.is known.requires.0)
+              (subst (Over sep) right_is known.requires.1) (ap (λ n. n.height) (sym right_is) ∙ known.requires.2 ∙ ap (λ n. n.height) it.is)
+              (subst Near it.is known.requires.3) (subst Near right_is known.requires.4) in
+        let new : known.args.self.new ≡ branch_node way.borrow-merge.new way.borrow-divide.new = known.end-self ∙ way.self-is in
+        let ens = way.divide.ensures in
+        (λ k. joined (new k) (way.value-is k)) ∙ ens.all ∙ ap entries_of children ∙ entries-append laws it.children rt.children
+          ∙ (λ k. (sym it.is k).all ++ (sym right_is k).all)
+    | inr way ↦ absurd (grind (known.requires.2, way.in-Leaf.is, way.fields_of-self.is))
+  ]
+
+pub impl-Branch-absorb-returns-clause-fits {𝓁} : impl-Branch-absorb-returns-clause-fits-goal {𝓁}
+impl-Branch-absorb-returns-clause-fits known =
+  elim known.match-right.branch [
+    | inl way ↦
+        let it = way.fields_of-self in
+        let rt = way.fields_of-right-field-0 in
+        let sep = known.args.sep in
+        let right_is : known.args.right ≡ branch_node rt.seps rt.children = way.in-Branch.is ∙ rt.is in
+        let W = whole way.borrow-merge.new way.merge-over.result in
+        let M = way.borrow-append-in-Branch.new in
+        let seps : W ≡ it.seps ++ sep ∷ rt.seps =
+              way.merge-over.ensures.all ∙ ap (λ s. it.seps ++ s ∷ rt.seps) way.as_slice.ensures.value in
+        let children : M ≡ it.children ++ rt.children = way.append.ensures.elements in
+        let j = joining sep it.seps it.children rt.seps rt.children way.invariant_of-self.fenced way.invariant_of-self.even
+              way.invariant_of-self.full way.invariant_of-right-field-0.fenced way.invariant_of-right-field-0.even
+              way.invariant_of-right-field-0.full (subst (Under sep) it.is known.requires.0)
+              (subst (Over sep) right_is known.requires.1) (ap (λ n. n.height) (sym right_is) ∙ known.requires.2 ∙ ap (λ n. n.height) it.is)
+              (subst Near it.is known.requires.3) (subst Near right_is known.requires.4) in
+        let new : known.args.self.new ≡ branch_node way.borrow-merge.new way.borrow-divide.new = known.end-self ∙ way.self-is in
+        let ens = way.divide.ensures in
+        let to = branch_node (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children) in
+        let old : glue known.args.self.old sep known.args.right ≡ glue (branch_node it.seps it.children) sep (branch_node rt.seps rt.children) =
+              λ k. glue (it.is k) sep (right_is k) in
+        let mid : branch_node W M ≡ to = λ k. branch_node (seps k) (children k) in
+        let done : Fits (glue known.args.self.old sep known.args.right) (branch_node way.borrow-merge.new way.borrow-divide.new)
+              way.divide.result =
+              narrower-fits (glue known.args.self.old sep known.args.right) (branch_node W M)
+                (branch_node way.borrow-merge.new way.borrow-divide.new) way.divide.result
+                (subst⁻¹ (λ o. Narrower o (branch_node W M)) old
+                  (subst⁻¹ (Narrower (glue (branch_node it.seps it.children) sep (branch_node rt.seps rt.children))) mid j.3))
+                ens.fits in
+        subst⁻¹ (Fits (glue known.args.self.old sep known.args.right) known.args.self.new) way.value-is
+          (subst⁻¹ (λ n. Fits (glue known.args.self.old sep known.args.right) n way.divide.result) new done)
+    | inr way ↦ absurd (grind (known.requires.2, way.in-Leaf.is, way.fields_of-self.is))
+  ]
+
+pub impl-Branch-absorb-returns-clause-fills {𝓁} : impl-Branch-absorb-returns-clause-fills-goal {𝓁}
+impl-Branch-absorb-returns-clause-fills known =
+  elim known.match-right.branch [
+    | inl way ↦
+        let it = way.fields_of-self in
+        let rt = way.fields_of-right-field-0 in
+        let sep = known.args.sep in
+        let right_is : known.args.right ≡ branch_node rt.seps rt.children = way.in-Branch.is ∙ rt.is in
+        let W = whole way.borrow-merge.new way.merge-over.result in
+        let M = way.borrow-append-in-Branch.new in
+        let seps : W ≡ it.seps ++ sep ∷ rt.seps =
+              way.merge-over.ensures.all ∙ ap (λ s. it.seps ++ s ∷ rt.seps) way.as_slice.ensures.value in
+        let children : M ≡ it.children ++ rt.children = way.append.ensures.elements in
+        let j = joining sep it.seps it.children rt.seps rt.children way.invariant_of-self.fenced way.invariant_of-self.even
+              way.invariant_of-self.full way.invariant_of-right-field-0.fenced way.invariant_of-right-field-0.even
+              way.invariant_of-right-field-0.full (subst (Under sep) it.is known.requires.0)
+              (subst (Over sep) right_is known.requires.1) (ap (λ n. n.height) (sym right_is) ∙ known.requires.2 ∙ ap (λ n. n.height) it.is)
+              (subst Near it.is known.requires.3) (subst Near right_is known.requires.4) in
+        let new : known.args.self.new ≡ branch_node way.borrow-merge.new way.borrow-divide.new = known.end-self ∙ way.self-is in
+        let ens = way.divide.ensures in
+        let new_node = branch_node way.borrow-merge.new way.borrow-divide.new in
+        let heavier : known.args.self.old.fill + known.args.right.fill ≤ seps_weight W =
+              omega only (ap (λ n. n.fill) it.is, ap (λ n. n.fill) right_is, ap seps_weight seps, weight-join it.seps sep rt.seps) in
+        subst⁻¹ (Merged known.args.self.old known.args.right known.args.self.new) way.value-is
+          (subst⁻¹ (λ n. Merged known.args.self.old known.args.right n way.divide.result) new
+            (keeps-merged known.args.self.old known.args.right (branch_node W M) new_node way.divide.result heavier ens.fills))
+    | inr way ↦ absurd (grind (known.requires.2, way.in-Leaf.is, way.fields_of-self.is))
+  ]
+
+pub impl-Branch-absorb-returns-clause-coherent {𝓁} : impl-Branch-absorb-returns-clause-coherent-goal {𝓁}
+impl-Branch-absorb-returns-clause-coherent known =
+  elim known.match-right.branch [
+    | inl way ↦
+        let it = way.fields_of-self in
+        let rt = way.fields_of-right-field-0 in
+        let sep = known.args.sep in
+        let right_is : known.args.right ≡ branch_node rt.seps rt.children = way.in-Branch.is ∙ rt.is in
+        let W = whole way.borrow-merge.new way.merge-over.result in
+        let M = way.borrow-append-in-Branch.new in
+        let seps : W ≡ it.seps ++ sep ∷ rt.seps =
+              way.merge-over.ensures.all ∙ ap (λ s. it.seps ++ s ∷ rt.seps) way.as_slice.ensures.value in
+        let children : M ≡ it.children ++ rt.children = way.append.ensures.elements in
+        let j = joining sep it.seps it.children rt.seps rt.children way.invariant_of-self.fenced way.invariant_of-self.even
+              way.invariant_of-self.full way.invariant_of-right-field-0.fenced way.invariant_of-right-field-0.even
+              way.invariant_of-right-field-0.full (subst (Under sep) it.is known.requires.0)
+              (subst (Over sep) right_is known.requires.1) (ap (λ n. n.height) (sym right_is) ∙ known.requires.2 ∙ ap (λ n. n.height) it.is)
+              (subst Near it.is known.requires.3) (subst Near right_is known.requires.4) in
+        let new : known.args.self.new ≡ branch_node way.borrow-merge.new way.borrow-divide.new = known.end-self ∙ way.self-is in
+        let ens = way.divide.ensures in
+        (subst⁻¹ Coherent new (coherent-branch laws page_fill way.borrow-merge.new way.borrow-divide.new ens.coherent.0),
+         subst⁻¹ SplitCoherent way.value-is ens.coherent.1)
+    | inr way ↦ absurd (grind (known.requires.2, way.in-Leaf.is, way.fields_of-self.is))
+  ]
+
+-- ---- Merging two children
+
+-- Taking out a separator takes its cell from the weight.
+weight-out : (S : List Key) (i : ℕ) (s : Key) → get_elem? S i ≡ Some s
+    → seps_weight S ≡ seps_weight (remove_at S i) + (6 + length s)
+weight-out [] _ _ found = absurd (grind only found)
+weight-out (x ∷ S) zero s found = let same : x ≡ s = grind only found in omega only (ap (λ l. length l) same)
+weight-out (_ ∷ S) (suc i) s found = omega only (weight-out S i s found)
+
+pub merge_children-overflow_add-right {𝓁} : merge_children-overflow_add-right-goal {𝓁}
+merge_children-overflow_add-right known =
+  omega only (known.requires.0, known.ranges.children-facts.0,
+    fenced-length laws [] known.args.seps.old known.args.children.old known.requires.1)
+
+pub merge_children-returns-clause-fills {𝓁} : merge_children-returns-clause-fills-goal {𝓁}
+merge_children-returns-clause-fills known =
+  let S = known.args.seps.old in
+  let S1 = known.borrow-remove-2.new in
+  let i = known.args.i in
+  let sep = known.remove-sep.result in
+  let ens = known.remove-sep.ensures in
+  let out = weight-out S i sep ens.takes in
+  let left = ap seps_weight ens.leaves in
+  elim known.match-split.branch [
+    | inl way ↦
+        let W : whole known.args.seps.new known.match-split.value ≡ insert_at S1 i way.as_slice.result.now =
+              ap (whole known.args.seps.new) way.value-is ∙ way.insert-in-Some.ensures.all in
+        omega only (out, left, ens.small, ap seps_weight W, weight-in S1 i way.as_slice.result.now)
+    | inr way ↦
+        let W : whole known.args.seps.new known.match-split.value ≡ S1 =
+              ap (whole known.args.seps.new) way.value-is ∙ way.end-seps in
+        omega only (out, left, ens.small, ap seps_weight W)
+  ]
 
 pub merge_children-merge_nodes-split-requires {𝓁} : merge_children-merge_nodes-split-requires-goal {𝓁}
 merge_children-merge_nodes-split-requires known =
@@ -119,7 +266,7 @@ merge_children-merge_nodes-split-requires known =
   let T = drop (suc i) S in
   let Q = take i C in
   let D = drop (suc (suc i)) C in
-  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.takes in
   let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
   let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
   let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
@@ -138,12 +285,12 @@ merge_children-merge_nodes-split-requires known =
   let pair = fenced-pair laws [] sep P T Q D a b (sym ilen ∙ plen) ffull in
   let pr = known.requires.3 in
   (pair.0, pair.1, level-at laws (top C) C (suc i) b L fb ∙ sym (level-at laws (top C) C i a L fa),
-   omega only (pr.2, fill-at laws tree_fill C i a fa), omega only (pr.3, fill-at laws tree_fill C (suc i) b fb),
+   omega only (pr.2, fill-at laws page_fill C i a fa), omega only (pr.3, fill-at laws page_fill C (suc i) b fb),
    allcoherent-at C i a known.requires.4 fa, allcoherent-at C (suc i) b known.requires.4 fb,
    elim known.requires.5 [
-     | inl light ↦ inl (omega only (light, fill-at laws tree_fill C i a fa))
-     | inr light ↦ inr (omega only (subst (λ n. fill_at C n < tree_fill.low) next light, fill-at laws tree_fill C (suc i) b fb))
-   ])
+     | inl light ↦ inl (omega only (light, fill-at laws page_fill C i a fa))
+     | inr light ↦ inr (omega only (subst (λ n. fill_at C n < page_fill.low) next light, fill-at laws page_fill C (suc i) b fb))
+   ], known.remove-sep.ensures.small)
 
 pub merge_children-returns-clause-fenced {𝓁} : merge_children-returns-clause-fenced-goal {𝓁}
 merge_children-returns-clause-fenced known =
@@ -161,7 +308,7 @@ merge_children-returns-clause-fenced known =
   let T = drop (suc i) S in
   let Q = take i C in
   let D = drop (suc (suc i)) C in
-  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.takes in
   let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
   let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
   let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
@@ -183,11 +330,12 @@ merge_children-returns-clause-fenced known =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle laws Q D a m in
-  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.leaves, next) in
   let lens : length Q ≡ length P = sym ilen ∙ plen in
-  let after : Fenced [] known.args.seps.new known.args.children.new × Even known.args.children.new
+  let W = whole known.args.seps.new known.match-split.value in
+  let after : Fenced [] W known.args.children.new × Even known.args.children.new
       × (entries_of known.args.children.new ≡ entries_of C)
-      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+      × Narrower (branch_node S C) (branch_node W known.args.children.new) =
     elim known.match-split.branch [
     | inl way ↦
         let sp = way.in-Some.field-0 in
@@ -200,11 +348,12 @@ merge_children-returns-clause-fenced known =
         let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
               way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
               ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next laws Q D m u in
-        let ss : known.args.seps.new ≡ P ++ s ∷ T =
-              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+        let ss : W ≡ P ++ s ∷ T =
+              ap (whole known.args.seps.new) way.value-is ∙ way.insert-in-Some.ensures.all
+              ∙ ap (insert_at known.borrow-remove-2.new i) way.as_slice.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
               ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at laws P T s in
         let ev = even-merge-split laws Q D a b m u efull tall.0 tall.1 in
-        let N0 = narrower-merge-split laws tree_fill sep s P T Q D a b m u fits.0 in
+        let N0 = narrower-merge-split laws page_fill sep s P T Q D a b m u fits.0 in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
@@ -219,9 +368,9 @@ merge_children-returns-clause-fenced known =
         let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
         let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
         let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
-        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ss : W ≡ P ++ T = ap (whole known.args.seps.new) way.value-is ∙ way.end-seps ∙ S1 in
         let ev = even-merge laws Q D a b m efull tall in
-        let N0 = narrower-merge laws tree_fill sep P T Q D a b m fits in
+        let N0 = narrower-merge laws page_fill sep P T Q D a b m fits in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
@@ -249,7 +398,7 @@ merge_children-returns-clause-even known =
   let T = drop (suc i) S in
   let Q = take i C in
   let D = drop (suc (suc i)) C in
-  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.takes in
   let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
   let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
   let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
@@ -271,11 +420,12 @@ merge_children-returns-clause-even known =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle laws Q D a m in
-  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.leaves, next) in
   let lens : length Q ≡ length P = sym ilen ∙ plen in
-  let after : Fenced [] known.args.seps.new known.args.children.new × Even known.args.children.new
+  let W = whole known.args.seps.new known.match-split.value in
+  let after : Fenced [] W known.args.children.new × Even known.args.children.new
       × (entries_of known.args.children.new ≡ entries_of C)
-      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+      × Narrower (branch_node S C) (branch_node W known.args.children.new) =
     elim known.match-split.branch [
     | inl way ↦
         let sp = way.in-Some.field-0 in
@@ -288,11 +438,12 @@ merge_children-returns-clause-even known =
         let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
               way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
               ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next laws Q D m u in
-        let ss : known.args.seps.new ≡ P ++ s ∷ T =
-              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+        let ss : W ≡ P ++ s ∷ T =
+              ap (whole known.args.seps.new) way.value-is ∙ way.insert-in-Some.ensures.all
+              ∙ ap (insert_at known.borrow-remove-2.new i) way.as_slice.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
               ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at laws P T s in
         let ev = even-merge-split laws Q D a b m u efull tall.0 tall.1 in
-        let N0 = narrower-merge-split laws tree_fill sep s P T Q D a b m u fits.0 in
+        let N0 = narrower-merge-split laws page_fill sep s P T Q D a b m u fits.0 in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
@@ -307,9 +458,9 @@ merge_children-returns-clause-even known =
         let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
         let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
         let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
-        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ss : W ≡ P ++ T = ap (whole known.args.seps.new) way.value-is ∙ way.end-seps ∙ S1 in
         let ev = even-merge laws Q D a b m efull tall in
-        let N0 = narrower-merge laws tree_fill sep P T Q D a b m fits in
+        let N0 = narrower-merge laws page_fill sep P T Q D a b m fits in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
@@ -337,7 +488,7 @@ merge_children-returns-clause-all known =
   let T = drop (suc i) S in
   let Q = take i C in
   let D = drop (suc (suc i)) C in
-  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.takes in
   let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
   let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
   let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
@@ -359,11 +510,12 @@ merge_children-returns-clause-all known =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle laws Q D a m in
-  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.leaves, next) in
   let lens : length Q ≡ length P = sym ilen ∙ plen in
-  let after : Fenced [] known.args.seps.new known.args.children.new × Even known.args.children.new
+  let W = whole known.args.seps.new known.match-split.value in
+  let after : Fenced [] W known.args.children.new × Even known.args.children.new
       × (entries_of known.args.children.new ≡ entries_of C)
-      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+      × Narrower (branch_node S C) (branch_node W known.args.children.new) =
     elim known.match-split.branch [
     | inl way ↦
         let sp = way.in-Some.field-0 in
@@ -376,11 +528,12 @@ merge_children-returns-clause-all known =
         let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
               way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
               ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next laws Q D m u in
-        let ss : known.args.seps.new ≡ P ++ s ∷ T =
-              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+        let ss : W ≡ P ++ s ∷ T =
+              ap (whole known.args.seps.new) way.value-is ∙ way.insert-in-Some.ensures.all
+              ∙ ap (insert_at known.borrow-remove-2.new i) way.as_slice.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
               ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at laws P T s in
         let ev = even-merge-split laws Q D a b m u efull tall.0 tall.1 in
-        let N0 = narrower-merge-split laws tree_fill sep s P T Q D a b m u fits.0 in
+        let N0 = narrower-merge-split laws page_fill sep s P T Q D a b m u fits.0 in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
@@ -395,9 +548,9 @@ merge_children-returns-clause-all known =
         let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
         let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
         let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
-        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ss : W ≡ P ++ T = ap (whole known.args.seps.new) way.value-is ∙ way.end-seps ∙ S1 in
         let ev = even-merge laws Q D a b m efull tall in
-        let N0 = narrower-merge laws tree_fill sep P T Q D a b m fits in
+        let N0 = narrower-merge laws page_fill sep P T Q D a b m fits in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
@@ -425,7 +578,7 @@ merge_children-returns-clause-narrower known =
   let T = drop (suc i) S in
   let Q = take i C in
   let D = drop (suc (suc i)) C in
-  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.takes in
   let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
   let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
   let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
@@ -447,11 +600,12 @@ merge_children-returns-clause-narrower known =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle laws Q D a m in
-  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.leaves, next) in
   let lens : length Q ≡ length P = sym ilen ∙ plen in
-  let after : Fenced [] known.args.seps.new known.args.children.new × Even known.args.children.new
+  let W = whole known.args.seps.new known.match-split.value in
+  let after : Fenced [] W known.args.children.new × Even known.args.children.new
       × (entries_of known.args.children.new ≡ entries_of C)
-      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+      × Narrower (branch_node S C) (branch_node W known.args.children.new) =
     elim known.match-split.branch [
     | inl way ↦
         let sp = way.in-Some.field-0 in
@@ -464,11 +618,12 @@ merge_children-returns-clause-narrower known =
         let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
               way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
               ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next laws Q D m u in
-        let ss : known.args.seps.new ≡ P ++ s ∷ T =
-              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+        let ss : W ≡ P ++ s ∷ T =
+              ap (whole known.args.seps.new) way.value-is ∙ way.insert-in-Some.ensures.all
+              ∙ ap (insert_at known.borrow-remove-2.new i) way.as_slice.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
               ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at laws P T s in
         let ev = even-merge-split laws Q D a b m u efull tall.0 tall.1 in
-        let N0 = narrower-merge-split laws tree_fill sep s P T Q D a b m u fits.0 in
+        let N0 = narrower-merge-split laws page_fill sep s P T Q D a b m u fits.0 in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
@@ -483,9 +638,9 @@ merge_children-returns-clause-narrower known =
         let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
         let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
         let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
-        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ss : W ≡ P ++ T = ap (whole known.args.seps.new) way.value-is ∙ way.end-seps ∙ S1 in
         let ev = even-merge laws Q D a b m efull tall in
-        let N0 = narrower-merge laws tree_fill sep P T Q D a b m fits in
+        let N0 = narrower-merge laws page_fill sep P T Q D a b m fits in
         let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
         let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
         let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
@@ -513,7 +668,7 @@ merge_children-returns-clause-full known =
   let T = drop (suc i) S in
   let Q = take i C in
   let D = drop (suc (suc i)) C in
-  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.takes in
   let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
   let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
   let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
@@ -535,8 +690,9 @@ merge_children-returns-clause-full known =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle laws Q D a m in
-  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.leaves, next) in
   let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let W = whole known.args.seps.new known.match-split.value in
   let m = known.borrow-merge_nodes.new in
   let ens = known.merge_nodes-split.ensures in
   let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
@@ -544,9 +700,9 @@ merge_children-returns-clause-full known =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle laws Q D a m in
-  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.leaves, next) in
   let pr = known.requires.3 in
-  let both : 1024 ≤ a.fill + b.fill = omega only (pr.4, fill-at laws tree_fill C i a fa, fill-at laws tree_fill C (suc i) b fb) in
+  let both : 1024 ≤ a.fill + b.fill = omega only (pr.4, fill-at laws page_fill C i a fa, fill-at laws page_fill C (suc i) b fb) in
   elim known.match-split.branch [
     | inl way ↦
         let sp = way.in-Some.field-0 in
@@ -555,11 +711,11 @@ merge_children-returns-clause-full known =
               way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ sp.1 ∷ drop (i + 1) l) C2
               ∙ ap (λ n. take n (Q ++ m ∷ D) ++ sp.1 ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next laws Q D m sp.1 in
         let mg : Merged a b m (Some sp) = subst (Merged a b m) way.in-Some.is ens.fills in
-        subst⁻¹ Full cs (full-merge-split laws tree_fill Q D m sp.1 pr.0 pr.1 mg.0 mg.1)
+        subst⁻¹ Full cs (full-merge-split laws page_fill Q D m sp.1 pr.0 pr.1 mg.0 mg.1)
     | inr way ↦
         let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
         let mg : a.fill + b.fill ≤ m.fill = subst (Merged a b m) way.in-None.is ens.fills in
-        subst⁻¹ Full cs (full-merge laws tree_fill Q D m pr.0 pr.1 (omega only (mg, both)))
+        subst⁻¹ Full cs (full-merge laws page_fill Q D m pr.0 pr.1 (omega only (mg, both)))
   ]
 
 pub rebalance-returns-clause-full {𝓁} : rebalance-returns-clause-full-goal {𝓁}
@@ -573,13 +729,13 @@ rebalance-returns-clause-full known =
         | inl w ↦ w.merge_children.ensures.full
         | inr w ↦ elim w.if-j-gt0.branch [
             | inl v ↦ v.merge_children-then-j-gt0.ensures.full
-            | inr v ↦ subst⁻¹ Full v.end-children (full-one laws tree_fill C (grind (fenced-length laws [] known.args.seps.old C known.requires.1,
+            | inr v ↦ subst⁻¹ Full v.end-children (full-one laws page_fill C (grind (fenced-length laws [] known.args.seps.old C known.requires.1,
                 w.if-j-len.is, way.len.ensures.value, known.requires.0, v.if-j-gt0.is)))
           ]
       ]
     | inr way ↦
         subst⁻¹ Full way.end-children
-          (short-full laws tree_fill C j known.requires.3 (omega only (heavy c.fill (sym known.is_light.ensures.value ∙ way.if-is_light.is), fill-at laws tree_fill C j c found)))
+          (short-full laws page_fill C j known.requires.3 (omega only (heavy c.fill (sym known.is_light.ensures.value ∙ way.if-is_light.is), fill-at laws page_fill C j c found)))
   ]
 
 pub rebalance-in_bounds-value {𝓁} : rebalance-in_bounds-value-goal {𝓁}
@@ -595,8 +751,8 @@ rebalance-merge_children-requires known =
   let found : get_elem? C j ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
   let lens = fenced-length laws [] known.args.seps.old C known.requires.1 in
   let lt : j < length known.args.seps.old = grind (known.if-j-len.is, known.len.ensures.value) in
-  (lt, known.requires.1, known.requires.2, pair-right laws tree_fill C j known.requires.3 (omega only (lt, lens)), known.requires.4,
-   inl (omega only (light-of c.fill (sym known.is_light.ensures.value ∙ known.if-is_light.is), fill-at laws tree_fill C j c found)))
+  (lt, known.requires.1, known.requires.2, pair-right laws page_fill C j known.requires.3 (omega only (lt, lens)), known.requires.4,
+   inl (omega only (light-of c.fill (sym known.is_light.ensures.value ∙ known.if-is_light.is), fill-at laws page_fill C j c found)))
 
 pub rebalance-merge_children-then-j-gt0-requires {𝓁} : rebalance-merge_children-then-j-gt0-requires-goal {𝓁}
 rebalance-merge_children-then-j-gt0-requires known =
@@ -604,28 +760,14 @@ rebalance-merge_children-then-j-gt0-requires known =
   let j = known.args.j in
   let c = known.element-value.value in
   let found : get_elem? C j ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
-  let light : fill_at C j < tree_fill.low =
-        omega only (light-of c.fill (sym known.is_light.ensures.value ∙ known.if-is_light.is), fill-at laws tree_fill C j c found) in
+  let light : fill_at C j < page_fill.low =
+        omega only (light-of c.fill (sym known.is_light.ensures.value ∙ known.if-is_light.is), fill-at laws page_fill C j c found) in
   let lens = fenced-length laws [] known.args.seps.old C known.requires.1 in
   let back : j ≡ suc (j - 1) = omega only known.if-j-gt0.is in
   let sh : Short (suc (j - 1)) C = subst (λ n. Short n C) back known.requires.3 in
   (omega only (known.requires.0, known.if-j-gt0.is), known.requires.1, known.requires.2,
-   pair-left laws tree_fill C (j - 1) sh (omega only (known.requires.0, lens, known.if-j-gt0.is)), known.requires.4,
-   inr (subst (λ n. fill_at C n < tree_fill.low) (omega only known.if-j-gt0.is) light))
-
-pub impl-Branch-merge-returns-clause-coherent {𝓁} : impl-Branch-merge-returns-clause-coherent-goal {𝓁}
-impl-Branch-merge-returns-clause-coherent known =
-  let it = known.fields_of-self in
-  let rt = known.fields_of-right in
-  let sep = known.args.sep in
-  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
-        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
-  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
-  let new : known.args.self.new ≡ branch_node (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children) =
-        grind (known.end-self, seps, children) in
-  subst⁻¹ Coherent new
-    (coherent-branch laws tree_fill (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children)
-      (allcoherent-append it.children rt.children known.invariant_of-self.coherent known.invariant_of-right.coherent))
+   pair-left laws page_fill C (j - 1) sh (omega only (known.requires.0, lens, known.if-j-gt0.is)), known.requires.4,
+   inr (subst (λ n. fill_at C n < page_fill.low) (omega only known.if-j-gt0.is) light))
 
 pub merge_children-returns-clause-coherent {𝓁} : merge_children-returns-clause-coherent-goal {𝓁}
 merge_children-returns-clause-coherent known =
@@ -643,7 +785,7 @@ merge_children-returns-clause-coherent known =
   let T = drop (suc i) S in
   let Q = take i C in
   let D = drop (suc (suc i)) C in
-  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.takes in
   let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
   let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
   let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
@@ -665,8 +807,9 @@ merge_children-returns-clause-coherent known =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
         C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle laws Q D a m in
-  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.leaves, next) in
   let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let W = whole known.args.seps.new known.match-split.value in
   let parts = append-allcoherent Q (a ∷ b ∷ D) (subst AllCoherent Cis known.requires.4) in
   let cD : AllCoherent D = parts.1.1.1 in
   elim known.match-split.branch [
@@ -715,7 +858,7 @@ merge_leaf-returns-clause-fits known =
               let halves = subst (Halved a) w.in-Some.is ens.halves in
               let parts = subst (Parted a) w.in-Some.is ens.parts in
               let done : Fits (glue (leaf_node l) sep (leaf_node r)) (leaf_node a) (Some (sp.0, leaf_node sp.1)) =
-                    (leaf-resplit laws tree_fill sep sp.0 l r a sp.1 all (heavy-some a (omega only halves.0))
+                    (leaf-resplit laws page_fill sep sp.0 l r a sp.1 all (heavy-some a (omega only halves.0))
                       (heavy-some sp.1 (omega only halves.1)) parts.0 parts.1, (parts.0, tt), (parts.1, tt)) in
               subst⁻¹ (Fits (glue (leaf_node l) sep known.args.right) (leaf_node a)) (way.value-is ∙ w.value-2-is)
                 (subst⁻¹ (λ y. Fits (glue (leaf_node l) sep y) (leaf_node a) (Some (sp.0, leaf_node sp.1)))

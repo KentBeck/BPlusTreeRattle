@@ -259,9 +259,6 @@ pub around-weight : (a : Cells) (i : ℕ) (e : Key × Key) (b : Cells) (j : ℕ)
     → weight (around a i e b j) ≡ weight (take i a) + (6 + length e.0 + length e.1) + weight (drop j b)
 around-weight a i e b j = omega only (weight-app (take i a) (e ∷ drop j b))
 
-part-atmost : (i : ℕ) (cs : Cells) → weight (take i cs) ≤ weight cs
-part-atmost i cs = omega only (weight-cut i cs)
-
 pub leaf-share-deal-requires {𝓁} : leaf-share-deal-requires-goal {𝓁}
 leaf-share-deal-requires known =
   let q = known.requires in

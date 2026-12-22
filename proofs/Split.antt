@@ -1,294 +1,327 @@
--- The goals of `split_branch`, and of a branch that splits after an insert or a merge.
+-- The goals of `divide`, which splits a branch's children where its separators split.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Split ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc
+from Prim.Native.Nat use suc, zero
 from Rattle.bplustree.crate.proofs.BranchK use
     allfull-drop, allfull-full, allfull-take, branch-narrower, branch-over, branch-under, entries-take-drop,
     even-level, fenced-allover, fenced-drop, fenced-left, fenced-length, fenced-lower, fenced-seps, fenced-take,
     full-allfull, level-drop, level-even, level-take, top-level, top-take
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws as laws, nil-atmost
 from Rattle.bplustree.crate.proofs.CoherenceK use allcoherent-drop, allcoherent-take
-from Rattle.bplustree.crate.proofs.Fill use halves
 from Rattle.bplustree.crate.proofs.WalkK use coherent-branch
 from Rattle.bplustree.specs use
-    AllCoherent, Coherent, Even, Fenced, Full, Narrower, Over, Under, branch_node, glue, top
-from Rattle.bplustree.specs.Page use tree_fill
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, at_take
-from RattleGenerated.Prelude use Some, [], drop, length, take, ◌+◌, ◌<◌, ◌≡◌
-from native.List use drop-drop, get_elem?
-from std.Path use ap, subst⁻¹, ◌∙◌
+    AllCoherent, Even, Fenced, Fits, Full, Halves, Keeps, Key, Narrower, Node, Over, SmallSplit, SplitCoherent, Under, branch_node,
+    entries_of, glue, joined, top
+from Rattle.bplustree.specs.Page use page_fill
+from Rattle.bplustree.specs.Seps use Halved, whole
+from RattleGenerated.Prelude use
+    List, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.Path use ap, subst, subst⁻¹, ◌∙◌
 from Rattle.bplustree.crate.needs use
-    split_branch-invariant_of-result-goal,
-    split_branch-returns-clause-fenced-goal,
-    split_branch-returns-clause-parts-goal,
-    split_branch-returns-clause-narrower-goal,
-    split_branch-returns-clause-fence-goal,
-    split_branch-returns-clause-even-goal,
-    split_branch-returns-clause-tall-goal,
-    split_branch-returns-clause-full-goal,
-    split_branch-returns-clause-coherent-goal,
-    impl-Branch-insert-returns-then-len-gt64-clause-fills-goal,
-    impl-Branch-insert-returns-then-len-gt64-clause-coherent-goal,
-    impl-Branch-insert-returns-clause-coherent-goal,
-    impl-Branch-absorb-returns-then-len-gt64-clause-fills-goal,
-    impl-Branch-absorb-returns-then-len-gt64-clause-coherent-goal
+    divide-overflow_sub-rest-in-Some-goal,
+    divide-invariant_of-result-goal,
+    divide-returns-clause-fenced-goal,
+    divide-returns-clause-even-goal,
+    divide-returns-clause-full-goal,
+    divide-returns-clause-all-goal,
+    divide-returns-clause-fits-goal,
+    divide-returns-clause-tall-goal,
+    divide-returns-clause-fills-goal,
+    divide-returns-clause-coherent-goal,
+    divide-returns-clause-small-goal
 
-pub split_branch-invariant_of-result {𝓁} : split_branch-invariant_of-result-goal {𝓁}
-split_branch-invariant_of-result known =
-  let S = known.args.seps.old in
+lengths-app : {A : Type 0} (a b : List A) → length (a ++ b) ≡ length a + length b
+lengths-app [] _ = omega
+lengths-app (_ ∷ a) b = omega only (lengths-app a b)
+
+take-front : {A : Type 0} (a b : List A) → take (length a) (a ++ b) ≡ a
+take-front [] _ = refl
+take-front (x ∷ a) b = ap (λ l. x ∷ l) (take-front a b)
+
+drop-front : {A : Type 0} (a : List A) (x : A) (b : List A) → drop (suc (length a)) (a ++ x ∷ b) ≡ b
+drop-front [] _ _ = refl
+drop-front (_ ∷ a) x b = drop-front a x b
+
+at-middle : {A : Type 0} (a : List A) (x : A) (b : List A) → get_elem? (a ++ x ∷ b) (length a) ≡ Some x
+at-middle [] _ _ = refl
+at-middle (_ ∷ a) x b = at-middle a x b
+
+-- A branch is one higher than its children.
+height-top : (A : List Key) (L : List Node) → (branch_node A L).height ≡ top L + 1
+height-top _ _ = omega
+
+rest-some : {A : Type 0} (n : ℕ) (l : List A) → n < length l → 1 ≤ length (drop n l)
+rest-some _ [] lt = absurd (omega only lt)
+rest-some zero (_ ∷ _) _ = omega
+rest-some (suc n) (_ ∷ l) lt = rest-some n l (omega only lt)
+
+-- What `divide` needs.
+abbrev Divisible : List Key → List Node → Option (Key × List Key) → Type 0
+Divisible seps cs split =
+  Fenced [] (whole seps split) cs × Even cs × Full cs × AllCoherent cs × Halved seps split
+
+-- The upper branch's children start after one child more than there are lower separators.
+upper-at : (A U : List Key) (m : Key) (L : List Node) → Fenced [] (A ++ m ∷ U) L → {n u : ℕ} → n ≡ length L → u ≡ length U
+    → n - 1 - u ≡ suc (length A)
+upper-at A U m L f n u = omega only (n, u, fenced-length laws [] (A ++ m ∷ U) L f, lengths-app A (m ∷ U))
+
+-- A branch whose separators are `A`, then `m`, then `U` splits around `m` into two branches.
+halved : (A U : List Key) (m : Key) (L : List Node) → Fenced [] (A ++ m ∷ U) L → Even L → Full L → AllCoherent L
+    → let lo = take (suc (length A)) L in
+      let hi = drop (suc (length A)) L in
+      (Fenced [] A lo × Even lo × Full lo × AllCoherent lo) × (Fenced [] U hi × Even hi × Full hi × AllCoherent hi)
+        × (entries_of lo ++ entries_of hi ≡ entries_of L)
+        × Fits (branch_node (A ++ m ∷ U) L) (branch_node A lo) (Some (m, branch_node U hi))
+        × (top lo ≡ top L) × (top hi ≡ top L)
+halved A U m L f e fl co =
+  let S = A ++ m ∷ U in
+  let h = length A in
+  let lo = take (suc h) L in
+  let hi = drop (suc h) L in
+  let found : get_elem? S h ≡ Some m = at-middle A m U in
+  let front : take h S ≡ A = take-front A (m ∷ U) in
+  let back : drop (suc h) S ≡ U = drop-front A m U in
+  let below : h < length S = omega only (lengths-app A (m ∷ U)) in
+  let len : length L ≡ suc (length S) = fenced-length laws [] S L f in
+  let lv = even-level laws L e in
+  let all = full-allfull laws page_fill L fl (omega only (len, below)) in
+  let fd : Fenced m U hi = subst (λ ss. Fenced m ss hi) back (fenced-drop laws [] S L h m f found) in
+  let left = fenced-left laws [] S L h m f found in
+  let under : Under m (branch_node A lo) =
+        subst (λ ss. Under m (branch_node ss lo)) front (branch-under laws page_fill m (take h S) lo left.0 left.1) in
+  let over : Over m (branch_node U hi) =
+        branch-over laws page_fill m U hi (fenced-seps laws m U hi fd) (fenced-allover laws m U hi fd) in
+  let narrower : Narrower (branch_node S L) (glue (branch_node A lo) m (branch_node U hi)) =
+        subst (λ ss. Narrower (branch_node S L) (glue (branch_node ss lo) m (branch_node U hi))) front
+          (subst (λ ss. Narrower (branch_node S L) (glue (branch_node (take h S) lo) m (branch_node ss hi))) back
+            (branch-narrower laws page_fill S L h m found)) in
+  let upper : top hi ≡ top L =
+        top-level laws (top L) hi (level-drop laws (top L) (suc h) L lv) (rest-some (suc h) L (omega only (len, below))) in
+  ((subst (λ ss. Fenced [] ss lo) front (fenced-take laws [] S L h f below),
+    level-even laws (top L) lo (level-take laws (top L) (suc h) L lv),
+    allfull-full laws page_fill lo (allfull-take laws page_fill (suc h) L all), allcoherent-take (suc h) L co),
+   (fenced-lower laws m [] U hi fd (nil-atmost m), level-even laws (top L) hi (level-drop laws (top L) (suc h) L lv),
+    allfull-full laws page_fill hi (allfull-drop laws page_fill (suc h) L all), allcoherent-drop (suc h) L co),
+   entries-take-drop laws (suc h) L, (narrower, under, over), top-take laws h L, upper)
+
+pub divide-overflow_sub-rest-in-Some {𝓁} : divide-overflow_sub-rest-in-Some-goal {𝓁}
+divide-overflow_sub-rest-in-Some known =
+  let sp = known.in-Some.field-0 in
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  let fd = fenced-drop laws [] S L h sep f found in
+  let U = sp.1 in
+  let q = subst (Divisible A L) known.in-Some.is known.requires in
+  omega only (fenced-length laws [] (A ++ sp.0 ∷ U) L q.0, lengths-app A (sp.0 ∷ U), known.len.ensures.value,
+    known.len-in-Some.ensures.value)
+
+pub divide-invariant_of-result {𝓁} : divide-invariant_of-result-goal {𝓁}
+divide-invariant_of-result known =
+  let sp = known.in-Some.field-0 in
+  let A = known.args.seps.now in
+  let L = known.args.children.old in
+  let U = sp.1 in
+  let q = subst (Divisible A L) known.in-Some.is known.requires in
+  let at = upper-at A U sp.0 L q.0 known.len.ensures.value known.len-in-Some.ensures.value in
+  let hi : known.split_off-rest.result ≡ drop (suc (length A)) L =
+        known.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+  let h = (halved A U sp.0 L q.0 q.1 q.2 q.3).1 in
   record {
-    fenced = subst⁻¹ (λ ss. Fenced [] ss known.split_off-upper_children.result) upper_seps
-      (subst⁻¹ (Fenced [] (drop (suc h) S)) upper_children (fenced-lower laws sep [] (drop (suc h) S) (drop (suc h) L) fd (nil-atmost sep)));
-    even = subst⁻¹ Even upper_children
-      (level-even laws (top L) (drop (suc h) L) (level-drop laws (top L) (suc h) L (even-level laws L known.requires.2)));
-    full = subst⁻¹ Full upper_children
-      (allfull-full laws tree_fill (drop (suc h) L)
-        (allfull-drop laws tree_fill (suc h) L (full-allfull laws tree_fill L known.requires.3 (grind (fenced-length laws [] S L f, known.requires.0)))));
-    coherent = subst⁻¹ AllCoherent upper_children (allcoherent-drop (suc h) L known.requires.4);
+    fenced = subst⁻¹ (Fenced [] U) hi h.0;
+    even = subst⁻¹ Even hi h.1;
+    full = subst⁻¹ Full hi h.2;
+    coherent = subst⁻¹ AllCoherent hi h.3;
   }
 
-pub split_branch-returns-clause-fenced {𝓁} : split_branch-returns-clause-fenced-goal {𝓁}
-split_branch-returns-clause-fenced known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-fenced {𝓁} : divide-returns-clause-fenced-goal {𝓁}
+divide-returns-clause-fenced known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  let fd = fenced-drop laws [] S L h sep f found in
-  subst⁻¹ (λ ss. Fenced [] ss known.args.children.new) seps_new
-    (subst⁻¹ (Fenced [] (take h S)) children_new (fenced-take laws [] S L h f below))
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        subst⁻¹ (Fenced [] A) lo h.0.0
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        subst⁻¹ (Fenced [] A) way.end-children q.0
+  ]
 
-pub split_branch-returns-clause-parts {𝓁} : split_branch-returns-clause-parts-goal {𝓁}
-split_branch-returns-clause-parts known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-even {𝓁} : divide-returns-clause-even-goal {𝓁}
+divide-returns-clause-even known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  let fd = fenced-drop laws [] S L h sep f found in
-  grind (children_new, upper_children, entries-take-drop laws (suc h) L)
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        subst⁻¹ (Even) lo h.0.1
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        subst⁻¹ (Even) way.end-children q.1
+  ]
 
-pub split_branch-returns-clause-narrower {𝓁} : split_branch-returns-clause-narrower-goal {𝓁}
-split_branch-returns-clause-narrower known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-full {𝓁} : divide-returns-clause-full-goal {𝓁}
+divide-returns-clause-full known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  let fd = fenced-drop laws [] S L h sep f found in
-  let ns = known.args.seps.new in
-  let nc = known.args.children.new in
-  let us = known.split_off-upper_seps.result in
-  let uc = known.split_off-upper_children.result in
-  subst⁻¹ (λ a. Narrower (branch_node S L) (glue (branch_node a nc) sep (branch_node us uc))) seps_new
-    (subst⁻¹ (λ a. Narrower (branch_node S L) (glue (branch_node (take h S) a) sep (branch_node us uc))) children_new
-      (subst⁻¹ (λ a. Narrower (branch_node S L) (glue (branch_node (take h S) (take (suc h) L)) sep (branch_node a uc)))
-         upper_seps
-        (subst⁻¹ (λ a. Narrower (branch_node S L)
-             (glue (branch_node (take h S) (take (suc h) L)) sep (branch_node (drop (suc h) S) a))) upper_children
-          (branch-narrower laws tree_fill S L h sep found))))
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        subst⁻¹ (Full) lo h.0.2
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        subst⁻¹ (Full) way.end-children q.2
+  ]
 
-pub split_branch-returns-clause-fence {𝓁} : split_branch-returns-clause-fence-goal {𝓁}
-split_branch-returns-clause-fence known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-all {𝓁} : divide-returns-clause-all-goal {𝓁}
+divide-returns-clause-all known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  let fd = fenced-drop laws [] S L h sep f found in
-  let left = fenced-left laws [] S L h sep f found in
-  (subst⁻¹ (λ a. Under sep (branch_node a known.args.children.new)) seps_new
-     (subst⁻¹ (λ a. Under sep (branch_node (take h S) a)) children_new
-       (branch-under laws tree_fill sep (take h S) (take (suc h) L) left.0 left.1)),
-   subst⁻¹ (λ a. Over sep (branch_node a known.split_off-upper_children.result)) upper_seps
-     (subst⁻¹ (λ a. Over sep (branch_node (drop (suc h) S) a)) upper_children
-       (branch-over laws tree_fill sep (drop (suc h) S) (drop (suc h) L) (fenced-seps laws sep (drop (suc h) S) (drop (suc h) L) fd)
-         (fenced-allover laws sep (drop (suc h) S) (drop (suc h) L) fd))))
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        ap (joined (branch_node A known.args.children.new)) way.value-is
+          ∙ (λ k. entries_of (lo k) ++ entries_of (hi k)) ∙ h.2
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        ap (joined (branch_node A known.args.children.new)) way.value-is ∙ ap entries_of way.end-children
+  ]
 
-pub split_branch-returns-clause-even {𝓁} : split_branch-returns-clause-even-goal {𝓁}
-split_branch-returns-clause-even known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-fits {𝓁} : divide-returns-clause-fits-goal {𝓁}
+divide-returns-clause-fits known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  subst⁻¹ Even children_new
-    (level-even laws (top L) (take (suc h) L) (level-take laws (top L) (suc h) L (even-level laws L known.requires.2)))
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        let P : List Node → List Node → Type 0 = λ n u. Fits (branch_node S L) (branch_node A n) (Some (sp.0, branch_node U u)) in
+        subst⁻¹ (λ v. Fits (branch_node (whole A v) L) (branch_node A known.args.children.new) known.match-split.value) way.in-Some.is
+          (subst⁻¹ (Fits (branch_node S L) (branch_node A known.args.children.new)) way.value-is
+            (subst⁻¹ (λ n. P n way.split_off-rest.result) lo (subst⁻¹ (P (take (suc (length A)) L)) hi h.3)))
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        subst⁻¹ (λ v. Fits (branch_node (whole A v) L) (branch_node A known.args.children.new) known.match-split.value) way.in-None.is
+          (subst⁻¹ (Fits (branch_node A L) (branch_node A known.args.children.new)) way.value-is
+            (subst⁻¹ (λ n. Narrower (branch_node A L) (branch_node A n)) way.end-children (λ _ o. o, λ _ u. u)))
+  ]
 
-pub split_branch-returns-clause-tall {𝓁} : split_branch-returns-clause-tall-goal {𝓁}
-split_branch-returns-clause-tall known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-tall {𝓁} : divide-returns-clause-tall-goal {𝓁}
+divide-returns-clause-tall known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  let upper : top (drop (suc h) L) ≡ top L =
-        top-level laws (top L) (drop (suc h) L) (level-drop laws (top L) (suc h) L (even-level laws L known.requires.2))
-          (grind (fenced-length laws [] S L f, below)) in
-  (ap top children_new ∙ top-take laws h L,
-   grind (upper_children, upper))
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        subst⁻¹ (Halves (top L + 1) (branch_node A known.args.children.new)) way.value-is
+          (ap (λ n. (branch_node A n).height) lo ∙ omega only h.4, ap (λ n. (branch_node U n).height) hi ∙ omega only h.5)
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        subst⁻¹ (Halves (top L + 1) (branch_node A known.args.children.new)) way.value-is
+          (ap (λ n. (branch_node A n).height) way.end-children ∙ height-top A L)
+  ]
 
-pub split_branch-returns-clause-full {𝓁} : split_branch-returns-clause-full-goal {𝓁}
-split_branch-returns-clause-full known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-fills {𝓁} : divide-returns-clause-fills-goal {𝓁}
+divide-returns-clause-fills known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let sep = known.remove-sep.result in
-  let f = known.requires.1 in
-  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
-  let found : get_elem? S h ≡ Some sep =
-        grind (known.remove-sep.ensures.value, known.split_off-upper_seps.ensures.front,
-          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
-  let next : h + 1 ≡ suc h = omega in
-  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
-        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
-        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
-  subst⁻¹ Full children_new
-    (allfull-full laws tree_fill (take (suc h) L)
-      (allfull-take laws tree_fill (suc h) L (full-allfull laws tree_fill L known.requires.3 (grind (fenced-length laws [] S L f, known.requires.0)))))
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        subst⁻¹ (Keeps (branch_node (whole A known.args.split) L) (branch_node A known.args.children.new)) way.value-is (q.4.0, q.4.1)
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        subst⁻¹ (λ v. Keeps (branch_node (whole A v) L) (branch_node A known.args.children.new) known.match-split.value) way.in-None.is
+          (subst⁻¹ (Keeps (branch_node A L) (branch_node A known.args.children.new)) way.value-is (omega))
+  ]
 
-pub split_branch-returns-clause-coherent {𝓁} : split_branch-returns-clause-coherent-goal {𝓁}
-split_branch-returns-clause-coherent known =
-  let S = known.args.seps.old in
+pub divide-returns-clause-coherent {𝓁} : divide-returns-clause-coherent-goal {𝓁}
+divide-returns-clause-coherent known =
+  let A = known.args.seps.now in
   let L = known.args.children.old in
-  let h = known.half.result in
-  let next : h + 1 ≡ suc h = omega in
-  let children_new : known.args.children.new ≡ take (suc h) L =
-        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
-  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
-        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
-  (subst⁻¹ AllCoherent children_new (allcoherent-take (suc h) L known.requires.4),
-   coherent-branch laws tree_fill known.split_off-upper_seps.result known.split_off-upper_children.result
-     (subst⁻¹ AllCoherent upper_children (allcoherent-drop (suc h) L known.requires.4)))
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        (subst⁻¹ AllCoherent lo h.0.3,
+         subst⁻¹ SplitCoherent way.value-is
+           (coherent-branch laws page_fill U way.split_off-rest.result (subst⁻¹ AllCoherent hi h.1.3)))
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        (subst⁻¹ AllCoherent way.end-children q.3, subst⁻¹ SplitCoherent way.value-is tt)
+  ]
 
-pub impl-Branch-insert-returns-then-len-gt64-clause-fills {𝓁} : impl-Branch-insert-returns-then-len-gt64-clause-fills-goal {𝓁}
-impl-Branch-insert-returns-then-len-gt64-clause-fills known =
-  grind (known.end-self, known.split_branch-sep.ensures.halves, known.if-len-gt64.is, known.len.ensures.value,
-    fenced-length laws [] known.borrow-insert_below.new known.borrow-insert_below-2.new known.insert_below-was.ensures.fenced)
-
-pub impl-Branch-insert-returns-then-len-gt64-clause-coherent {𝓁} : impl-Branch-insert-returns-then-len-gt64-clause-coherent-goal {𝓁}
-impl-Branch-insert-returns-then-len-gt64-clause-coherent known =
-  let lower = coherent-branch laws tree_fill known.borrow-split_branch.new known.borrow-split_branch-then-len-gt64.new
-        known.split_branch-sep.ensures.coherent.0 in
-  (subst⁻¹ Coherent known.end-self lower, known.split_branch-sep.ensures.coherent.1)
-
-pub impl-Branch-insert-returns-clause-coherent {𝓁} : impl-Branch-insert-returns-clause-coherent-goal {𝓁}
-impl-Branch-insert-returns-clause-coherent known =
-  (subst⁻¹ Coherent known.end-self
-    (coherent-branch laws tree_fill known.borrow-insert_below.new known.borrow-insert_below-2.new
-      known.insert_below-was.ensures.coherent), tt)
-
-pub impl-Branch-absorb-returns-then-len-gt64-clause-fills {𝓁} : impl-Branch-absorb-returns-then-len-gt64-clause-fills-goal {𝓁}
-impl-Branch-absorb-returns-then-len-gt64-clause-fills known =
-  let it = known.fields_of-self in
-  grind (known.end-self, known.split_branch-s.ensures.halves, known.if-len-gt64.is, known.len.ensures.value,
-    fenced-length laws [] it.seps it.children known.invariant_of-self.fenced)
-
-pub impl-Branch-absorb-returns-then-len-gt64-clause-coherent {𝓁} : impl-Branch-absorb-returns-then-len-gt64-clause-coherent-goal {𝓁}
-impl-Branch-absorb-returns-then-len-gt64-clause-coherent known =
-  let lower = coherent-branch laws tree_fill known.borrow-split_branch.new known.borrow-split_branch-then-len-gt64.new
-        known.split_branch-s.ensures.coherent.0 in
-  (subst⁻¹ Coherent known.end-self lower, known.split_branch-s.ensures.coherent.1)
+pub divide-returns-clause-small {𝓁} : divide-returns-clause-small-goal {𝓁}
+divide-returns-clause-small known =
+  let A = known.args.seps.now in
+  let L = known.args.children.old in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let U = sp.1 in
+        let S = A ++ sp.0 ∷ U in
+        let q = subst (Divisible A L) way.in-Some.is known.requires in
+        let at = upper-at A U sp.0 L q.0 way.len.ensures.value way.len-in-Some.ensures.value in
+        let h = halved A U sp.0 L q.0 q.1 q.2 q.3 in
+        let lo : known.args.children.new ≡ take (suc (length A)) L = way.split_off-rest.ensures.front ∙ ap (λ n. take n L) at in
+        let hi : way.split_off-rest.result ≡ drop (suc (length A)) L = way.split_off-rest.ensures.rest ∙ ap (λ n. drop n L) at in
+        subst⁻¹ SmallSplit way.value-is q.4.2
+    | inr way ↦
+        let q = subst (Divisible A L) way.in-None.is known.requires in
+        subst⁻¹ SmallSplit way.value-is tt
+  ]
