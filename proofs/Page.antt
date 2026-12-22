@@ -16,7 +16,7 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_tot
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, take_at
 from RattleGenerated.Prelude use drop, take, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
 from std.Path use ap, sym, ◌∙◌
-from Rattle.bplustree.specs.Page use key_at, klen_at, CellsIn, PAGE, HDR, cell_size, slot_at, key_of_cell, top_of
+from Rattle.bplustree.specs.Page use key_at, klen_at, CellsIn, PAGE, HDR, cell_size, slot_at, key_of_cell, top_of, garbage_of
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, Ascending, StartsAtLeast, keys_of
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
@@ -27,7 +27,7 @@ from Rattle.bplustree.crate.needs use
     page-impl-Page-cmp_key-rd-off-requires-goal, page-impl-Page-cmp_key-cmp_at-requires-goal,
     page-impl-Page-cmp_key-returns-goal,
     page-cmp_at-returns-then-a-b-goal, page-cmp_at-loop-k-preserved-goal, page-cmp_at-returns-goal,
-    page-rd-returns-goal, page-impl-Page-new-invariant_of-result-goal, page-impl-Page-new-returns-goal,
+    page-rd-returns-goal, page-fresh-returns-goal,
     page-impl-Page-len-returns-goal
 
 -- ---- Reading bytes
@@ -61,6 +61,10 @@ fresh = grind
 pub fresh-empty : cells_of (set (replicate 4096 0) 3 16) ≡ []
 unfolding replicate
 fresh-empty = grind
+
+pub fresh-garbage : garbage_of (set (replicate 4096 0) 3 16) ≡ 0
+unfolding replicate
+fresh-garbage = grind
 
 -- ---- Comparing byte strings a byte at a time
 
@@ -274,19 +278,12 @@ page-rd-returns known =
   let r1 = all (suc at) known.element-value-2.value (grind (known.deref-2.ensures.value, known.element-value-2.is)) in
   (grind (lo, hi), omega only (r0, r1))
 
-pub page-impl-Page-new-invariant_of-result {𝓁} : page-impl-Page-new-invariant_of-result-goal {𝓁}
-page-impl-Page-new-invariant_of-result known =
+pub page-fresh-returns {𝓁} : page-fresh-returns-goal {𝓁}
+page-fresh-returns known =
   let bs : known.borrow-deref_mut.new ≡ set (replicate 4096 0) 3 16 =
         grind (known.zeroed-bytes.ensures.elements, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
           known.end-value) in
-  record { formed = subst⁻¹ WellFormed bs fresh }
-
-pub page-impl-Page-new-returns {𝓁} : page-impl-Page-new-returns-goal {𝓁}
-page-impl-Page-new-returns known =
-  let bs : known.borrow-deref_mut.new ≡ set (replicate 4096 0) 3 16 =
-        grind (known.zeroed-bytes.ensures.elements, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
-          known.end-value) in
-  subst⁻¹ (λ b. page-Page-make-Page {𝓁} b ≡ []) bs fresh-empty
+  subst⁻¹ (λ b. WellFormed b × (cells_of b ≡ []) × (garbage_of b ≡ 0)) bs (fresh, fresh-empty, fresh-garbage)
 
 pub page-impl-Page-len-returns {𝓁} : page-impl-Page-len-returns-goal {𝓁}
 page-impl-Page-len-returns known =

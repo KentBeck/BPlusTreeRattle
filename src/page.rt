@@ -83,6 +83,42 @@ fn insert_cell(bytes: &mut Vec<u8>, i: usize, key: &[u8], value: &[u8])
     wr(bytes, 0, count + 1);
 }
 
+/// The bytes of a page with no cells.
+#[total]
+fn fresh() -> Vec<u8>
+    ensures {
+        specs.page.WellFormed result × (specs.page.cells_of result ≡ []) × (specs.page.garbage_of result ≡ 0)
+    }
+{
+    let mut bytes: Vec<u8> = Vec::zeroed(PAGE);
+    // `top` is 4096: no cells yet.
+    bytes[3] = 16;
+    bytes
+}
+
+/// The same cells in new bytes, with no garbage.
+#[total]
+fn compact(bytes: &Vec<u8>) -> Vec<u8>
+    requires { specs.page.WellFormed bytes.now }
+    ensures {
+        specs.page.WellFormed result × (specs.page.cells_of result ≡ specs.page.cells_of bytes.now)
+          × (specs.page.garbage_of result ≡ 0)
+    }
+{
+    let mut out = fresh();
+    let count = rd(bytes, 0);
+    let mut k = 0;
+    while k < count {
+        let off = rd(bytes, HDR + 2 * k);
+        let start = off + 4;
+        let middle = start + rd(bytes, off);
+        let end = middle + rd(bytes, off + 2);
+        insert_cell(&mut out, k, &bytes[start..middle], &bytes[middle..end]);
+        k += 1;
+    }
+    out
+}
+
 /// How the key of the cell at `off` compares with `key`.
 #[total]
 fn cmp_at(bytes: &Vec<u8>, off: usize, key: &[u8]) -> Ordering
@@ -109,10 +145,35 @@ impl Page {
     pub(crate) fn new() -> Page
         ensures { result ≡ [] }
     {
-        let mut bytes: Vec<u8> = Vec::zeroed(PAGE);
-        // `top` is 4096: no cells yet.
-        bytes[3] = 16;
+        let bytes = fresh();
         Page { bytes }
+    }
+
+    /// Puts `(key, value)` at position `i`, compacting the page first if the free gap is too small but the garbage
+    /// makes up for it. False, and nothing changes, exactly when the page has no room.
+    #[total]
+    pub(crate) fn insert(&mut self, i: usize, key: &[u8], value: &[u8]) -> bool
+        requires { i ≤ length self.old }
+        ensures {
+            ((result ≡ true) × specs.page.Fits self.old key.now value.now
+               × (self.new ≡ specs.page.insert_at self.old i (key.now, value.now)))
+              ⊎ ((result ≡ false) × (specs.page.Fits self.old key.now value.now → ⊥) × (self.new ≡ self.old))
+        }
+    {
+        // So that the sum below doesn't overflow.
+        if key.len() > PAGE || value.len() > PAGE {
+            return false;
+        }
+        let need = 6 + key.len() + value.len();
+        let gap = rd(&self.bytes, 2) - (HDR + 2 * rd(&self.bytes, 0));
+        if need > gap {
+            if need > gap + rd(&self.bytes, 4) {
+                return false;
+            }
+            self.bytes = compact(&self.bytes);
+        }
+        insert_cell(&mut self.bytes, i, key, value);
+        true
     }
 
     /// How the key of cell `i` compares with `key`.
@@ -150,5 +211,80 @@ impl Page {
         ensures { result ≡ length self.now }
     {
         rd(&self.bytes, 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two bytes that order as `i` does.
+    fn key(i: usize) -> [u8; 2] {
+        [(i / 256 % 256) as u8, (i % 256) as u8]
+    }
+
+    /// Where `key` belongs, looking at every cell. (`lower` asks for a proof that the keys ascend.)
+    fn place(page: &Page, key: &[u8]) -> usize {
+        let mut i = 0;
+        while i < page.len() && page.cmp_key(i, key) == Ordering::Less {
+            i += 1;
+        }
+        i
+    }
+
+    #[test]
+    fn inserts_in_any_order_come_out_in_key_order() {
+        let mut page = Page::new();
+        let mut i = 0;
+        // 37 and 101 have no common factor, so this meets every number below 101 once.
+        while i < 101 {
+            let k = key(i * 37 % 101);
+            let at = place(&page, &k);
+            assert!(at <= page.len());
+            assert!(page.insert(at, &k, b"value"));
+            i += 1;
+        }
+        assert_eq!(page.len(), 101);
+        let mut i = 0;
+        while i < 101 {
+            assert!(i < page.len());
+            assert!(page.cmp_key(i, &key(i)) == Ordering::Equal);
+            i += 1;
+        }
+    }
+
+    #[test]
+    fn insert_says_no_only_when_the_page_is_full() {
+        let mut page = Page::new();
+        let mut i = 0;
+        // Nine bytes each: a slot, two lengths, a key of two and a value of one.
+        while i < (PAGE - HDR) / 9 {
+            assert!(i <= page.len());
+            assert!(page.insert(i, &key(i), b"v"));
+            i += 1;
+        }
+        assert!(i <= page.len());
+        assert!(!page.insert(i, &key(i), b"v"));
+        assert_eq!(page.len(), (PAGE - HDR) / 9);
+    }
+
+    #[test]
+    fn an_entry_can_take_the_whole_page() {
+        let value: Vec<u8> = Vec::zeroed(PAGE - HDR - 6);
+        let mut page = Page::new();
+        assert!(!page.insert(0, b"k", &value));
+        assert!(page.insert(0, b"", &value));
+        assert!(!page.insert(1, b"", b""));
+    }
+
+    #[test]
+    fn compacting_keeps_the_cells() {
+        let mut page = Page::new();
+        assert!(page.insert(0, b"b", b"2"));
+        assert!(page.insert(0, b"a", b"1"));
+        let again = Page { bytes: compact(&page.bytes) };
+        assert_eq!(again.len(), 2);
+        assert!(again.cmp_key(0, b"a") == Ordering::Equal);
+        assert!(again.cmp_key(1, b"b") == Ordering::Equal);
     }
 }
