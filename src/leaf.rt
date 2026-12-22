@@ -173,16 +173,32 @@ fn place(page: &mut Page, i: usize, key: &[u8], value: &[u8]) -> Option<(Vec<u8>
     if page.insert(i, key, value) {
         return None;
     }
-    let end = page.len();
     let goal = (page.used() - HDR + 6 + key.len() + value.len()) / 2;
-    let mut lower = Page::new();
-    let mut upper = Page::new();
-    deal(&mut lower, &mut upper, goal, page, 0, i);
-    deal_one(&mut lower, &mut upper, goal, key, value);
-    deal(&mut lower, &mut upper, goal, page, i, end);
+    let (lower, upper) = share(page, i, key, value, page, i, goal);
     let sep = divider(&lower, &upper);
     *page = lower;
     Some((sep, upper))
+}
+
+/// Deals the first `i` cells of `a`, the cell `(key, value)` and the cells of `b` from `j` on to two pages, in order.
+/// They are too heavy for one page, and `goal` is half their weight.
+#[total]
+pub(crate) fn share(a: &Page, i: usize, key: &[u8], value: &[u8], b: &Page, j: usize, goal: usize) -> (Page, Page)
+    requires {
+        (i ≤ length a.now) × (j ≤ length b.now) × specs.page.Modest a.now × specs.page.Modest b.now
+          × specs.leaf.Small key.now value.now
+          × (goal ≡ specs.page.weight (specs.leaf.around a.now i (key.now, value.now) b.now j) / 2)
+          × specs.leaf.TwoPages (specs.leaf.around a.now i (key.now, value.now) b.now j)
+    }
+    ensures all { result.0 ++ result.1 ≡ specs.leaf.around a.now i (key.now, value.now) b.now j }
+    ensures heavy { specs.leaf.Heavy result.0 result.1 }
+{
+    let mut lower = Page::new();
+    let mut upper = Page::new();
+    deal(&mut lower, &mut upper, goal, a, 0, i);
+    deal_one(&mut lower, &mut upper, goal, key, value);
+    deal(&mut lower, &mut upper, goal, b, j, b.len());
+    (lower, upper)
 }
 
 /// A separator for two pages, one after the other: the shortest string above the first one's last key and at most the

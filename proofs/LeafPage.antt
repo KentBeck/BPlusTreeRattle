@@ -14,7 +14,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use
     Above, AllBelow, Ascending, Below, find, grown, keys_of, put, shrunk, without
-from Rattle.bplustree.specs.Leaf use both, Dealt, Divides, Halved, Parted, Sits, SmallSep
+from Rattle.bplustree.specs.Leaf use around, both, Dealt, Divides, Halved, Parted, Sits, SmallSep
 from Rattle.bplustree.specs.Page use Fits, HDR, LARGEST, Modest, PAGE, insert_at, key_of_cell, page_fill, remove_at, run, value_of_cell, weight
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
 from Rattle.bplustree.crate.proofs.Cells use
@@ -67,9 +67,12 @@ from Rattle.bplustree.crate.needs use
     leaf-deal-loop-k-init-goal,
     leaf-deal-deal_one-requires-goal,
     leaf-deal-loop-k-preserved-goal,
-    leaf-place-deal-requires-goal,
-    leaf-place-deal_one-requires-goal,
-    leaf-place-deal-2-requires-goal,
+    leaf-share-deal-requires-goal,
+    leaf-share-deal_one-requires-goal,
+    leaf-share-deal-2-requires-goal,
+    leaf-share-returns-clause-all-goal,
+    leaf-share-returns-clause-heavy-goal,
+    leaf-place-share-lower-requires-goal,
     leaf-place-divider-sep-requires-goal,
     leaf-place-returns-clause-all-goal,
     leaf-place-returns-clause-halves-goal
@@ -244,7 +247,7 @@ weight-cut (suc _) [] = omega
 weight-cut (suc k) (_ ∷ cs) = omega only (weight-cut k cs)
 
 -- What `place` splits: the page's cells with the new one in its place.
-place-weight : (cs : Cells) (i : ℕ) (key value : Key) → (Fits cs key value → ⊥)
+pub place-weight : (cs : Cells) (i : ℕ) (key value : Key) → (Fits cs key value → ⊥)
     → PAGE < HDR + weight (insert_at cs i (key, value))
 place-weight cs i key value full =
   elim (nat-split (HDR + weight cs + (6 + length key + length value)) PAGE) [
@@ -252,142 +255,132 @@ place-weight cs i key value full =
     | inr over ↦ omega only (over, weight-insert i cs (key, value))
   ]
 
-pub leaf-place-deal-requires {𝓁} : leaf-place-deal-requires-goal {𝓁}
-leaf-place-deal-requires known =
-  let q = known.requires in
-  let cs = known.args.page.old in
-  let i = known.args.i in
-  let key = known.args.key.now in
-  let value = known.args.value.now in
-  let full : (Fits cs key value → ⊥) × (known.borrow-insert.new ≡ cs) = elim known.insert.ensures.value [
-        | inl did ↦ absurd (grind (did.0, known.if-insert.is))
-        | inr did ↦ (did.1, did.2)
-      ] in
-  let same : weight known.borrow-insert.new ≡ weight cs = ap weight full.1 in
-  let all = weight-insert i cs (key, value) in
-  let goal : known.goal.result ≡ weight (insert_at cs i (key, value)) / 2 =
-        grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all) in
-  let most : HDR + weight cs ≤ PAGE = omega only (known.used.ensures.value, same) in
-  let wl = ap weight known.new-lower.ensures.value in
-  let wr = ap weight known.new-upper.ensures.value in
-  let from : run known.borrow-insert.new 0 i ≡ take i cs = ap (λ l. take i l) full.1 in
-  (omega, subst⁻¹ (λ l. i ≤ length l) full.1 q.0, subst⁻¹ Modest full.1 q.1,
-   (omega only wl, inl known.new-upper.ensures.value), omega only (goal, all, most, q.2),
-   omega only (wl, wr, ap weight from, weight-cut i cs, most))
+pub around-weight : (a : Cells) (i : ℕ) (e : Key × Key) (b : Cells) (j : ℕ)
+    → weight (around a i e b j) ≡ weight (take i a) + (6 + length e.0 + length e.1) + weight (drop j b)
+around-weight a i e b j = omega only (weight-app (take i a) (e ∷ drop j b))
 
-pub leaf-place-deal_one-requires {𝓁} : leaf-place-deal_one-requires-goal {𝓁}
-leaf-place-deal_one-requires known =
-  let q = known.requires in
-  let cs = known.args.page.old in
-  let i = known.args.i in
-  let key = known.args.key.now in
-  let value = known.args.value.now in
-  let full : (Fits cs key value → ⊥) × (known.borrow-insert.new ≡ cs) = elim known.insert.ensures.value [
-        | inl did ↦ absurd (grind (did.0, known.if-insert.is))
-        | inr did ↦ (did.1, did.2)
-      ] in
-  let same : weight known.borrow-insert.new ≡ weight cs = ap weight full.1 in
-  let all = weight-insert i cs (key, value) in
-  let goal : known.goal.result ≡ weight (insert_at cs i (key, value)) / 2 =
-        grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all) in
-  let most : HDR + weight cs ≤ PAGE = omega only (known.used.ensures.value, same) in
-  let wl = ap weight known.new-lower.ensures.value in
-  let wr = ap weight known.new-upper.ensures.value in
-  let from : run known.borrow-insert.new 0 i ≡ take i cs = ap (λ l. take i l) full.1 in
-  let d1 = known.deal.ensures in
-  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i cs =
-        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value, from) in
-  let w1 : weight known.borrow-deal.new + weight known.borrow-deal-2.new ≡ weight (take i cs) =
-        sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
-  let cut : weight (take i cs) + weight (drop i cs) ≡ weight cs = weight-cut i cs in
-  (q.2, d1.dealt, omega only (goal, all, most, q.2),
-   omega only (w1, cut, goal, all, place-weight cs i key value full.0, most, q.2))
+part-atmost : (i : ℕ) (cs : Cells) → weight (take i cs) ≤ weight cs
+part-atmost i cs = omega only (weight-cut i cs)
 
-pub leaf-place-deal-2-requires {𝓁} : leaf-place-deal-2-requires-goal {𝓁}
-leaf-place-deal-2-requires known =
+pub leaf-share-deal-requires {𝓁} : leaf-share-deal-requires-goal {𝓁}
+leaf-share-deal-requires known =
   let q = known.requires in
-  let cs = known.args.page.old in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
   let i = known.args.i in
-  let key = known.args.key.now in
-  let value = known.args.value.now in
-  let full : (Fits cs key value → ⊥) × (known.borrow-insert.new ≡ cs) = elim known.insert.ensures.value [
-        | inl did ↦ absurd (grind (did.0, known.if-insert.is))
-        | inr did ↦ (did.1, did.2)
-      ] in
-  let same : weight known.borrow-insert.new ≡ weight cs = ap weight full.1 in
-  let all = weight-insert i cs (key, value) in
-  let goal : known.goal.result ≡ weight (insert_at cs i (key, value)) / 2 =
-        grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all) in
-  let most : HDR + weight cs ≤ PAGE = omega only (known.used.ensures.value, same) in
+  let j = known.args.j in
+  let e : Key × Key = (known.args.key.now, known.args.value.now) in
+  let w = around-weight a i e b j in
   let wl = ap weight known.new-lower.ensures.value in
   let wr = ap weight known.new-upper.ensures.value in
-  let from : run known.borrow-insert.new 0 i ≡ take i cs = ap (λ l. take i l) full.1 in
+  (omega, q.0, q.2, (omega only wl, inl known.new-upper.ensures.value), omega only (q.5, q.6),
+   omega only (wl, wr, w, q.5, q.6))
+
+pub leaf-share-deal_one-requires {𝓁} : leaf-share-deal_one-requires-goal {𝓁}
+leaf-share-deal_one-requires known =
+  let q = known.requires in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.args.i in
+  let j = known.args.j in
+  let e : Key × Key = (known.args.key.now, known.args.value.now) in
+  let w = around-weight a i e b j in
+  let wl = ap weight known.new-lower.ensures.value in
+  let wr = ap weight known.new-upper.ensures.value in
   let d1 = known.deal.ensures in
-  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i cs =
-        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value, from) in
-  let w1 : weight known.borrow-deal.new + weight known.borrow-deal-2.new ≡ weight (take i cs) =
-        sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
-  let cut : weight (take i cs) + weight (drop i cs) ≡ weight cs = weight-cut i cs in
+  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i a =
+        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value) in
+  let w1 = sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
+  (q.4, d1.dealt, omega only (q.5, q.6), omega only (w1, w, q.5, q.6))
+
+pub leaf-share-deal-2-requires {𝓁} : leaf-share-deal-2-requires-goal {𝓁}
+leaf-share-deal-2-requires known =
+  let q = known.requires in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.args.i in
+  let j = known.args.j in
+  let e : Key × Key = (known.args.key.now, known.args.value.now) in
+  let w = around-weight a i e b j in
+  let wl = ap weight known.new-lower.ensures.value in
+  let wr = ap weight known.new-upper.ensures.value in
+  let d1 = known.deal.ensures in
+  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i a =
+        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value) in
+  let w1 = sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
   let d2 = known.deal_one.ensures in
-  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i cs ++ (key, value) ∷ [] =
-        d2.all ∙ ap (λ l. l ++ (key, value) ∷ []) l1 in
-  let w2 : weight known.borrow-deal_one.new + weight known.borrow-deal_one-2.new
-        ≡ weight (take i cs) + (6 + length key + length value) =
-        sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
-          ∙ weight-snoc (take i cs) (key, value) in
-  let end : known.len-end.result ≡ length cs = known.len-end.ensures.value ∙ ap (λ l. length l) full.1 in
-  let rest : run known.borrow-insert.new i known.len-end.result ≡ drop i cs =
-        ap (λ l. run l i known.len-end.result) full.1 ∙ ap (λ n. drop i (take n cs)) end ∙ ap (λ l. drop i l) (take-whole cs) in
-  (subst⁻¹ (λ n. i ≤ n) end q.0, subst⁻¹ (λ l. known.len-end.result ≤ length l) full.1 (omega only end),
-   subst⁻¹ Modest full.1 q.1, d2.dealt, omega only (goal, all, most, q.2),
-   omega only (w2, cut, ap weight rest, goal, all, place-weight cs i key value full.0, most, q.2))
+  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i a ++ e ∷ [] =
+        d2.all ∙ ap (λ l. l ++ e ∷ []) l1 in
+  let w2 = sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
+        ∙ weight-snoc (take i a) e in
+  let rest : run b j known.len.result ≡ drop j b =
+        ap (λ n. drop j (take n b)) known.len.ensures.value ∙ ap (λ l. drop j l) (take-whole b) in
+  (subst⁻¹ (λ n. j ≤ n) known.len.ensures.value q.1, omega only known.len.ensures.value, q.3, d2.dealt,
+   omega only (q.5, q.6), omega only (w2, ap weight rest, w, q.5, q.6))
 
-pub leaf-place-divider-sep-requires {𝓁} : leaf-place-divider-sep-requires-goal {𝓁}
-leaf-place-divider-sep-requires known =
+pub leaf-share-returns-clause-all {𝓁} : leaf-share-returns-clause-all-goal {𝓁}
+leaf-share-returns-clause-all known =
   let q = known.requires in
-  let cs = known.args.page.old in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
   let i = known.args.i in
-  let key = known.args.key.now in
-  let value = known.args.value.now in
-  let full : (Fits cs key value → ⊥) × (known.borrow-insert.new ≡ cs) = elim known.insert.ensures.value [
-        | inl did ↦ absurd (grind (did.0, known.if-insert.is))
-        | inr did ↦ (did.1, did.2)
-      ] in
-  let same : weight known.borrow-insert.new ≡ weight cs = ap weight full.1 in
-  let all = weight-insert i cs (key, value) in
-  let goal : known.goal.result ≡ weight (insert_at cs i (key, value)) / 2 =
-        grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all) in
-  let most : HDR + weight cs ≤ PAGE = omega only (known.used.ensures.value, same) in
+  let j = known.args.j in
+  let e : Key × Key = (known.args.key.now, known.args.value.now) in
+  let w = around-weight a i e b j in
   let wl = ap weight known.new-lower.ensures.value in
   let wr = ap weight known.new-upper.ensures.value in
-  let from : run known.borrow-insert.new 0 i ≡ take i cs = ap (λ l. take i l) full.1 in
   let d1 = known.deal.ensures in
-  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i cs =
-        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value, from) in
-  let w1 : weight known.borrow-deal.new + weight known.borrow-deal-2.new ≡ weight (take i cs) =
-        sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
-  let cut : weight (take i cs) + weight (drop i cs) ≡ weight cs = weight-cut i cs in
+  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i a =
+        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value) in
+  let w1 = sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
   let d2 = known.deal_one.ensures in
-  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i cs ++ (key, value) ∷ [] =
-        d2.all ∙ ap (λ l. l ++ (key, value) ∷ []) l1 in
-  let w2 : weight known.borrow-deal_one.new + weight known.borrow-deal_one-2.new
-        ≡ weight (take i cs) + (6 + length key + length value) =
-        sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
-          ∙ weight-snoc (take i cs) (key, value) in
-  let end : known.len-end.result ≡ length cs = known.len-end.ensures.value ∙ ap (λ l. length l) full.1 in
-  let rest : run known.borrow-insert.new i known.len-end.result ≡ drop i cs =
-        ap (λ l. run l i known.len-end.result) full.1 ∙ ap (λ n. drop i (take n cs)) end ∙ ap (λ l. drop i l) (take-whole cs) in
+  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i a ++ e ∷ [] =
+        d2.all ∙ ap (λ l. l ++ e ∷ []) l1 in
+  let w2 = sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
+        ∙ weight-snoc (take i a) e in
+  let rest : run b j known.len.result ≡ drop j b =
+        ap (λ n. drop j (take n b)) known.len.ensures.value ∙ ap (λ l. drop j l) (take-whole b) in
   let d3 = known.deal-2.ensures in
-  let l3 : known.borrow-deal-3.new ++ known.borrow-deal-4.new ≡ insert_at cs i (key, value) =
+  let l3 : known.borrow-deal-3.new ++ known.borrow-deal-4.new ≡ around a i e b j =
         d3.all ∙ grind (l2, rest, append_assoc) in
-  let h = dealt-halves known.borrow-deal-3.new known.borrow-deal-4.new (insert_at cs i (key, value)) l3
-        (subst (λ n. Dealt n known.borrow-deal-3.new known.borrow-deal-4.new) goal d3.dealt)
-        (place-weight cs i key value full.0) in
-  (heavy-some known.borrow-deal-3.new (omega only h.0), h.2)
+  l3
 
-pub leaf-place-returns-clause-all {𝓁} : leaf-place-returns-clause-all-goal {𝓁}
-leaf-place-returns-clause-all known =
+pub leaf-share-returns-clause-heavy {𝓁} : leaf-share-returns-clause-heavy-goal {𝓁}
+leaf-share-returns-clause-heavy known =
   let q = known.requires in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let i = known.args.i in
+  let j = known.args.j in
+  let e : Key × Key = (known.args.key.now, known.args.value.now) in
+  let w = around-weight a i e b j in
+  let wl = ap weight known.new-lower.ensures.value in
+  let wr = ap weight known.new-upper.ensures.value in
+  let d1 = known.deal.ensures in
+  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i a =
+        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value) in
+  let w1 = sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
+  let d2 = known.deal_one.ensures in
+  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i a ++ e ∷ [] =
+        d2.all ∙ ap (λ l. l ++ e ∷ []) l1 in
+  let w2 = sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
+        ∙ weight-snoc (take i a) e in
+  let rest : run b j known.len.result ≡ drop j b =
+        ap (λ n. drop j (take n b)) known.len.ensures.value ∙ ap (λ l. drop j l) (take-whole b) in
+  let d3 = known.deal-2.ensures in
+  let l3 : known.borrow-deal-3.new ++ known.borrow-deal-4.new ≡ around a i e b j =
+        d3.all ∙ grind (l2, rest, append_assoc) in
+  let lo = known.borrow-deal-3.new in
+  let hi = known.borrow-deal-4.new in
+  let total = sym (weight-app lo hi) ∙ ap weight l3 in
+  let half : known.args.goal ≤ weight lo = elim d3.dealt.1 [
+        | inl none ↦ absurd (omega only (total, ap weight none, d3.dealt.0, q.5, q.6))
+        | inr le ↦ le
+      ] in
+  (omega only (half, q.5, q.6), omega only (total, d3.dealt.0, q.5, q.6))
+
+pub leaf-place-share-lower-requires {𝓁} : leaf-place-share-lower-requires-goal {𝓁}
+leaf-place-share-lower-requires known =
   let cs = known.args.page.old in
   let i = known.args.i in
   let key = known.args.key.now in
@@ -396,81 +389,17 @@ leaf-place-returns-clause-all known =
         | inl did ↦ absurd (grind (did.0, known.if-insert.is))
         | inr did ↦ (did.1, did.2)
       ] in
-  let same : weight known.borrow-insert.new ≡ weight cs = ap weight full.1 in
-  let all = weight-insert i cs (key, value) in
-  let goal : known.goal.result ≡ weight (insert_at cs i (key, value)) / 2 =
-        grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all) in
-  let most : HDR + weight cs ≤ PAGE = omega only (known.used.ensures.value, same) in
-  let wl = ap weight known.new-lower.ensures.value in
-  let wr = ap weight known.new-upper.ensures.value in
-  let from : run known.borrow-insert.new 0 i ≡ take i cs = ap (λ l. take i l) full.1 in
-  let d1 = known.deal.ensures in
-  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i cs =
-        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value, from) in
-  let w1 : weight known.borrow-deal.new + weight known.borrow-deal-2.new ≡ weight (take i cs) =
-        sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
-  let cut : weight (take i cs) + weight (drop i cs) ≡ weight cs = weight-cut i cs in
-  let d2 = known.deal_one.ensures in
-  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i cs ++ (key, value) ∷ [] =
-        d2.all ∙ ap (λ l. l ++ (key, value) ∷ []) l1 in
-  let w2 : weight known.borrow-deal_one.new + weight known.borrow-deal_one-2.new
-        ≡ weight (take i cs) + (6 + length key + length value) =
-        sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
-          ∙ weight-snoc (take i cs) (key, value) in
-  let end : known.len-end.result ≡ length cs = known.len-end.ensures.value ∙ ap (λ l. length l) full.1 in
-  let rest : run known.borrow-insert.new i known.len-end.result ≡ drop i cs =
-        ap (λ l. run l i known.len-end.result) full.1 ∙ ap (λ n. drop i (take n cs)) end ∙ ap (λ l. drop i l) (take-whole cs) in
-  let d3 = known.deal-2.ensures in
-  let l3 : known.borrow-deal-3.new ++ known.borrow-deal-4.new ≡ insert_at cs i (key, value) =
-        d3.all ∙ grind (l2, rest, append_assoc) in
-  let h = dealt-halves known.borrow-deal-3.new known.borrow-deal-4.new (insert_at cs i (key, value)) l3
-        (subst (λ n. Dealt n known.borrow-deal-3.new known.borrow-deal-4.new) goal d3.dealt)
-        (place-weight cs i key value full.0) in
-  ap (λ l. l ++ known.borrow-deal-4.new) known.end-page ∙ l3
-
-pub leaf-place-returns-clause-halves {𝓁} : leaf-place-returns-clause-halves-goal {𝓁}
-leaf-place-returns-clause-halves known =
   let q = known.requires in
-  let cs = known.args.page.old in
-  let i = known.args.i in
-  let key = known.args.key.now in
-  let value = known.args.value.now in
-  let full : (Fits cs key value → ⊥) × (known.borrow-insert.new ≡ cs) = elim known.insert.ensures.value [
-        | inl did ↦ absurd (grind (did.0, known.if-insert.is))
-        | inr did ↦ (did.1, did.2)
-      ] in
   let same : weight known.borrow-insert.new ≡ weight cs = ap weight full.1 in
   let all = weight-insert i cs (key, value) in
-  let goal : known.goal.result ≡ weight (insert_at cs i (key, value)) / 2 =
-        grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all) in
   let most : HDR + weight cs ≤ PAGE = omega only (known.used.ensures.value, same) in
-  let wl = ap weight known.new-lower.ensures.value in
-  let wr = ap weight known.new-upper.ensures.value in
-  let from : run known.borrow-insert.new 0 i ≡ take i cs = ap (λ l. take i l) full.1 in
-  let d1 = known.deal.ensures in
-  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i cs =
-        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value, from) in
-  let w1 : weight known.borrow-deal.new + weight known.borrow-deal-2.new ≡ weight (take i cs) =
-        sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
-  let cut : weight (take i cs) + weight (drop i cs) ≡ weight cs = weight-cut i cs in
-  let d2 = known.deal_one.ensures in
-  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i cs ++ (key, value) ∷ [] =
-        d2.all ∙ ap (λ l. l ++ (key, value) ∷ []) l1 in
-  let w2 : weight known.borrow-deal_one.new + weight known.borrow-deal_one-2.new
-        ≡ weight (take i cs) + (6 + length key + length value) =
-        sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
-          ∙ weight-snoc (take i cs) (key, value) in
-  let end : known.len-end.result ≡ length cs = known.len-end.ensures.value ∙ ap (λ l. length l) full.1 in
-  let rest : run known.borrow-insert.new i known.len-end.result ≡ drop i cs =
-        ap (λ l. run l i known.len-end.result) full.1 ∙ ap (λ n. drop i (take n cs)) end ∙ ap (λ l. drop i l) (take-whole cs) in
-  let d3 = known.deal-2.ensures in
-  let l3 : known.borrow-deal-3.new ++ known.borrow-deal-4.new ≡ insert_at cs i (key, value) =
-        d3.all ∙ grind (l2, rest, append_assoc) in
-  let h = dealt-halves known.borrow-deal-3.new known.borrow-deal-4.new (insert_at cs i (key, value)) l3
-        (subst (λ n. Dealt n known.borrow-deal-3.new known.borrow-deal-4.new) goal d3.dealt)
-        (place-weight cs i key value full.0) in
-  (subst⁻¹ (λ l. page_fill.low ≤ weight l) known.end-page h.0, h.1,
-   subst⁻¹ (λ l. Divides l known.borrow-deal-4.new known.divider-sep.result) known.end-page known.divider-sep.ensures.value)
+  let w : weight (around known.borrow-insert.new i (key, value) known.borrow-insert.new i)
+        ≡ weight (insert_at cs i (key, value)) = ap (λ c. weight (around c i (key, value) c i)) full.1 in
+  let over = place-weight cs i key value full.0 in
+  (subst⁻¹ (λ l. i ≤ length l) full.1 q.0, subst⁻¹ (λ l. i ≤ length l) full.1 q.0, subst⁻¹ Modest full.1 q.1,
+   subst⁻¹ Modest full.1 q.1, q.2,
+   grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all, w),
+   (omega only (over, w), omega only (all, w, most, q.2)))
 
 -- ---- Reading and changing a leaf
 
@@ -1487,53 +1416,6 @@ leaf-impl-Leaf-absorb-returns-clause-small known =
   let small = modest-parts lo hi (subst⁻¹ Modest l2 modest) in
   small-sep known.divider-sep.result lo hi small.1 h.2 known.divider-sep.ensures.value
 
-pub leaf-place-returns-clause-small {𝓁} : leaf-place-returns-clause-small-goal {𝓁}
-leaf-place-returns-clause-small known =
-  let q = known.requires in
-  let cs = known.args.page.old in
-  let i = known.args.i in
-  let key = known.args.key.now in
-  let value = known.args.value.now in
-  let full : (Fits cs key value → ⊥) × (known.borrow-insert.new ≡ cs) = elim known.insert.ensures.value [
-        | inl did ↦ absurd (grind (did.0, known.if-insert.is))
-        | inr did ↦ (did.1, did.2)
-      ] in
-  let same : weight known.borrow-insert.new ≡ weight cs = ap weight full.1 in
-  let all = weight-insert i cs (key, value) in
-  let goal : known.goal.result ≡ weight (insert_at cs i (key, value)) / 2 =
-        grind (known.goal.is, known.used.ensures.value.0, same, known.len.ensures.value, known.len-2.ensures.value, all) in
-  let most : HDR + weight cs ≤ PAGE = omega only (known.used.ensures.value, same) in
-  let wl = ap weight known.new-lower.ensures.value in
-  let wr = ap weight known.new-upper.ensures.value in
-  let from : run known.borrow-insert.new 0 i ≡ take i cs = ap (λ l. take i l) full.1 in
-  let d1 = known.deal.ensures in
-  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ take i cs =
-        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value, from) in
-  let w1 : weight known.borrow-deal.new + weight known.borrow-deal-2.new ≡ weight (take i cs) =
-        sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
-  let cut : weight (take i cs) + weight (drop i cs) ≡ weight cs = weight-cut i cs in
-  let d2 = known.deal_one.ensures in
-  let l2 : known.borrow-deal_one.new ++ known.borrow-deal_one-2.new ≡ take i cs ++ (key, value) ∷ [] =
-        d2.all ∙ ap (λ l. l ++ (key, value) ∷ []) l1 in
-  let w2 : weight known.borrow-deal_one.new + weight known.borrow-deal_one-2.new
-        ≡ weight (take i cs) + (6 + length key + length value) =
-        sym (weight-app known.borrow-deal_one.new known.borrow-deal_one-2.new) ∙ ap weight l2
-          ∙ weight-snoc (take i cs) (key, value) in
-  let end : known.len-end.result ≡ length cs = known.len-end.ensures.value ∙ ap (λ l. length l) full.1 in
-  let rest : run known.borrow-insert.new i known.len-end.result ≡ drop i cs =
-        ap (λ l. run l i known.len-end.result) full.1 ∙ ap (λ n. drop i (take n cs)) end ∙ ap (λ l. drop i l) (take-whole cs) in
-  let d3 = known.deal-2.ensures in
-  let l3 : known.borrow-deal-3.new ++ known.borrow-deal-4.new ≡ insert_at cs i (key, value) =
-        d3.all ∙ grind (l2, rest, append_assoc) in
-  let h = dealt-halves known.borrow-deal-3.new known.borrow-deal-4.new (insert_at cs i (key, value)) l3
-        (subst (λ n. Dealt n known.borrow-deal-3.new known.borrow-deal-4.new) goal d3.dealt)
-        (place-weight cs i key value full.0) in
-  let modest : Modest (insert_at cs i (key, value)) =
-        modest-join (take i cs) ((key, value) ∷ drop i cs) (modest-take i cs q.1) (q.2, modest-drop i cs q.1) in
-  let small = modest-parts known.borrow-deal-3.new known.borrow-deal-4.new (subst⁻¹ Modest l3 modest) in
-  small-sep known.divider-sep.result known.borrow-deal-3.new known.borrow-deal-4.new small.1 h.2
-    known.divider-sep.ensures.value
-
 pub leaf-impl-Leaf-insert-returns-clause-small {𝓁} : leaf-impl-Leaf-insert-returns-clause-small-goal {𝓁}
 leaf-impl-Leaf-insert-returns-clause-small known =
   elim known.match-place.branch [
@@ -1548,3 +1430,22 @@ leaf-divider-returns known =
   let is : known.shortest.result.now ≡ known.to_vec.result =
         sym (equal_clones known.shortest.result.now known.to_vec.result known.to_vec.ensures.value) in
   sym is ∙ grind (known.shortest.ensures.value, known.key.ensures.value, known.key-2.ensures.value, known.len.ensures.value)
+
+pub leaf-place-returns-clause-small {𝓁} : leaf-place-returns-clause-small-goal {𝓁}
+leaf-place-returns-clause-small known =
+  let cs = known.args.page.old in
+  let i = known.args.i in
+  let key = known.args.key.now in
+  let value = known.args.value.now in
+  let full : (Fits cs key value → ⊥) × (known.borrow-insert.new ≡ cs) = elim known.insert.ensures.value [
+        | inl did ↦ absurd (grind (did.0, known.if-insert.is))
+        | inr did ↦ (did.1, did.2)
+      ] in
+  let all : known.share-lower.result.0 ++ known.share-lower.result.1 ≡ insert_at cs i (key, value) =
+        known.share-lower.ensures.all ∙ ap (λ c. around c i (key, value) c i) full.1 in
+  let q = known.requires in
+  let modest : Modest (insert_at cs i (key, value)) =
+        modest-join (take i cs) ((key, value) ∷ drop i cs) (modest-take i cs q.1) (q.2, modest-drop i cs q.1) in
+  let parts = modest-parts known.share-lower.result.0 known.share-lower.result.1 (subst⁻¹ Modest all modest) in
+  small-sep known.divider-sep.result known.share-lower.result.0 known.share-lower.result.1 parts.1
+    (heavy-some known.share-lower.result.1 (omega only known.share-lower.ensures.heavy.1)) known.divider-sep.ensures.value

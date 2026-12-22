@@ -1,0 +1,178 @@
+//! A branch's separators in one page. Each is a cell with an empty value. Contracts see the list of separators.
+
+use core::marker::Model;
+use crate::leaf::share;
+use crate::page::{HDR, PAGE, Page};
+
+ghost {
+    from native.List use get_elem?
+};
+
+#[derive(Drop)]
+pub(crate) struct Seps {
+    page: Page,
+    ghost plain: { specs.seps.Plain page },
+    ghost modest: { specs.page.Modest page },
+}
+
+impl Model for Seps {
+    ghost Value = { List (List ℕ) };
+    ghost Seps = { λ page. specs.bytes.keys page };
+}
+
+impl Seps {
+    /// One separator.
+    #[total]
+    pub(crate) fn of(sep: &[u8]) -> Seps
+        requires { specs.leaf.Small sep.now [] }
+        ensures { result ≡ sep.now ∷ [] }
+    {
+        let mut page = Page::new();
+        page.insert(0, sep, &[]);
+        Seps { page }
+    }
+
+    #[total]
+    pub(crate) fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.page.len()
+    }
+
+    /// The bytes the separators take.
+    #[total]
+    pub(crate) fn weight(&self) -> usize
+        ensures { result ≡ specs.seps.weight self.now }
+    {
+        self.page.used() - HDR
+    }
+
+    /// The child where `key` goes: how many separators are at or below it.
+    #[total]
+    pub(crate) fn route(&self, key: &[u8]) -> usize
+        requires { specs.Rising self.now }
+        ensures { specs.RoutesTo key.now self.now result }
+    {
+        self.page.route(key)
+    }
+
+    /// Takes out separator `i`.
+    #[total]
+    pub(crate) fn remove(&mut self, i: usize) -> Vec<u8>
+        requires { i < length self.old }
+        ensures takes { get_elem? self.old i ≡ Some result }
+        ensures leaves { self.new ≡ specs.page.remove_at self.old i }
+        ensures small { specs.leaf.Small result [] }
+    {
+        let sep = self.page.key(i).to_vec();
+        self.page.remove(i);
+        sep
+    }
+
+    /// Puts `sep` at position `i`. If the page can't hold it, splits the separators at half their weight, and returns
+    /// the one in the middle and those after it.
+    #[total]
+    pub(crate) fn insert(&mut self, i: usize, sep: &[u8]) -> Option<(Vec<u8>, Seps)>
+        requires { (i ≤ length self.old) × specs.leaf.Small sep.now [] }
+        ensures all { specs.seps.whole self.new result ≡ specs.page.insert_at self.old i sep.now }
+        ensures halves { specs.seps.Halved self.new result }
+    {
+        if self.page.insert(i, sep, &[]) {
+            return None;
+        }
+        let goal = (self.page.used() - HDR + 6 + sep.len()) / 2;
+        let (mut lower, upper) = share(&self.page, i, sep, &[], &self.page, i, goal);
+        let middle = pop(&mut lower);
+        self.page = lower;
+        Some((middle, Seps { page: upper }))
+    }
+
+    /// Puts `sep` and `right`'s separators after its own; one of the two must be light. If one page can't hold them all,
+    /// splits them as `insert` does.
+    #[total]
+    pub(crate) fn merge(&mut self, sep: &[u8], right: &Seps) -> Option<(Vec<u8>, Seps)>
+        requires {
+            specs.leaf.Small sep.now [] × specs.OneLight (specs.seps.weight self.old) (specs.seps.weight right.now)
+        }
+        ensures all { specs.seps.whole self.new result ≡ self.old ++ sep.now ∷ right.now }
+        ensures halves { specs.seps.Halved self.new result }
+    {
+        let end = self.page.len();
+        let total = self.page.used() - HDR + 6 + sep.len() + (right.page.used() - HDR);
+        if HDR + total <= PAGE {
+            self.page.insert(end, sep, &[]);
+            self.page.append(&right.page, 0, right.page.len());
+            return None;
+        }
+        let (mut lower, upper) = share(&self.page, end, sep, &[], &right.page, 0, total / 2);
+        let middle = pop(&mut lower);
+        self.page = lower;
+        Some((middle, Seps { page: upper }))
+    }
+}
+
+/// Takes out the last cell, and returns its key.
+#[total]
+fn pop(page: &mut Page) -> Vec<u8>
+    requires { (0 < length page.old) × specs.seps.Plain page.old }
+    ensures { page.old ≡ page.new ++ (result, []) ∷ [] }
+{
+    let last = page.len() - 1;
+    let key = page.key(last).to_vec();
+    page.remove(last);
+    key
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_and_removes() {
+        let mut seps = Seps::of(b"d");
+        assert!(seps.insert(0, b"b").is_none());
+        assert!(seps.insert(2, b"f").is_none());
+        assert!(seps.len() == 3 && seps.weight() == 21);
+        assert!(seps.route(b"a") == 0);
+        assert!(seps.route(b"b") == 1);
+        assert!(seps.route(b"e") == 2);
+        assert!(seps.route(b"z") == 3);
+        assert!(seps.remove(1).as_slice() == b"d");
+        assert!(seps.route(b"e") == 1);
+    }
+
+    #[test]
+    fn a_full_page_splits_around_the_middle() {
+        let mut seps = Seps::of(b"a");
+        let mut n: u8 = 1;
+        while n < 5 {
+            let long = [b'a' + n; 900];
+            let end = seps.len();
+            assert!(seps.insert(end, &long).is_none());
+            n += 1;
+        }
+        // 3631 bytes. The longest that fits a cell doesn't fit the page.
+        let long = [b'z'; 1014];
+        let end = seps.len();
+        let split = seps.insert(end, &long);
+        assert!(split.is_some_and(|(middle, upper)| middle.as_slice() == &[b'd'; 900] && upper.len() == 2));
+        assert!(seps.len() == 3 && seps.weight() == 1819);
+    }
+
+    #[test]
+    fn merging_joins_or_splits_again() {
+        let mut left = Seps::of(b"a");
+        let mut right = Seps::of(b"m");
+        assert!(left.merge(b"g", &right).is_none());
+        assert!(left.len() == 3);
+        let mut n: usize = 0;
+        while n < 4 {
+            let long = [b'n'; 1000];
+            assert!(right.len() == n + 1);
+            assert!(right.insert(1, &long).is_none());
+            n += 1;
+        }
+        let split = left.merge(&[b'h'; 1000], &right);
+        assert!(left.weight() >= 1024 && split.is_some_and(|(_, upper)| upper.weight() >= 1024));
+    }
+}

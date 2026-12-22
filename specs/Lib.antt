@@ -2,6 +2,7 @@ pub mod Keyed
 pub mod Bytes
 pub mod Page
 pub mod Leaf
+pub mod Seps
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
@@ -15,6 +16,7 @@ pub use Rattle.core.specs.Traits.Iterator as iter
 pub use Rattle.bplustree.specs.Page as page
 pub use Rattle.bplustree.specs.Bytes as bytes
 pub use Rattle.bplustree.specs.Leaf as leaf
+pub use Rattle.bplustree.specs.Seps as seps
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Page use tree_fill
 from Rattle.bplustree.specs.Keyed use

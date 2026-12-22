@@ -13,6 +13,7 @@ from Rattle.bplustree.specs.Keyed use Above, AtMost, Ascending, StartsAbove, key
 from Rattle.bplustree.specs.Page use
     HDR, PAGE, WellFormed, cell_size, cells_from, count_of, key_at, key_of_cell, klen_at, slot_at, value_at, value_of_cell,
     vlen_at
+from Rattle.bplustree.crate.proofs.SortedK use rising-above-drop, rising-atmost-take
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
 from Rattle.bplustree.crate.proofs.Page use above-elem, drop-all, key-cells-from, keys-elem, length-keys, slot-ok
 from Rattle.bplustree.crate.proofs.PageInsert use between-bytes, cell-in, count-cells
@@ -38,29 +39,6 @@ abbrev Key : Type 0
 Key = List ℕ
 
 -- ---- Routing
-
--- If key `m` is at most `key`, so is every key up to it.
-pub asc-atmost-take : (ks : List Key) (m : ℕ) (x key : Key) → Ascending bytes_keys ks → get_elem? ks m ≡ Some x
-    → bytes_keys.le x key → AtMost bytes_keys key (take (suc m) ks)
-asc-atmost-take [] _ _ _ _ e _ = absurd (grind only e)
-asc-atmost-take (k ∷ _) zero x key _ e le = let kx : k ≡ x = grind only e in (subst⁻¹ (λ y. bytes_keys.le y key) kx le, tt)
-asc-atmost-take (k ∷ ks) (suc m) x key a e le =
-  (bytes_laws.lt-le k key (bytes_laws.lt-le-trans k x key (above-elem k ks m x a.0 e) le),
-   asc-atmost-take ks m x key a.1 e le)
-
-pub above-lower : (a b : Key) (ks : List Key) → bytes_keys.lt a b → Above bytes_keys b ks → Above bytes_keys a ks
-above-lower _ _ [] _ _ = tt
-above-lower a b (_ ∷ ks) ab all = (bytes_laws.lt-trans a b _ ab all.0, above-lower a b ks ab all.1)
-
--- If key `m` is above `key`, so is every key from it on.
-pub asc-above-drop : (ks : List Key) (m : ℕ) (x key : Key) → Ascending bytes_keys ks → get_elem? ks m ≡ Some x
-    → bytes_keys.lt key x → Above bytes_keys key (drop m ks)
-asc-above-drop [] _ _ _ _ e _ = absurd (grind only e)
-asc-above-drop (k ∷ ks) zero x key a e lt =
-  let kx : k ≡ x = grind only e in
-  let kl : bytes_keys.lt key k = subst⁻¹ (bytes_keys.lt key) kx lt in
-  (kl, above-lower key k ks kl a.0)
-asc-above-drop (_ ∷ ks) (suc m) x key a e lt = asc-above-drop ks m x key a.1 e lt
 
 pub starts-above : {k : Key} {ks : List Key} → Above bytes_keys k ks → StartsAbove bytes_keys k ks
 starts-above {ks = []} _ = tt
@@ -108,14 +86,14 @@ page-impl-Page-route-loop-lo-preserved known =
          grind (way.hi-is, known.mid.is, known.loop-lo-test.is, I.1),
          subst⁻¹ (λ n. AtMost bytes_keys key (take n (keys_of cs))) way.lo-is I.2,
          subst⁻¹ (λ n. Above bytes_keys key (drop n (keys_of cs))) way.hi-is
-           (asc-above-drop (keys_of cs) mid x key known.requires at lt))
+           (rising-above-drop bytes_laws (keys_of cs) mid x key known.requires at lt))
     | inr way ↦
         let le : bytes_keys.le x key = grind (way.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value) in
         (grind (way.lo-is, way.hi-is, way.lo.is, known.mid.is, known.loop-lo-test.is),
          grind (way.hi-is, I.1),
          let next : known.if-eq.lo ≡ suc mid = grind (way.lo-is, way.lo.is) in
          subst⁻¹ (λ n. AtMost bytes_keys key (take n (keys_of cs))) next
-           (asc-atmost-take (keys_of cs) mid x key known.requires at le),
+           (rising-atmost-take bytes_laws (keys_of cs) mid x key known.requires at le),
          subst⁻¹ (λ n. Above bytes_keys key (drop n (keys_of cs))) way.hi-is I.3)
   ]
 

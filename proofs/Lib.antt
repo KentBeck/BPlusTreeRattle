@@ -20,6 +20,7 @@ pub mod PageRead
 pub mod PageAppend
 pub mod Cells
 pub mod LeafPage
+pub mod Seps
 pub mod Route
 pub mod Nodes
 pub mod Split

@@ -1,0 +1,24 @@
+-- What the contracts of a branch's separators say. In a page, a separator is a cell with an empty value.
+
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ⊤
+from Rattle.bplustree.specs.Leaf use Small
+from Rattle.bplustree.specs.Page use page_fill, sep_cells, weight as cells_weight
+
+-- Every value is empty.
+abbrev pub Plain : List (List ℕ × List ℕ) → Type 0
+Plain [] = ⊤
+Plain (e ∷ es) = (e.1 ≡ []) × Plain es
+
+-- The bytes some separators take in a page.
+abbrev pub weight : List (List ℕ) → ℕ
+weight seps = cells_weight (sep_cells seps)
+
+-- All the separators of a branch, and of the branch split off it, if any, with the one between them.
+abbrev pub whole : List (List ℕ) → Option (List ℕ × List (List ℕ)) → List (List ℕ)
+whole seps None = seps
+whole seps (Some split) = seps ++ split.0 ∷ split.1
+
+-- If the separators split, both halves weigh enough to stand below a branch, and the middle one fits in a cell.
+abbrev pub Halved : List (List ℕ) → Option (List ℕ × List (List ℕ)) → Type 0
+Halved _ None = ⊤
+Halved seps (Some split) = (page_fill.low ≤ weight seps) × (page_fill.low ≤ weight split.1) × Small split.0 []

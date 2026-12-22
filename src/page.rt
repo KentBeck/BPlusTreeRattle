@@ -264,7 +264,7 @@ impl Page {
     /// In a branch's page, the child where `key` goes: how many keys are at or below it. By halving.
     #[total]
     pub(crate) fn route(&self, key: &[u8]) -> usize
-        requires { specs.bytes.Ascending (specs.bytes.keys self.now) }
+        requires { specs.bytes.Rising (specs.bytes.keys self.now) }
         ensures { specs.bytes.RoutesTo key.now (specs.bytes.keys self.now) result }
     {
         let mut lo = 0;

@@ -6,6 +6,7 @@
 
 mod leaf;
 mod page;
+mod seps;
 
 use core::cmp::Ordering;
 use core::marker::Model;

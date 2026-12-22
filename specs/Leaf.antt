@@ -1,10 +1,10 @@
 -- What a leaf's contracts say. A leaf is its list of entries, (key, value), both byte strings.
 
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ⊤
+    Bool, List, None, Option, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌/◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ⊤
 from Rattle.bplustree.specs.Bytes use bytes_keys, keys, shortest
 from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, find as Kfind, put as Kput, without as Kwithout
-from Rattle.bplustree.specs.Page use LARGEST, key_of_cell, page_fill, weight
+from Rattle.bplustree.specs.Page use HDR, LARGEST, PAGE, key_of_cell, page_fill, weight
 
 abbrev Cells : Type 0
 Cells = List (List ℕ × List ℕ)
@@ -58,3 +58,15 @@ Sits key cells i found =
   Below bytes_keys key (take i (keys cells))
     × (((found ≡ true) × (i < length cells) × (key_of_cell cells i ≡ key))
         ⊎ ((found ≡ false) × (i ≤ length cells) × Above bytes_keys key (drop i (keys cells))))
+
+-- The first `i` of `a`, then `e`, then those of `b` from `j` on.
+abbrev pub around : Cells → ℕ → List ℕ × List ℕ → Cells → ℕ → Cells
+around a i e b j = take i a ++ e ∷ drop j b
+
+-- Too heavy for one page, and light enough that a page holds any run of the cells up to the one that reaches half.
+abbrev pub TwoPages : Cells → Type 0
+TwoPages cells = (PAGE < HDR + weight cells) × (weight cells ≤ 6136)
+
+-- What sharing such cells out leaves: the first page weighs at least what a node must and one more cell.
+abbrev pub Heavy : Cells → Cells → Type 0
+Heavy lower upper = (page_fill.low + LARGEST ≤ weight lower) × (page_fill.low ≤ weight upper)
