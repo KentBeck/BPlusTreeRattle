@@ -1,0 +1,125 @@
+-- The goals of a branch's `remove`: take the key out of the child where it goes, then rebalance that child.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Remove ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bplustree.crate.proofs.BranchK use
+    branch-stays-set, entries-set, entries-set-length, even-set, fenced-find, fenced-length, fenced-rising,
+    fenced-set, fenced-without, find-some-length, short-of, shrunk-swap, stays-at, stays-narrower
+from Rattle.bplustree.crate.proofs.Bytes use bytes_laws as laws, nil-atmost
+from Rattle.bplustree.crate.proofs.CoherenceK use allcoherent-set
+from Rattle.bplustree.crate.proofs.WalkK use coherent-branch
+from Rattle.bplustree.specs use AllCoherent, Coherent, Even, Fenced, Narrower, Short, Stays, branch_node, entries_of
+from Rattle.bplustree.specs.Page use tree_fill
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from RattleGenerated.Prelude use Some, [], length, ◌≡◌
+from native.List use get_elem?, set
+from std.Path use subst, subst⁻¹, sym, ◌∙◌
+from Rattle.bplustree.crate.needs use
+    impl-Branch-remove-in_bounds-value-goal,
+    impl-Branch-remove-rebalance-requires-goal,
+    impl-Branch-remove-returns-clause-was-goal,
+    impl-Branch-remove-returns-clause-takes-goal,
+    impl-Branch-remove-returns-clause-shrinks-goal,
+    impl-Branch-remove-returns-clause-stays-goal,
+    impl-Branch-remove-route-j-requires-goal,
+    impl-Branch-remove-returns-clause-coherent-goal
+
+pub impl-Branch-remove-in_bounds-value {𝓁} : impl-Branch-remove-in_bounds-value-goal {𝓁}
+impl-Branch-remove-in_bounds-value known =
+  let it = known.fields_of-self in
+  grind (known.route-j.ensures.value.0, fenced-length laws [] it.seps it.children known.invariant_of-self.fenced,
+    known.deref_mut.ensures.before)
+
+pub impl-Branch-remove-rebalance-requires {𝓁} : impl-Branch-remove-rebalance-requires-goal {𝓁}
+impl-Branch-remove-rebalance-requires known =
+  let it = known.fields_of-self in
+  let key = known.args.key.now in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  (known.route-j.ensures.value.0,
+   subst⁻¹ (Fenced [] it.seps) children1
+     (fenced-set laws [] key it.seps it.children j c x known.invariant_of-self.fenced known.route-j.ensures.value (nil-atmost key)
+       found known.remove-was.ensures.stays),
+   subst⁻¹ Even children1
+     (even-set laws it.children j c x known.invariant_of-self.even found known.remove-was.ensures.tall).0,
+   subst⁻¹ (Short j) children1
+     (short-of laws tree_fill it.children j c x known.invariant_of-self.full found known.remove-was.ensures.fills),
+   subst⁻¹ AllCoherent children1
+     (allcoherent-set it.children j x known.invariant_of-self.coherent known.remove-was.ensures.coherent))
+
+pub impl-Branch-remove-returns-clause-was {𝓁} : impl-Branch-remove-returns-clause-was-goal {𝓁}
+impl-Branch-remove-returns-clause-was known =
+  let it = known.fields_of-self in
+  let key = known.args.key.now in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  grind (known.remove-was.ensures.was, it.is,
+    fenced-find laws [] key it.seps it.children j c known.invariant_of-self.fenced known.route-j.ensures.value found)
+
+pub impl-Branch-remove-returns-clause-takes {𝓁} : impl-Branch-remove-returns-clause-takes-goal {𝓁}
+impl-Branch-remove-returns-clause-takes known =
+  let it = known.fields_of-self in
+  let key = known.args.key.now in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  grind (known.end-self, known.rebalance.ensures.all, children1, entries-set laws it.children j x (at_bound it.children j found),
+    known.remove-was.ensures.takes, it.is,
+    fenced-without laws [] key it.seps it.children j c known.invariant_of-self.fenced known.route-j.ensures.value found)
+
+pub impl-Branch-remove-returns-clause-shrinks {𝓁} : impl-Branch-remove-returns-clause-shrinks-goal {𝓁}
+impl-Branch-remove-returns-clause-shrinks known =
+  let it = known.fields_of-self in
+  let key = known.args.key.now in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let size = shrunk-swap laws known.remove-was.result (length (entries_of (set it.children j x))) (length c.all)
+        (length (entries_of it.children)) (length x.all) (entries-set-length laws it.children j c x found)
+        known.remove-was.ensures.shrinks
+        (λ n some. find-some-length laws c.all key n (sym known.remove-was.ensures.was ∙ some)) in
+  grind (size, known.end-self, known.rebalance.ensures.all, children1, it.is)
+
+pub impl-Branch-remove-returns-clause-stays {𝓁} : impl-Branch-remove-returns-clause-stays-goal {𝓁}
+impl-Branch-remove-returns-clause-stays known =
+  let it = known.fields_of-self in
+  let key = known.args.key.now in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let st : Stays key (branch_node it.seps it.children) (branch_node it.seps (set it.children j x)) =
+        branch-stays-set laws tree_fill key it.seps it.children j c x found known.remove-was.ensures.stays in
+  let nar : Narrower (branch_node it.seps (set it.children j x))
+        (branch_node known.borrow-rebalance.new known.borrow-rebalance-2.new) =
+        subst (λ cc. Narrower (branch_node it.seps cc) (branch_node known.borrow-rebalance.new known.borrow-rebalance-2.new))
+          children1 known.rebalance.ensures.narrower in
+  stays-at laws key it.is known.end-self
+    (stays-narrower laws key (branch_node it.seps it.children) (branch_node it.seps (set it.children j x))
+      (branch_node known.borrow-rebalance.new known.borrow-rebalance-2.new) st nar)
+
+pub impl-Branch-remove-route-j-requires {𝓁} : impl-Branch-remove-route-j-requires-goal {𝓁}
+impl-Branch-remove-route-j-requires known =
+  fenced-rising laws [] known.fields_of-self.seps known.fields_of-self.children known.invariant_of-self.fenced
+
+pub impl-Branch-remove-returns-clause-coherent {𝓁} : impl-Branch-remove-returns-clause-coherent-goal {𝓁}
+impl-Branch-remove-returns-clause-coherent known =
+  subst⁻¹ Coherent known.end-self
+    (coherent-branch laws tree_fill known.borrow-rebalance.new known.borrow-rebalance-2.new known.rebalance.ensures.coherent)

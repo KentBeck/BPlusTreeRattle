@@ -40,6 +40,34 @@ impl Leaf {
         self.page.used() - HDR
     }
 
+    /// The key of entry `i`, lent from the page.
+    #[total]
+    pub(crate) fn key(&self, i: usize) -> &[u8]
+        requires { i < length self.now }
+        ensures is { result.now ≡ specs.page.key_of_cell self.now i }
+        ensures sorted { specs.bytes.Ascending (specs.bytes.keys self.now) }
+    {
+        self.page.key(i)
+    }
+
+    /// The value of entry `i`, lent from the page.
+    #[total]
+    pub(crate) fn value(&self, i: usize) -> &[u8]
+        requires { i < length self.now }
+        ensures { result.now ≡ specs.page.value_of_cell self.now i }
+    {
+        self.page.value(i)
+    }
+
+    /// Where `key` belongs among the keys.
+    #[total]
+    pub(crate) fn lower(&self, key: &[u8]) -> usize
+        ensures belongs { specs.bytes.BelongsAt key.now (specs.bytes.keys self.now) result }
+        ensures sorted { specs.bytes.Ascending (specs.bytes.keys self.now) }
+    {
+        self.page.lower(key)
+    }
+
     /// The value of `key`, lent from the page.
     #[total]
     pub(crate) fn get(&self, key: &[u8]) -> Option<&[u8]>
@@ -58,6 +86,8 @@ impl Leaf {
         requires { specs.leaf.Small key.now value.now }
         ensures was { result.0 ≡ specs.leaf.find self.old key.now }
         ensures puts { specs.leaf.both self.new result.1 ≡ specs.leaf.put key.now value.now self.old }
+        ensures grows { length (specs.leaf.both self.new result.1) ≡ specs.grown result.0 (length self.old) }
+        ensures parts { specs.leaf.Parted self.new result.1 }
         ensures halves { specs.leaf.Halved self.new result.1 }
         ensures loses { (result.1 ≡ None) → specs.page.weight self.old ≤ specs.page.weight self.new + specs.page.LARGEST }
     {
@@ -78,6 +108,7 @@ impl Leaf {
     pub(crate) fn remove(&mut self, key: &[u8]) -> Option<Vec<u8>>
         ensures was { result ≡ specs.leaf.find self.old key.now }
         ensures takes { self.new ≡ specs.leaf.without key.now self.old }
+        ensures shrinks { length self.new ≡ specs.shrunk result (length self.old) }
         ensures loses { specs.page.weight self.old ≤ specs.page.weight self.new + specs.page.LARGEST }
     {
         let (i, found) = seek(&self.page, key);
@@ -89,16 +120,17 @@ impl Leaf {
         None
     }
 
-    /// Takes the entries of `right`, which come after its own. If one page can't hold them all, splits them again, and
-    /// returns the second leaf with its first key.
+    /// Takes the entries of `right`, which come after its own; one of the two must be light. If one page can't hold
+    /// them all, splits them again, and returns the second leaf with its first key.
     #[total]
     pub(crate) fn absorb(&mut self, right: Leaf) -> Option<(Vec<u8>, Leaf)>
         requires {
-            specs.bytes.Ascending (specs.bytes.keys (self.old ++ right))
-              × (specs.page.weight self.old + specs.page.weight right ≤ specs.page.PAGE + specs.page.page_fill.low)
+            specs.bytes.AllBelow (specs.bytes.keys self.old) (specs.bytes.keys right)
+              × specs.OneLight (specs.page.weight self.old) (specs.page.weight right)
         }
         ensures all { specs.leaf.both self.new result ≡ self.old ++ right }
         ensures halves { specs.leaf.Halved self.new result }
+        ensures parts { specs.leaf.Parted self.new result }
     {
         let end = self.page.len();
         let more = right.page.len();

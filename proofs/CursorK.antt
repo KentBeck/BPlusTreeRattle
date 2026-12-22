@@ -3,21 +3,19 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], drop, ◌+◌, length, ◌-◌, refl, take, ℕ, ⊤, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
-from native.List use get_elem?, lengths
+from native.List use get_elem?
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
-    Fill, Keys, Ascending, StartsAtLeast, BelongsAt, between, until, zip, AllUnder, AtLeast, AtMost, Below, BelowCap, CapOK,
+    Fill, Keys, Ascending, StartsAtLeast, BelongsAt, between, until, AllUnder, AtLeast, AtMost, Below, BelowCap, CapOK,
     Capped, Past, Fenced, Node, RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after, cap_of,
     entries_of, keys_of, trail
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
-from Rattle.bplustree.crate.proofs.Keys use Laws
+from Rattle.bplustree.crate.proofs.Keys use Laws, leb-of-lt, ltb-of-lt
 from Rattle.bplustree.crate.proofs.BranchK use
     allunder-drop, atmost-drop, entries-take-drop, entries-take-next, fenced-length, fenced-view, under-branch,
-    between-atleast, between-append, keys-zip, keys-append, atleast-join, atleast-lower, fenced-atleast
-from Rattle.bplustree.crate.proofs.RangesK use
-    between-until, until-append, until-atleast, until-none-above, zip-drop-next, atleast-from, atleast-from-above,
-    between-from
+    keys-append, atleast-join, atleast-lower, fenced-atleast
+from Rattle.bplustree.crate.proofs.RangesK use between-until, until-atleast, atleast-from, atleast-from-above
 from Rattle.bplustree.crate.proofs.SortedK use ascending-drop
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
@@ -127,37 +125,18 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
 
     -- ---- Starting in a leaf
 
-    pub drop-zip : (i : ℕ) (ks : List K) (vs : List V) → drop i (zip ks vs) ≡ zip (drop i ks) (drop i vs)
-    drop-zip zero _ _ = refl
-    drop-zip (suc _) [] _ = refl
-    drop-zip (suc i) (_ ∷ ks) [] = grind (zip, drop)
-    drop-zip (suc i) (_ ∷ ks) (_ ∷ vs) = drop-zip i ks vs
-
-    pub length-zip : (ks : List K) (vs : List V) → length ks ≡ length vs → length (zip ks vs) ≡ length ks
-    length-zip [] _ _ = refl
-    length-zip (_ ∷ ks) [] same = absurd (omega only same)
-    length-zip (_ ∷ ks) (_ ∷ vs) same = ap suc (length-zip ks vs (omega only same))
-
-    -- A leaf read past its end has nothing left.
-    pub leaf-done : (i : ℕ) (ks : List K) (vs : List V) → length ks ≡ length vs → length ks ≤ i
-        → drop i (zip ks vs) ≡ []
-    leaf-done i ks vs same le = drop-past i (zip ks vs) (grind (length-zip ks vs same, le))
-
     -- From where `lo` belongs in a leaf, every entry left, and every entry after the leaf, is at least `lo`.
-    pub leaf-start : (lo hi : K) (i : ℕ) (ks : List K) (vs : List V) (rest : List (K × V)) → length ks ≡ length vs
-        → Ascending O ks → BelongsAt O lo ks i → AtLeast O lo (keys_of rest)
-        → between O lo hi (zip ks vs ++ rest) ≡ until O hi (drop i (zip ks vs) ++ rest)
-    leaf-start lo hi i ks vs rest same asc belongs after =
-      let lens : length (take i ks) ≡ length (take i vs) = grind (lengths, same) in
-      let left = between-from L lo hi i ks vs belongs.1 lens in
-      let dropped = drop-zip i ks vs in
-      let keys : keys_of (zip (drop i ks) (drop i vs)) ≡ drop i ks = keys-zip L (drop i ks) (drop i vs) (grind (lengths, same)) in
-      let from : AtLeast O lo (drop i ks) = atleast-from L lo (drop i ks) (ascending-drop L i ks asc) belongs.2 in
-      let all : AtLeast O lo (keys_of (drop i (zip ks vs) ++ rest)) =
-            grind (keys-append L (drop i (zip ks vs)) rest, dropped, keys, atleast-join L lo (drop i ks) (keys_of rest) from after) in
-      between-append L lo hi (zip ks vs) rest
-        ∙ grind (left, dropped, between-append L lo hi (drop i (zip ks vs)) rest)
-        ∙ between-until L lo hi (drop i (zip ks vs) ++ rest) all
+    pub leaf-start : (lo hi : K) (i : ℕ) (es rest : List (K × V)) → Ascending O (keys_of es)
+        → BelongsAt O lo (keys_of es) i → AtLeast O lo (keys_of rest)
+        → between O lo hi (es ++ rest) ≡ until O hi (drop i es ++ rest)
+    leaf-start lo hi zero es rest asc belongs after =
+      between-until L lo hi (es ++ rest)
+        (subst⁻¹ (AtLeast O lo) (keys-append L es rest)
+          (atleast-join L lo (keys_of es) (keys_of rest) (atleast-from L lo (keys_of es) asc belongs.2) after))
+    leaf-start _ _ (suc _) [] _ _ belongs _ = absurd (omega only belongs.0)
+    leaf-start lo hi (suc i) (e ∷ es) rest asc belongs after =
+      grind (leaf-start lo hi i es rest asc.1 (omega only belongs.0, belongs.1.1, belongs.2) after,
+        leb-of-lt L lo e.0 belongs.1.0)
 
     -- ---- Going down into the first child of a level popped from the stack
 
@@ -191,22 +170,28 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     belowcap-leaf F (Some _) _ u = u.0
 
     -- The next entry of a leaf, when its key is below `hi`, is the first thing left in range.
-    pub leaf-next : (hi : K) (i : ℕ) (k : K) (v : V) (ks : List K) (vs : List V) (rest : List (K × V))
-        → get_elem? ks i ≡ Some k
-        → get_elem? vs i ≡ Some v → O.lt k hi
-        → until O hi (drop i (zip ks vs) ++ rest) ≡ (k, v) ∷ until O hi (drop (i + 1) (zip ks vs) ++ rest)
-    leaf-next hi i k v ks vs rest at_k at_v lt =
-      grind (drop-zip i ks vs, zip-drop-next i k v ks vs at_k at_v, drop-zip (i + 1) ks vs, lt)
+    pub leaf-next : (hi : K) (i : ℕ) (e : K × V) (es rest : List (K × V)) → get_elem? es i ≡ Some e → O.lt e.0 hi
+        → until O hi (drop i es ++ rest) ≡ e ∷ until O hi (drop (i + 1) es ++ rest)
+    leaf-next hi i e es rest at lt = grind (drop_next es i at, ltb-of-lt L e.0 hi lt)
+
+    keys-drop : (i : ℕ) (es : List (K × V)) → keys_of (drop i es) ≡ drop i (keys_of es)
+    keys-drop zero _ = refl
+    keys-drop (suc _) [] = refl
+    keys-drop (suc i) (_ ∷ es) = keys-drop i es
 
     -- At a key not below `hi`, with every key after the leaf at least `hi`, nothing is left in range.
-    pub leaf-stop : (hi : K) (i : ℕ) (k : K) (ks : List K) (vs : List V) (rest : List (K × V)) → Ascending O ks
-        → get_elem? ks i ≡ Some k → O.le hi k → AtLeast O hi (keys_of rest)
-        → until O hi (drop i (zip ks vs) ++ rest) ≡ []
-    leaf-stop hi i k ks vs rest asc at_k le after =
-      let starts : StartsAtLeast O hi (drop i ks) = subst⁻¹ (StartsAtLeast O hi) (drop_next ks i at_k) le in
-      let atl : AtLeast O hi (drop i ks) = atleast-from L hi (drop i ks) (ascending-drop L i ks asc) starts in
-      until-append L hi (drop i (zip ks vs)) rest
-        ∙ grind (drop-zip i ks vs, until-none-above L hi (drop i ks) (drop i vs) atl, until-atleast L hi rest after)
+    pub leaf-stop : (hi : K) (i : ℕ) (k : K) (es rest : List (K × V)) → Ascending O (keys_of es)
+        → get_elem? (keys_of es) i ≡ Some k → O.le hi k → AtLeast O hi (keys_of rest)
+        → until O hi (drop i es ++ rest) ≡ []
+    leaf-stop hi i k es rest asc at_k le after =
+      let starts : StartsAtLeast O hi (drop i (keys_of es)) =
+            subst⁻¹ (StartsAtLeast O hi) (drop_next (keys_of es) i at_k) le in
+      let left : AtLeast O hi (keys_of (drop i es)) =
+            subst⁻¹ (AtLeast O hi) (keys-drop i es)
+              (atleast-from L hi (drop i (keys_of es)) (ascending-drop L i (keys_of es) asc) starts) in
+      until-atleast L hi (drop i es ++ rest)
+        (subst⁻¹ (AtLeast O hi) (keys-append L (drop i es) rest)
+          (atleast-join L hi (keys_of (drop i es)) (keys_of rest) left after))
 
     -- ---- Everything on the stack is past the innermost cap
 

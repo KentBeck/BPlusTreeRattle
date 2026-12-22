@@ -2,16 +2,19 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    List, None, Some, [], cond, drop, false, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+    List, None, Option, Some, [], cond, drop, false, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+from native.List use get_elem?
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Traits.Cmp use Equal, nat_cmp, text_cmp
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
 from Rattle.bplustree.specs.Bytes use bytes_keys
-from Rattle.bplustree.specs.Keyed use Above, Ascending, Below, find, keys_of, put, without
+from Rattle.bplustree.specs.Keyed use
+    Above, AllBelow, Ascending, AtLeast, Below, Leads, find, grown, keys_of, put, shrunk, without
 from Rattle.bplustree.specs.Page use LARGEST, Modest, key_of_cell, run, value_of_cell, weight
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
-from Rattle.bplustree.crate.proofs.Keys use eqb-of-gt, eqb-of-lt, eqb-refl, lt-not-le, ltb-of-le, ltb-of-lt
-from Rattle.bplustree.crate.proofs.SortedK use above-lower
+from Rattle.bplustree.crate.proofs.Keys use eqb-of-gt, eqb-of-lt, eqb-refl, eqb-sym, lt-not-le, ltb-of-le, ltb-of-lt
+from Rattle.bplustree.crate.proofs.SortedK use above-atleast, above-lower
+from Rattle.bplustree.crate.proofs.BranchK use find-some-length
 
 abbrev Key : Type 0
 Key = List ℕ
@@ -207,3 +210,96 @@ weight-insert (suc i) (_ ∷ cs) x = omega only (weight-insert i cs x)
 pub take-whole : (cs : Cells) → take (length cs) cs ≡ cs
 take-whole [] = refl
 take-whole (e ∷ cs) = ap (λ r. e ∷ r) (take-whole cs)
+
+-- ---- Reading cell `i`
+
+pub cell-at : (i : ℕ) (cs : Cells) → i < length cs → get_elem? cs i ≡ Some (key_of_cell cs i, value_of_cell cs i)
+cell-at _ [] lt = absurd (omega only lt)
+cell-at zero (_ ∷ _) _ = refl
+cell-at (suc i) (_ ∷ cs) lt = cell-at i cs (omega only lt)
+
+-- ---- Length
+
+grown-suc : (w : Option Key) (n : ℕ) → suc (grown w n) ≡ grown w (suc n)
+grown-suc None _ = refl
+grown-suc (Some _) _ = refl
+
+pub put-length : (key v : Key) (cs : Cells) → Ascending bytes_keys (keys_of cs)
+    → length (put bytes_keys key v cs) ≡ grown (find bytes_keys cs key) (length cs)
+put-length _ _ [] _ = refl
+put-length key v (e ∷ cs) asc =
+  by_bool (bytes_keys.ltb key e.0)
+    (λ less.
+      let lt = bytes_laws.ltb-true key e.0 less in
+      let none = find-above key (e ∷ cs) (lt, above-lower bytes_laws key e.0 (keys_of cs) lt asc.0) in
+      let is : put bytes_keys key v (e ∷ cs) ≡ (key, v) ∷ e ∷ cs = grind only less in
+      ap (λ l. length l) is ∙ sym (ap (λ w. grown w (suc (length cs))) none))
+    λ nlt. by_bool (bytes_keys.eqb key e.0)
+      (λ same.
+        let is : put bytes_keys key v (e ∷ cs) ≡ (e.0, v) ∷ cs = grind only (nlt, same) in
+        let back = eqb-sym bytes_laws key e.0 same in
+        let found : find bytes_keys (e ∷ cs) key ≡ Some e.1 = grind only back in
+        ap (λ l. length l) is ∙ sym (ap (λ w. grown w (suc (length cs))) found))
+      λ other.
+        let is : put bytes_keys key v (e ∷ cs) ≡ e ∷ put bytes_keys key v cs = grind only (nlt, other) in
+        let back : bytes_keys.eqb e.0 key ≡ false =
+              by_bool (bytes_keys.eqb e.0 key)
+                (λ t. absurd (grind only (eqb-sym bytes_laws e.0 key t, other))) λ f. f in
+        let past : find bytes_keys (e ∷ cs) key ≡ find bytes_keys cs key = grind only back in
+        ap (λ l. length l) is ∙ ap suc (put-length key v cs asc.1) ∙ grown-suc (find bytes_keys cs key) (length cs)
+          ∙ sym (ap (λ w. grown w (suc (length cs))) past)
+
+shrunk-suc : (w : Option Key) (n : ℕ) → ((x : Key) → w ≡ Some x → 1 ≤ n) → suc (shrunk w n) ≡ shrunk w (suc n)
+shrunk-suc None _ _ = refl
+shrunk-suc (Some x) n some = omega only (some x refl)
+
+pub without-length : (key : Key) (cs : Cells) → length (without bytes_keys key cs) ≡ shrunk (find bytes_keys cs key) (length cs)
+without-length _ [] = refl
+without-length key (e ∷ cs) =
+  by_bool (bytes_keys.eqb e.0 key)
+    (λ same. grind only same)
+    λ other.
+      let is : without bytes_keys key (e ∷ cs) ≡ e ∷ without bytes_keys key cs = grind only other in
+      let past : find bytes_keys (e ∷ cs) key ≡ find bytes_keys cs key = grind only other in
+      ap (λ l. length l) is ∙ ap suc (without-length key cs)
+        ∙ shrunk-suc (find bytes_keys cs key) (length cs) (λ x some. find-some-length bytes_laws cs key x some)
+        ∙ sym (ap (λ w. shrunk w (suc (length cs))) past)
+
+-- ---- Two halves of a leaf, and two leaves that meet
+
+above-leads : (x s : Key) (a b : Cells) → Above bytes_keys x (keys_of (a ++ b)) → Leads s (keys_of b) → bytes_keys.lt x s
+above-leads _ _ [] [] _ leads = absurd leads
+above-leads x _ [] (_ ∷ _) above leads = subst (bytes_keys.lt x) leads above.0
+above-leads x s (_ ∷ a) b above leads = above-leads x s a b above.1 leads
+
+-- The second half's first key divides the halves.
+pub parted-at : (s : Key) (a b : Cells) → Ascending bytes_keys (keys_of (a ++ b)) → Leads s (keys_of b)
+    → Below bytes_keys s (keys_of a) × AtLeast bytes_keys s (keys_of b)
+parted-at _ [] [] _ leads = absurd leads
+parted-at s [] (e ∷ b) asc leads =
+  (tt, (subst (λ k. bytes_keys.le k e.0) leads (bytes_laws.le-refl e.0),
+        subst (λ k. AtLeast bytes_keys k (keys_of b)) leads (above-atleast bytes_laws e.0 (keys_of b) asc.0)))
+parted-at s (e ∷ a) b asc leads =
+  let r = parted-at s a b asc.1 leads in ((above-leads e.0 s a b asc.0 leads, r.0), r.1)
+
+above-both : (x : Key) (a b : Cells) → Above bytes_keys x (keys_of a) → Above bytes_keys x (keys_of b)
+    → Above bytes_keys x (keys_of (a ++ b))
+above-both _ [] _ _ above = above
+above-both x (_ ∷ a) b aa ab = (aa.0, above-both x a b aa.1 ab)
+
+pub ascending-join : (a b : Cells) → Ascending bytes_keys (keys_of a) → Ascending bytes_keys (keys_of b)
+    → AllBelow bytes_keys (keys_of a) (keys_of b) → Ascending bytes_keys (keys_of (a ++ b))
+ascending-join [] _ _ asc _ = asc
+ascending-join (e ∷ a) b aa ab below = (above-both e.0 a b aa.0 below.0, ascending-join a b aa.1 ab below.1)
+
+above-atleast-of : (x s : Key) (ks : List Key) → bytes_keys.lt x s → AtLeast bytes_keys s ks → Above bytes_keys x ks
+above-atleast-of _ _ [] _ _ = tt
+above-atleast-of x s (k ∷ ks) lt at =
+  (bytes_laws.lt-le-trans x s k lt at.0, above-atleast-of x s ks lt at.1)
+
+-- A separator between two leaves puts all of one's keys below all of the other's.
+pub allbelow-between : (s : Key) (ks js : List Key) → Below bytes_keys s ks → AtLeast bytes_keys s js
+    → AllBelow bytes_keys ks js
+allbelow-between _ [] _ _ _ = tt
+allbelow-between s (k ∷ ks) js below at =
+  (above-atleast-of k s js below.0 at, allbelow-between s ks js below.1 at)

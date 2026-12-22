@@ -1,10 +1,10 @@
--- How a tree weighs its nodes: what its proofs need of any weight, and that weighing by count and by bytes keep it.
+-- How a tree weighs its nodes: what its proofs need of any weight, and that the weights of the tree and of pages keep it.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, [], drop, length, refl, take, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌*◌, ◌∷◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, [], drop, length, refl, take, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌*◌, ◌∷◌, ◌≡◌, ◌≤◌, ltb, true, false
 from std.Path use subst, subst⁻¹
-from Rattle.bplustree.specs.Keyed use Fill, Keys, Node, Fenced, Near, branch_node, counts
-from Rattle.bplustree.specs.Page use HDR, LARGEST, Modest, PAGE, cut, page_fill, weight
+from Rattle.bplustree.specs.Keyed use Fill, Keys, Node, Fenced, Near, branch_node
+from Rattle.bplustree.specs.Page use HDR, LARGEST, Modest, PAGE, cut, page_fill, tree_fill, weight
 from Rattle.bplustree.crate.proofs.BranchK use fenced-length
 from Rattle.bplustree.crate.proofs.Keys use Laws
 
@@ -12,8 +12,8 @@ from Rattle.bplustree.crate.proofs.Keys use Laws
 pub record FillLaws {K V : Type 0} (F : Fill K V) : Type 0 where
   pub parted : (seps : List K) → F.low ≤ F.branch seps (suc (length seps)) + F.slack → 1 ≤ length seps
 
-pub counts-laws : {K V : Type 0} → FillLaws (counts {K = K} {V = V})
-counts-laws = record { parted = λ seps near. omega only near; }
+pub tree-laws : FillLaws tree_fill
+tree-laws = record { parted = λ seps near. omega only near; }
 
 page-parted : (seps : List (List ℕ)) → page_fill.low ≤ page_fill.branch seps (suc (length seps)) + page_fill.slack
     → 1 ≤ length seps
@@ -93,3 +93,10 @@ halves-around cs m over most =
   let n = weight-next (c - 1) cs m in
   (omega only (r.0, n, over), omega only (r.1, s, over),
    omega only (weight-grows (c - 1) cs, r.1, most), omega only (r.0, s, most))
+
+-- What `is_light` says of a fill.
+pub heavy : (n : ℕ) → ltb n 1024 ≡ false → 1024 ≤ n
+heavy _ is = grind only is
+
+pub light-of : (n : ℕ) → ltb n 1024 ≡ true → n < 1024
+light-of _ is = grind only is

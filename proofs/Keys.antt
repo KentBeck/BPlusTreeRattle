@@ -1,7 +1,7 @@
--- The laws of a key order that the proofs use, and that ℕ's order keeps, so one proof serves every key type.
+-- The laws of a key order that the proofs use, and that byte strings' order keeps, so one proof serves every key type.
 
 from RattleGenerated.Prelude use Bool, false, leb, ltb, eqb, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
-from Rattle.bplustree.specs.Keyed use Keys, nat_keys
+from Rattle.bplustree.specs.Keyed use Keys
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 
 -- What the proofs need of an order: it is a strict order with its reflexive closure, it is total, and the tests
@@ -21,24 +21,6 @@ pub record Laws {K : Type 0} (O : Keys K) : Type 0 where
   pub leb-false : (x y : K) → O.leb x y ≡ false → O.lt y x
   pub eqb-true : (x y : K) → O.eqb x y ≡ true → O.le x y × O.le y x
   pub eqb-false : (x y : K) → O.eqb x y ≡ false → O.lt x y ⊎ O.lt y x
-
-abbrev pub nat_laws : Laws nat_keys
-nat_laws = record {
-  lt-trans = λ x y z a b. omega only (a, b);
-  le-trans = λ x y z a b. omega only (a, b);
-  lt-le-trans = λ x y z a b. omega only (a, b);
-  le-lt-trans = λ x y z a b. omega only (a, b);
-  le-refl = λ x. omega;
-  lt-irrefl = λ x a. omega only a;
-  lt-le = λ x y a. omega only a;
-  lt-or-le = λ x y. omega;
-  ltb-true = λ x y e. grind only e;
-  ltb-false = λ x y e. grind only e;
-  leb-true = λ x y e. grind only e;
-  leb-false = λ x y e. grind only e;
-  eqb-true = λ x y e. grind only e;
-  eqb-false = λ x y e. grind only e;
-}
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
   -- Nothing is both below and at least.

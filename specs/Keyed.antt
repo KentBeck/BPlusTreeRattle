@@ -1,5 +1,5 @@
--- The specs, for keys of any type `K` in any order. `Keys K` says how keys compare; `nat_keys` is ℕ's own order,
--- under which these are the specs as first written for `u64` keys.
+-- The specs, for keys of any type `K` in any order. `Keys K` says how keys compare; the tree uses
+-- them at `bytes_keys`, the order of byte strings.
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
@@ -36,9 +36,6 @@ cmp_keys cmp = record {
   leb = λ x y. is_not_greater (cmp x y);
   eqb = λ x y. is_eq (cmp x y);
 }
-
-abbrev pub nat_keys : Keys ℕ
-nat_keys = record { lt = λ x y. x < y; le = λ x y. x ≤ y; ltb = ltb; leb = leb; eqb = eqb; }
 
 -- A stop on a walk through a tree in order: a leaf's keys, or a separator.
 pub data Tag (K : Type 0) : Type 0 where
@@ -90,10 +87,6 @@ pub record Fill (K V : Type 0) : Type 0 where
   -- What one removal takes from a node's weight at most.
   pub slack : ℕ
 
--- Weight by count: a leaf weighs its entries, a branch its children.
-abbrev pub counts : {K V : Type 0} → Fill K V
-counts = record { leaf = λ es. length es; branch = λ _ n. n; low = 32; slack = 1; }
-
 mod _ {K : Type 0} where
   -- The list starts with `k`.
   abbrev pub Leads : K → List K → Type 0
@@ -120,12 +113,6 @@ mod _ {V : Type 0} where
   grown (Some _) n = n
 
 mod _ {K V : Type 0} where
-
-  -- The entries of parallel lists of keys and values.
-  abbrev pub zip : List K → List V → List (K × V)
-  zip [] _ = []
-  zip (_ ∷ _) [] = []
-  zip (k ∷ ks) (v ∷ vs) = (k, v) ∷ zip ks vs
 
   -- The keys of entries, in order.
   abbrev pub keys_of : List (K × V) → List K
@@ -317,16 +304,6 @@ mod _ {K : Type 0} (O : Keys K) where
   Rising [] = ⊤
   Rising (x ∷ xs) = AtLeast x xs × Rising xs
 
-  -- How many items are at most `k`.
-  abbrev pub atmost_count : K → List K → ℕ
-  atmost_count _ [] = 0
-  atmost_count k (x ∷ xs) = cond (O.leb x k) 1 0 + atmost_count k xs
-
-  -- How many items are below `k`.
-  abbrev pub below_count : K → List K → ℕ
-  below_count _ [] = 0
-  below_count k (x ∷ xs) = cond (O.ltb x k) 1 0 + below_count k xs
-
   -- `i` is where `key` belongs in `keys`: the keys before it are smaller, and the one at it isn't.
   abbrev pub BelongsAt : K → List K → ℕ → Type 0
   BelongsAt key keys i = (i ≤ length keys) × Below key (take i keys) × StartsAtLeast key (drop i keys)
@@ -432,12 +409,6 @@ mod _ {K : Type 0} (O : Keys K) where
     abbrev pub until : K → List (K × V) → List (K × V)
     until _ [] = []
     until hi (e ∷ rest) = cond (O.ltb e.0 hi) (e ∷ until hi rest) (until hi rest)
-
-    -- The value of `key` in parallel lists of keys and values.
-    abbrev pub lookup : List K → List V → K → Option V
-    lookup [] _ _ = None
-    lookup (_ ∷ _) [] _ = None
-    lookup (k ∷ ks) (v ∷ vs) key = cond (O.eqb k key) (Some v) (lookup ks vs key)
 
     -- Every key and separator in the node is at least `b`.
     abbrev pub Over : K → (Node K V) → Type 0

@@ -1,0 +1,141 @@
+-- The goals of a node's own operations, a root over two halves, and a root that gives way to its only child.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Nodes ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bplustree.crate.proofs.BranchK use
+    entries-single, fenced-find, fenced-length, fenced-rising, leaf-splits, size-at, splits-at, stays-at,
+    stays-put, stays-without
+from Rattle.bplustree.crate.proofs.Bytes use atleast-nil, bytes_laws as laws, nil-atmost
+from Rattle.bplustree.crate.proofs.Fill use halves
+from Rattle.bplustree.specs use AllCoherent, Even, Fenced, Full, Splits, Stays, keys_of, leaf_node, put, without
+from Rattle.bplustree.specs.Keyed use seps_in
+from Rattle.bplustree.specs.Leaf use Halved, Parted, both
+from Rattle.bplustree.specs.Page use tree_fill
+from RattleGenerated.Prelude use Some, [], inl, inr, length, refl, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+from std.List use append-nil
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.bplustree.crate.needs use
+    impl-Node-get-in_bounds-value-goal,
+    impl-Node-get-get-in-Branch-smaller-goal,
+    impl-Node-get-returns-goal,
+    impl-Node-remove-returns-clause-stays-goal,
+    new_root-invariant_of-result-goal,
+    new_root-returns-goal,
+    lift-returns-goal,
+    impl-Node-get-route-j-requires-goal,
+    impl-Node-insert-returns-clause-stays-goal
+
+pub impl-Node-get-in_bounds-value {𝓁} : impl-Node-get-in_bounds-value-goal {𝓁}
+impl-Node-get-in_bounds-value known =
+  let it = known.fields_of-branch in
+  grind (known.route-j.ensures.value.0, fenced-length laws [] it.seps it.children known.invariant_of-branch.fenced,
+    known.deref.ensures.value)
+
+pub impl-Node-get-get-in-Branch-smaller {𝓁} : impl-Node-get-get-in-Branch-smaller-goal {𝓁}
+impl-Node-get-get-in-Branch-smaller known = λ _.
+  let it = known.fields_of-branch in
+  let found : get_elem? it.children known.route-j.result ≡ Some known.element-value.value =
+        grind (known.deref.ensures.value, known.element-value.is) in
+  grind (size-at laws it.children known.route-j.result known.element-value.value found, known.in-Branch.is, it.is)
+
+pub impl-Node-get-returns {𝓁} : impl-Node-get-returns-goal {𝓁}
+impl-Node-get-returns known = elim known.match-self.branch [
+  | inl way ↦ grind (way.get.ensures.value, way.value-is, way.in-Leaf.is)
+  | inr way ↦
+      let it = way.fields_of-branch in
+      let found : get_elem? it.children way.route-j.result ≡ Some way.element-value.value =
+            grind (way.deref.ensures.value, way.element-value.is) in
+      grind (way.get-in-Branch.ensures.value, way.value-is, way.in-Branch.is, it.is,
+        fenced-find laws [] known.args.key.now it.seps it.children way.route-j.result way.element-value.value
+          way.invariant_of-branch.fenced way.route-j.ensures.value found)
+]
+
+pub impl-Node-remove-returns-clause-stays {𝓁} : impl-Node-remove-returns-clause-stays-goal {𝓁}
+impl-Node-remove-returns-clause-stays known =
+  let key = known.args.key.now in
+  elim known.match-self.branch [
+    | inl way ↦
+        let l = way.in-Leaf.field-0 in
+        let new : known.args.self.new ≡ leaf_node (without key l) =
+              grind (known.end-self, way.self-is, way.remove.ensures.takes) in
+        stays-at laws key way.in-Leaf.is new (stays-without laws tree_fill key l)
+    | inr way ↦ stays-at laws key way.in-Branch.is (known.end-self ∙ way.self-is) way.remove-in-Branch.ensures.stays
+  ]
+
+pub new_root-invariant_of-result {𝓁} : new_root-invariant_of-result-goal {𝓁}
+new_root-invariant_of-result known =
+  let left = known.args.left in
+  let right = known.args.right in
+  let sep = known.args.sep in
+  let seps : known.borrow-push.new ≡ sep ∷ [] = grind (known.push.ensures.value, known.new-seps.ensures.value) in
+  let children : known.borrow-push-3.new ≡ left ∷ right ∷ [] =
+        grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value) in
+  let fenced : Fenced [] (sep ∷ []) (left ∷ right ∷ []) =
+        (nil-atmost sep, (atleast-nil (keys_of left.all), atleast-nil (seps_in left.walk)), known.requires.0, (known.requires.1, refl)) in
+  record {
+    fenced = subst⁻¹ (λ ss. Fenced [] ss known.borrow-push-3.new) seps (subst⁻¹ (Fenced [] (sep ∷ [])) children fenced);
+    even = subst⁻¹ Even children (known.requires.2, tt);
+    full = subst⁻¹ Full children (known.requires.3, (known.requires.4, tt));
+    coherent = subst⁻¹ AllCoherent children (known.requires.5, (known.requires.6, tt));
+  }
+
+pub new_root-returns {𝓁} : new_root-returns-goal {𝓁}
+new_root-returns known =
+  grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value, append-nil)
+
+pub lift-returns {𝓁} : lift-returns-goal {𝓁}
+lift-returns known = elim known.match-root.branch [
+  | inl way ↦ grind (way.value-is, way.in-Leaf.is)
+  | inr way ↦
+      let it = way.fields_of-root-field-0 in
+      elim way.if-len-eq0.branch [
+        | inl w ↦
+            let c = w.remove.result in
+            let one : length it.children ≡ 1 =
+                  grind (fenced-length laws [] it.seps it.children way.invariant_of-root-field-0.fenced, w.if-len-eq0.is,
+                    way.len.ensures.value) in
+            grind (way.value-is, w.value-is, way.in-Branch.is, it.is,
+              entries-single laws it.children c one w.remove.ensures.value)
+        | inr w ↦ grind (way.value-is, w.value-is, way.in-Branch.is, it.is)
+      ]
+]
+
+pub impl-Node-get-route-j-requires {𝓁} : impl-Node-get-route-j-requires-goal {𝓁}
+impl-Node-get-route-j-requires known =
+  fenced-rising laws [] known.fields_of-branch.seps known.fields_of-branch.children known.invariant_of-branch.fenced
+
+pub impl-Node-insert-returns-clause-stays {𝓁} : impl-Node-insert-returns-clause-stays-goal {𝓁}
+impl-Node-insert-returns-clause-stays known =
+  let key = known.args.key.now in
+  elim known.match-self.branch [
+    | inl way ↦
+        let l = way.in-Leaf.field-0 in
+        let a = way.borrow-leaf.new in
+        let ens = way.insert-was.ensures in
+        let stays : Stays key (leaf_node l) (leaf_node (put key known.args.value.now l)) =
+              stays-put laws tree_fill key known.args.value.now l in
+        elim way.match-split.branch [
+          | inl w ↦
+              let sp = w.in-Some.field-0 in
+              let puts : a ++ sp.1 ≡ put key known.args.value.now l =
+                    sym (ap (both a) w.in-Some.is) ∙ ens.puts in
+              let halves = subst (Halved a) w.in-Some.is ens.halves in
+              let parts = subst (Parted a) w.in-Some.is ens.parts in
+              let done : Splits key (leaf_node l) (leaf_node a) (Some (sp.0, leaf_node sp.1)) =
+                    (leaf-splits laws tree_fill key sp.0 l (put key known.args.value.now l) a sp.1 stays puts halves.2,
+                     (parts.0, tt), (parts.1, tt)) in
+              subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) (way.value-is ∙ w.value-is)
+                (splits-at laws key {v = Some (sp.0, leaf_node sp.1)} way.in-Leaf.is (known.end-self ∙ way.self-is) done)
+          | inr w ↦
+              let puts : a ≡ put key known.args.value.now l = sym (ap (both a) w.in-None.is) ∙ ens.puts in
+              let new : known.args.self.new ≡ leaf_node (put key known.args.value.now l) =
+                    known.end-self ∙ way.self-is ∙ ap leaf_node puts in
+              subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) (way.value-is ∙ w.value-is)
+                (stays-at laws key way.in-Leaf.is new stays)
+        ]
+    | inr way ↦
+        subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) way.value-is
+          (splits-at laws key way.in-Branch.is (known.end-self ∙ way.self-is) way.insert.ensures.stays)
+  ]

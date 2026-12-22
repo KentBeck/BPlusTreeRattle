@@ -12,21 +12,27 @@ from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.bplustree.specs.Bytes use bytes_keys
-from Rattle.bplustree.specs.Keyed use Above, Ascending, Below, Leads, find, keys_of, put
-from Rattle.bplustree.specs.Leaf use both, Dealt, Halved, Sits
+from Rattle.bplustree.specs.Keyed use
+    Above, AllBelow, Ascending, Below, Leads, find, grown, keys_of, put, shrunk, without
+from Rattle.bplustree.specs.Leaf use both, Dealt, Halved, Parted, Sits
 from Rattle.bplustree.specs.Page use Fits, HDR, LARGEST, Modest, PAGE, insert_at, key_of_cell, page_fill, remove_at, run, value_of_cell, weight
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
 from Rattle.bplustree.crate.proofs.Cells use
-    ascending-parts, ascending-put, ascending-remove, find-hit, find-miss, modest-at, modest-drop, modest-join, modest-parts,
+    ascending-join, ascending-parts, parted-at, put-length, without-length, ascending-put, ascending-remove, find-hit, find-miss, modest-at, modest-drop, modest-join, modest-parts,
     modest-take, put-hit, put-miss, remove-insert, remove-length, take-whole, text-same, weight-insert, weight-remove,
     without-hit
 from Rattle.bplustree.crate.proofs.EntriesK use without-absent
-from Rattle.bplustree.crate.proofs.LeafK use above-from
+from Rattle.bplustree.crate.proofs.SortedK use above-from
 from Rattle.bplustree.crate.proofs.Page use keys-elem, length-keys
 from Rattle.bplustree.crate.proofs.PageAppend use run-none, run-snoc, weight-run
 from Rattle.bplustree.crate.proofs.PageInsert use insert-end, weight-snoc
 from Rattle.bplustree.crate.proofs.PageWrite use weight-app
 from Rattle.bplustree.crate.needs use
+    leaf-impl-Leaf-remove-returns-then-found-clause-shrinks-goal,
+    leaf-impl-Leaf-remove-returns-clause-shrinks-goal,
+    leaf-impl-Leaf-insert-returns-clause-grows-goal,
+    leaf-impl-Leaf-insert-returns-clause-parts-goal,
+    leaf-impl-Leaf-absorb-returns-clause-parts-goal,
     leaf-seek-returns-goal,
     leaf-impl-Leaf-get-returns-then-found-goal,
     leaf-impl-Leaf-get-returns-goal,
@@ -882,13 +888,19 @@ leaf-impl-Leaf-absorb-append-requires known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   (omega, omega only known.len-more.ensures.value,
    omega only (known.if-total-le4096.is, total, wab, ap weight wholeb))
@@ -903,13 +915,19 @@ leaf-impl-Leaf-absorb-invariant_of-self known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let new : known.borrow-append.new ≡ a ++ b = known.append.ensures.value ∙ ap (λ l. a ++ l) wholeb in
   record {
@@ -927,13 +945,19 @@ leaf-impl-Leaf-absorb-returns-then-total-le4096-clause-all known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let new : known.borrow-append.new ≡ a ++ b = known.append.ensures.value ∙ ap (λ l. a ++ l) wholeb in
   known.end-self ∙ new ∙ sym joint
@@ -948,13 +972,19 @@ leaf-impl-Leaf-absorb-deal-requires known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
   let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
@@ -973,13 +1003,19 @@ leaf-impl-Leaf-absorb-deal-2-requires known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
   let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
@@ -1003,13 +1039,19 @@ leaf-impl-Leaf-absorb-key-requires known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
   let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
@@ -1039,13 +1081,19 @@ leaf-impl-Leaf-absorb-invariant_of-result known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
   let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
@@ -1075,13 +1123,19 @@ leaf-impl-Leaf-absorb-invariant_of-self-2 known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
   let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
@@ -1111,13 +1165,19 @@ leaf-impl-Leaf-absorb-returns-clause-all known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
   let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
@@ -1147,13 +1207,19 @@ leaf-impl-Leaf-absorb-returns-clause-halves known =
   let mb = known.invariant_of-right.modest in
   let q = known.requires in
   let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
-  let asc : Ascending bytes_keys (keys_of (a ++ b)) = subst (λ l. Ascending bytes_keys (keys_of l)) joint q.0 in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
   let modest : Modest (a ++ b) = modest-join a b ma mb in
   let wab = weight-app a b in
   let ua = known.used.ensures.value in
   let ub = known.used-2.ensures.value in
   let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
-  let sum : weight a + weight b ≤ PAGE + page_fill.low = omega only (q.1, ap weight it.is, ap weight rt.is) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
   let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
   let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
   let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
@@ -1174,3 +1240,208 @@ leaf-impl-Leaf-absorb-returns-clause-halves known =
   (subst⁻¹ (λ l. page_fill.low ≤ weight l) known.end-self h.0, h.1,
    grind (equal_clones known.key.result.now known.to_vec-sep.result known.to_vec-sep.ensures.value,
      known.key.ensures.value, leads-first hi h.2))
+
+pub leaf-impl-Leaf-remove-returns-then-found-clause-shrinks {𝓁} : leaf-impl-Leaf-remove-returns-then-found-clause-shrinks-goal {𝓁}
+leaf-impl-Leaf-remove-returns-then-found-clause-shrinks known =
+  let it = known.fields_of-self in
+  let cs = it.page in
+  let key = known.args.key.now in
+  let i = known.seek-i.result.0 in
+  let at = known.seek-i.ensures.value in
+  let here : (i < length cs) × (key_of_cell cs i ≡ key) = elim at.1 [
+        | inl w ↦ (w.1, w.2)
+        | inr w ↦ absurd (grind (w.0, known.if-found.is))
+      ] in
+  let takes : known.args.self.new ≡ without bytes_keys key known.args.self.old =
+        grind (without-hit key i cs here.0 at.0 here.1, known.remove.ensures.value, known.end-self, it.is) in
+  let was : Some known.to_vec-was.result ≡ find bytes_keys known.args.self.old key =
+        grind (find-hit key i cs here.0 at.0 here.1, known.value.ensures.value,
+    equal_clones known.value.result.now known.to_vec-was.result known.to_vec-was.ensures.value, it.is) in
+  ap (λ l. length l) takes ∙ without-length key known.args.self.old
+    ∙ sym (ap (λ w. shrunk w (length known.args.self.old)) was)
+
+pub leaf-impl-Leaf-remove-returns-clause-shrinks {𝓁} : leaf-impl-Leaf-remove-returns-clause-shrinks-goal {𝓁}
+leaf-impl-Leaf-remove-returns-clause-shrinks known =
+  let it = known.fields_of-self in
+  let cs = it.page in
+  let key = known.args.key.now in
+  let i = known.seek-i.result.0 in
+  let at = known.seek-i.ensures.value in
+  let gone : (i ≤ length cs) × Above bytes_keys key (drop i (keys_of cs)) = elim at.1 [
+        | inl w ↦ absurd (grind (w.0, known.if-found.is))
+        | inr w ↦ (w.1, w.2)
+      ] in
+  let takes : known.args.self.new ≡ without bytes_keys key known.args.self.old =
+        grind (without-absent bytes_laws key cs (find-miss key i cs at.0 gone.1), known.end-self, it.is) in
+  let was : None ≡ find bytes_keys known.args.self.old key =
+        grind (find-miss key i cs at.0 gone.1, it.is) in
+  ap (λ l. length l) takes ∙ without-length key known.args.self.old
+    ∙ sym (ap (λ w. shrunk w (length known.args.self.old)) was)
+
+pub leaf-impl-Leaf-insert-returns-clause-grows {𝓁} : leaf-impl-Leaf-insert-returns-clause-grows-goal {𝓁}
+leaf-impl-Leaf-insert-returns-clause-grows known =
+  let it = known.fields_of-self in
+  let cs = it.page in
+  let key = known.args.key.now in
+  let value = known.args.value.now in
+  let i = known.seek-i.result.0 in
+  let at = known.seek-i.ensures.value in
+  let now = known.if-found.self-page in
+  let m = known.invariant_of-self.modest in
+  let changed : (i ≤ length now) × Modest now × (insert_at now i (key, value) ≡ put bytes_keys key value cs)
+      × (weight cs ≤ weight now + LARGEST) × (known.if-found.was ≡ find bytes_keys cs key) = elim known.if-found.branch [
+    | inl way ↦
+        let here : (i < length cs) × (key_of_cell cs i ≡ key) = elim at.1 [
+              | inl w ↦ (w.1, w.2)
+              | inr w ↦ absurd (grind (w.0, way.if-found.is))
+            ] in
+        let is : now ≡ remove_at cs i = way.self-page-is ∙ way.remove.ensures.value in
+        (subst⁻¹ (λ l. i ≤ length l) is (remove-length i cs here.0),
+         subst⁻¹ Modest is (modest-join (take i cs) (drop (suc i) cs) (modest-take i cs m) (modest-drop (suc i) cs m)),
+         ap (λ l. insert_at l i (key, value)) is ∙ remove-insert i cs (key, value) here.0
+           ∙ sym (put-hit key value i cs here.0 at.0 here.1),
+         omega only (weight-remove i cs m, ap weight is),
+         grind (way.was-is, find-hit key i cs here.0 at.0 here.1, way.value.ensures.value,
+           equal_clones way.value.result.now way.to_vec.result way.to_vec.ensures.value))
+    | inr way ↦
+        let gone : (i ≤ length cs) × Above bytes_keys key (drop i (keys_of cs)) = elim at.1 [
+              | inl w ↦ absurd (grind (w.0, way.if-found.is))
+              | inr w ↦ (w.1, w.2)
+            ] in
+        let is : now ≡ cs = way.self-page-is in
+        (subst⁻¹ (λ l. i ≤ length l) is gone.0, subst⁻¹ Modest is m,
+         ap (λ l. insert_at l i (key, value)) is ∙ sym (put-miss key value i cs gone.0 at.0 gone.1),
+         omega only (ap weight is),
+         way.was-is ∙ sym (find-miss key i cs at.0 gone.1))
+  ] in
+  let e = known.place.ensures in
+  let all : both known.borrow-place.new known.place.result ≡ put bytes_keys key value cs = e.all ∙ changed.2 in
+  let asc : Ascending bytes_keys (keys_of (both known.borrow-place.new known.place.result)) =
+        subst⁻¹ (λ l. Ascending bytes_keys (keys_of l)) all (ascending-put key value cs known.invariant_of-self.ascending) in
+  let modest : Modest (both known.borrow-place.new known.place.result) =
+        subst⁻¹ Modest e.all
+          (modest-join (take i now) ((key, value) ∷ drop i now) (modest-take i now changed.1)
+            (known.requires, modest-drop i now changed.1)) in
+  let old : put bytes_keys key value cs ≡ put bytes_keys key value known.args.self.old =
+        ap (put bytes_keys key value) (sym it.is) in
+  let puts : both known.args.self.new known.match-place.value-2.1 ≡ put bytes_keys key value known.args.self.old =
+    elim known.match-place.branch [
+        | inl way ↦
+            ap (λ p. both known.args.self.new p.1) way.value-2-is
+              ∙ ap (λ l. l ++ way.in-Some.field-0.1) known.end-self
+              ∙ sym (ap (both known.borrow-place.new) way.in-Some.is) ∙ all ∙ old
+        | inr way ↦
+            ap (λ p. both known.args.self.new p.1) way.value-2-is ∙ known.end-self
+              ∙ sym (ap (both known.borrow-place.new) way.in-None.is) ∙ all ∙ old
+      ] in
+  let was : known.match-place.value-2.0 ≡ find bytes_keys known.args.self.old key =
+    elim known.match-place.branch [
+        | inl way ↦ ap (λ p. p.0) way.value-2-is ∙ changed.4 ∙ ap (λ l. find bytes_keys l key) (sym it.is)
+        | inr way ↦ ap (λ p. p.0) way.value-2-is ∙ changed.4 ∙ ap (λ l. find bytes_keys l key) (sym it.is)
+      ] in
+  let sorted : Ascending bytes_keys (keys_of known.args.self.old) =
+        subst⁻¹ (λ l. Ascending bytes_keys (keys_of l)) it.is known.invariant_of-self.ascending in
+  ap (λ l. length l) puts ∙ put-length key value known.args.self.old sorted
+    ∙ sym (ap (λ w. grown w (length known.args.self.old)) was)
+
+pub leaf-impl-Leaf-insert-returns-clause-parts {𝓁} : leaf-impl-Leaf-insert-returns-clause-parts-goal {𝓁}
+leaf-impl-Leaf-insert-returns-clause-parts known =
+  let it = known.fields_of-self in
+  let cs = it.page in
+  let key = known.args.key.now in
+  let value = known.args.value.now in
+  let i = known.seek-i.result.0 in
+  let at = known.seek-i.ensures.value in
+  let now = known.if-found.self-page in
+  let m = known.invariant_of-self.modest in
+  let changed : (i ≤ length now) × Modest now × (insert_at now i (key, value) ≡ put bytes_keys key value cs)
+      × (weight cs ≤ weight now + LARGEST) × (known.if-found.was ≡ find bytes_keys cs key) = elim known.if-found.branch [
+    | inl way ↦
+        let here : (i < length cs) × (key_of_cell cs i ≡ key) = elim at.1 [
+              | inl w ↦ (w.1, w.2)
+              | inr w ↦ absurd (grind (w.0, way.if-found.is))
+            ] in
+        let is : now ≡ remove_at cs i = way.self-page-is ∙ way.remove.ensures.value in
+        (subst⁻¹ (λ l. i ≤ length l) is (remove-length i cs here.0),
+         subst⁻¹ Modest is (modest-join (take i cs) (drop (suc i) cs) (modest-take i cs m) (modest-drop (suc i) cs m)),
+         ap (λ l. insert_at l i (key, value)) is ∙ remove-insert i cs (key, value) here.0
+           ∙ sym (put-hit key value i cs here.0 at.0 here.1),
+         omega only (weight-remove i cs m, ap weight is),
+         grind (way.was-is, find-hit key i cs here.0 at.0 here.1, way.value.ensures.value,
+           equal_clones way.value.result.now way.to_vec.result way.to_vec.ensures.value))
+    | inr way ↦
+        let gone : (i ≤ length cs) × Above bytes_keys key (drop i (keys_of cs)) = elim at.1 [
+              | inl w ↦ absurd (grind (w.0, way.if-found.is))
+              | inr w ↦ (w.1, w.2)
+            ] in
+        let is : now ≡ cs = way.self-page-is in
+        (subst⁻¹ (λ l. i ≤ length l) is gone.0, subst⁻¹ Modest is m,
+         ap (λ l. insert_at l i (key, value)) is ∙ sym (put-miss key value i cs gone.0 at.0 gone.1),
+         omega only (ap weight is),
+         way.was-is ∙ sym (find-miss key i cs at.0 gone.1))
+  ] in
+  let e = known.place.ensures in
+  let all : both known.borrow-place.new known.place.result ≡ put bytes_keys key value cs = e.all ∙ changed.2 in
+  let asc : Ascending bytes_keys (keys_of (both known.borrow-place.new known.place.result)) =
+        subst⁻¹ (λ l. Ascending bytes_keys (keys_of l)) all (ascending-put key value cs known.invariant_of-self.ascending) in
+  let modest : Modest (both known.borrow-place.new known.place.result) =
+        subst⁻¹ Modest e.all
+          (modest-join (take i now) ((key, value) ∷ drop i now) (modest-take i now changed.1)
+            (known.requires, modest-drop i now changed.1)) in
+  let new = known.borrow-place.new in
+  elim known.match-place.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let sorted = subst (λ r. Ascending bytes_keys (keys_of (both new r))) way.in-Some.is asc in
+        let halves = subst (Halved new) way.in-Some.is e.halves in
+        let p = parted-at sp.0 new sp.1 sorted halves.2 in
+        subst⁻¹ (λ v. Parted known.args.self.new v.1) way.value-2-is
+          (subst⁻¹ (λ l. Below bytes_keys sp.0 (keys_of l)) known.end-self p.0, p.1)
+    | inr way ↦ subst⁻¹ (λ v. Parted known.args.self.new v.1) way.value-2-is tt
+  ]
+
+pub leaf-impl-Leaf-absorb-returns-clause-parts {𝓁} : leaf-impl-Leaf-absorb-returns-clause-parts-goal {𝓁}
+leaf-impl-Leaf-absorb-returns-clause-parts known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let a = it.page in
+  let b = rt.page in
+  let ma = known.invariant_of-self.modest in
+  let mb = known.invariant_of-right.modest in
+  let q = known.requires in
+  let joint : known.args.self.old ++ known.args.right ≡ a ++ b = λ i. it.is i ++ rt.is i in
+  let asc : Ascending bytes_keys (keys_of (a ++ b)) =
+        ascending-join a b known.invariant_of-self.ascending known.invariant_of-right.ascending
+          (subst (λ l. AllBelow bytes_keys (keys_of a) (keys_of l)) rt.is
+            (subst (λ l. AllBelow bytes_keys (keys_of l) (keys_of known.args.right)) it.is q.0)) in
+  let modest : Modest (a ++ b) = modest-join a b ma mb in
+  let wab = weight-app a b in
+  let ua = known.used.ensures.value in
+  let ub = known.used-2.ensures.value in
+  let total : known.total.result ≡ weight (a ++ b) = omega only (known.total.is, ua, ub, wab) in
+  let sum : weight a + weight b ≤ PAGE + page_fill.low = elim q.1 [
+        | inl light ↦ omega only (light, ap weight it.is, ap weight rt.is, ub)
+        | inr light ↦ omega only (light, ap weight it.is, ap weight rt.is, ua)
+      ] in
+  let wholeb : run b 0 known.len-more.result ≡ b = ap (λ n. take n b) known.len-more.ensures.value ∙ take-whole b in
+  let wholea : run a 0 known.len-end.result ≡ a = ap (λ n. take n a) known.len-end.ensures.value ∙ take-whole a in
+  let over : PAGE < HDR + weight (a ++ b) = omega only (known.if-total-le4096.is, total) in
+  let wl = ap weight known.new-lower.ensures.value in
+  let wr = ap weight known.new-upper.ensures.value in
+  let d1 = known.deal.ensures in
+  let l1 : known.borrow-deal.new ++ known.borrow-deal-2.new ≡ a =
+        d1.all ∙ grind (known.new-lower.ensures.value, known.new-upper.ensures.value, wholea) in
+  let w1 : weight known.borrow-deal.new + weight known.borrow-deal-2.new ≡ weight a =
+        sym (weight-app known.borrow-deal.new known.borrow-deal-2.new) ∙ ap weight l1 in
+  let lo = known.borrow-deal-3.new in
+  let hi = known.borrow-deal-4.new in
+  let d2 = known.deal-2.ensures in
+  let l2 : lo ++ hi ≡ a ++ b = d2.all ∙ (λ i. l1 i ++ wholeb i) in
+  let h = dealt-halves lo hi (a ++ b) l2 (subst (λ (n : ℕ). Dealt (n / 2) lo hi) total d2.dealt) over in
+  let sorted = ascending-parts lo hi (subst⁻¹ (λ l. Ascending bytes_keys (keys_of l)) l2 asc) in
+  let small = modest-parts lo hi (subst⁻¹ Modest l2 modest) in
+  let leads : Leads known.to_vec-sep.result (keys_of hi) =
+   grind (equal_clones known.key.result.now known.to_vec-sep.result known.to_vec-sep.ensures.value,
+     known.key.ensures.value, leads-first hi h.2) in
+  let p = parted-at known.to_vec-sep.result lo hi (subst⁻¹ (λ l. Ascending bytes_keys (keys_of l)) l2 asc) leads in
+  (subst⁻¹ (λ l. Below bytes_keys known.to_vec-sep.result (keys_of l)) known.end-self p.0, p.1)

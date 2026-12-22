@@ -6,17 +6,19 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 
 - Small steps, test first. Each step leaves the build green: `bazel build //:bplustree` exits 0.
 - Never weaken a contract, add `proved = False`, `unproved` or axioms to get a pass. Say which goal is open instead.
-- The model is the list of entries, `List (ℕ × ℕ)`, keys ascending. Every public operation states what it does to it.
+- The model is the list of entries, `List (List ℕ × List ℕ)` (byte strings), keys ascending. Every public operation states what it does to it.
 
 ## Layout of the proofs
 
-- `specs/Lib.antt`: the model (`zip`, `find`, `put`, `grown`, `without`, `shrunk`, `between`), `lookup` on parallel lists, the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and the tree's: a node's model `Node` (`all`, `marks`, `size`), `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`.
+- `specs/Keyed.antt`: every spec of the tree, for keys in any order `Keys K` and nodes weighed any way `Fill K V`: the model (`find`, `put`, `grown`, `without`, `shrunk`, `between`, `until`), the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and a node's model `Node` with `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`. `specs/Lib.antt` gives them their names at byte strings and `tree_fill`; contracts use those.
+- `specs/Bytes.antt`, `Page.antt`, `Leaf.antt`: byte-string order, a page's layout and weights, a leaf.
 - `proofs/Invariants.antt`: loop invariants and measures.
-- `proofs/Lookups.antt`, `Entries.antt`, `Sorted.antt`, `Leaf.antt`, `Ranges.antt`: lemmas on plain lists, by induction. `Leaf.antt` states each case of `insert` and `remove` as one theorem about the entries.
-- `proofs/Branch.antt`: lemmas on fenced children. `fenced-find`, `fenced-put` and `fenced-without` say the child that `route` picks answers for the whole branch; `fenced-set` and `fenced-split` say changing or splitting that child keeps the fences; `branch-stays-set` and `branch-stays-split` say the branch then stays inside its own parent's fences.
+- `proofs/SortedK.antt`, `EntriesK.antt`, `RangesK.antt`, `BranchK.antt`, `CursorK.antt`, `WalkK.antt`, `CoherenceK.antt`: lemmas over any order with its `Laws`, by induction. The goal answers pass `bytes_laws` (imported as `laws`), and `tree_fill` where a lemma weighs nodes.
+- `proofs/BranchK.antt`: lemmas on fenced children. `fenced-find`, `fenced-put` and `fenced-without` say the child that `route` picks answers for the whole branch; `fenced-set` and `fenced-split` say changing or splitting that child keeps the fences; `branch-stays-set` and `branch-stays-split` say the branch then stays inside its own parent's fences.
+- `proofs/Cells.antt`: what a leaf does to its list of entries.
+- Goal answers, by what they are about: `Nodes`, `Split`, `Merge`, `Remove`, `Insert`, `Scan` and `Route` for `src/lib.rt`; `LeafPage` for `src/leaf.rt`; `Page` and `Page*` for `src/page.rt`. `proofs/Lib.antt` only lists the modules and the default tactic.
 - A node's model is a record, not a tree: its entries, the separators below it (`marks`), and how many nodes are below it (`size`, the measure for recursion). Fences bound separators as well as keys, so a separator that moves up from a split still fits between its new neighbors. Keys are strictly below the upper fence; separators may equal it, since the fences may repeat.
 - `split_branch` proves `Narrower`: any fence that held the branch holds its two halves and the separator between them. `stays-narrower` chains that with the child's `Stays`.
-- `proofs/Lib.antt`: answers to the goals that the default tactic leaves, mostly by citing those theorems.
 
 ## Plan
 
@@ -99,7 +101,13 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
 - 10d. Leaves become pages, keys and values byte strings through the tree; a leaf's weight is its bytes. In two parts, as with `Page`:
    - Kent's choice: an entry too large for a leaf (key and value over 1014 bytes together, `specs.leaf.Small`) is forbidden by `insert`'s contract, not reported at run time.
    - 10d-1 (done). `Leaf` over one `Page`, proved on its own in `src/leaf.rt`, not used by the tree yet: `new`, `len`, `weight`, `get`, `insert`, `remove`, `absorb` (merge, splitting again if one page can't hold both). Specs in `specs/Leaf.antt`, list facts in `proofs/Cells.antt`, goals in `proofs/LeafPage.antt`. All `#[total]`. A page can't hold one entry too many and then split, so `insert` itself splits: `place` deals the cells, the new one in its place, to two fresh pages in order (`deal`, `deal_one`), the left one until it weighs half, and `absorb` uses the same routine. `dealt-halves` proves both pages weigh enough (1024 bytes). `absorb` requires the two leaves to weigh at most `PAGE` + 1024 together, which holds when one of them is short; with two full leaves a cut at half could overshoot a page. `Page::used` now also promises at most `PAGE`. Mutation checks, all refused: the left page filled to 8 bytes less than the goal, or one cell past it; the second deal starting at 0; a goal of a third in one of `absorb`'s deals, or a fifth in `place`.
-   - 10d-2 (next). The tree uses it. Keys and values are byte strings, so `V` goes, and with it `Shapes` and the `is_parametric` answers. Separators stay a `Vec<Vec<u8>>` until 10e. The bottom fence 0 becomes the empty string. To weigh leaves by bytes and branches by children under one `low` of 1024, a branch of n children weighs 34 * (n - 1): 32 children weigh 1054, 31 weigh 1020, one weighs 0, and losing one child is within the slack. Overwriting with a shorter value makes a leaf lighter, so `insert` rebalances the child when it didn't split, as `remove` does, and `Grows` with no split becomes `Loses`; removing the old entry first would mean two descents.
+   - 10d-2 (done). The tree uses it: keys and values are byte strings throughout, so `V` went, and with it the `u64` instances of the lemmas, `Shapes` and the `is_parametric` answers.
+      - The bottom fence 0 became the empty string (`nil-atmost`). Separators stay a `Vec<Vec<u8>>` until 10e, and `route` now halves them instead of scanning.
+      - `tree_fill` weighs leaves by bytes and branches by children under one `low` of 1024: a branch with n separators weighs 34 * n, so 31 separators (32 children) weigh 1054, 30 weigh 1020, none weigh 0, and losing one is within the slack.
+      - Overwriting with a shorter value makes a leaf lighter, so `insert` rebalances the child when it didn't split, as `remove` does. Removing the old entry first would mean two descents.
+      - `merge_children` and what it calls require that one of the two nodes is light (`OneLight`): two full leaves could be more than two pages hold after a cut at half.
+      - Tests: the old ones on numbers kept as eight bytes, plus string order, shorter values merging leaves, entries of exactly 1014 bytes, and 30,000 random operations on entries of many lengths against `BTreeMap<Vec<u8>, Vec<u8>>`. Mutation checks, all refused: `insert` rebalancing the wrong child, `rebalance` testing the wrong child, `route` and `range` comparing backwards, `range` skipping an entry, a branch split unevenly, `is_light` one byte short.
+      - Speed against `BTreeMap<Vec<u8>, Vec<u8>>` with 8-byte keys and values, 200,000 keys, single noisy runs: insert about even, get 10 to 15% slower, remove 40 to 50% slower, ranges of 100 40% faster, ranges of 10,000 about even. `BTreeMap<u64, u64>` is 3 to 7 times faster on point operations than either.
 - 10e. Branches keep their separators in a page, cut short; a branch's weight is its bytes.
 - 10f. Tests, the bench against `BTreeMap<Vec<u8>, Vec<u8>>`, docs.
 
@@ -107,4 +115,4 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
 
 - Rebalancing (step 7) is most of the proof work.
 - Very large functions can exceed AnTT's step limit: keep functions small.
-- A full check takes about 6 minutes on 4 cores; check one function with `-- --only NAME`.
+- A full check took about 6 minutes on 4 cores when all proofs were in one file, and takes well under one now that they are split; check one function with `-- --only NAME`.

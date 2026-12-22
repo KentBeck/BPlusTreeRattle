@@ -4,23 +4,29 @@ A B+ tree map written in [Rattle](https://github.com/anthropics/rattle), with co
 
 ## Status
 
-The map is a tree of nodes, with `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms. A node is a leaf or a branch. Keys are `u64`, and values have any type `V`. A leaf holds a sorted `Vec` of keys and a `Vec` of values. A branch keeps its children in order with a separator between each pair. A leaf with more than 64 entries, or a branch with more than 64 children, splits in two: its parent takes the new half, and a root that splits gets a new root above it, so the tree grows to any depth. When `remove` leaves a node below the root with fewer than 32 entries or children, it merges that node with a neighbour, splitting the result again if it has more than 64; a root branch left with one child gives way to it, so the tree shrinks too. Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
+The map goes from byte strings to byte strings, ordered as `&[u8]` is. It has `new`, `len`, `is_empty`, `get`, `insert`, `remove` and `range`, all proved with no axioms.
 
-- `get(k)` lends the value at `k` in that list, as an `Option<&V>`.
-- `insert(k, v)` moves `v` in and returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
+It is a tree of nodes, each a leaf or a branch. A leaf is one 4 KiB page of bytes that holds its entries in key order, with no pointers in it. A branch keeps its children in order with a separator between each pair, for now in `Vec`s; moving the separators into a page is next. A leaf whose entries no longer fit its page, or a branch with more than 64 children, splits in two: its parent takes the new half, and a root that splits gets a new root above it, so the tree grows to any depth. When a node below the root is left with fewer than 1024 bytes of entries, or fewer than 32 children, it merges with a neighbour, splitting the result again if it is too full; a root branch left with one child gives way to it, so the tree shrinks too.
+
+A key and its value may take at most 1014 bytes together. `insert` requires this in its contract, so a caller must prove it, and nothing is checked at run time.
+
+Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
+
+- `get(k)` lends the value at `k` in that list, as an `Option<&[u8]>`.
+- `insert(k, v)` copies `k` and `v` in and returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
 - `remove(k)` returns the removed value, leaves exactly the old list without `k`'s entry, and shrinks `len` by one exactly when `k` was there.
-- `range(lo, hi)` is an `Iterator` that lends exactly the entries with `lo ≤ key < hi`, in key order, one at a time, as `(&u64, &V)`, as `BTreeMap::range` does; nothing is copied. It goes down to the leaf where `lo` belongs and keeps the path it came down as a stack: for each branch above its leaf, a slice of the separators and a slice of the children after the one it went into. When its leaf runs out it pops a level, pushes back the rest of it, and goes down that level's first child to its leftmost leaf. It stops at the first key that isn't below `hi`. Its contract is std's iterator contract: each `next` returns the first entry still in range, and `None` once there are none.
+- `range(lo, hi)` is an `Iterator` that lends exactly the entries with `lo ≤ key < hi`, in key order, one at a time, as `(&[u8], &[u8])`; nothing is copied. It goes down to the leaf where `lo` belongs and keeps the path it came down as a stack: for each branch above its leaf, a slice of the separators and a slice of the children after the one it went into. When its leaf runs out it pops a level, pushes back the rest of it, and goes down that level's first child to its leftmost leaf. It stops at the first key that isn't below `hi`. Its contract is std's iterator contract: each `next` returns the first entry still in range, and `None` once there are none.
 - `len()` is the list's length, and `is_empty()` says whether it's zero.
 
 Invariants that hold after every operation:
 
-- Each leaf's keys ascend, and it has as many values as keys.
+- Each leaf's page is well formed and its keys ascend.
 - In each branch the separators fence the children: every key in a child is at least the separator before it and below the one after it, every separator in it is between those two, and there is one more child than separators. So `get`, `insert` and `remove` go down one path.
 - In each branch the children have the same height, so every leaf is the same distance from the root.
-- Below the root, each node has at least 32 entries or children; nodes split above 64. After a removal leaves a child with too few, it is merged with a neighbour and split again if that makes it too full; a root branch with one child is replaced by that child.
+- Below the root, each leaf has at least 1024 bytes of entries (counting 6 bytes of bookkeeping each) and each branch at least 32 children. After a removal, or an insert that replaces a value with a shorter one, leaves a child with too little, it is merged with a neighbour and split again if that makes it too full; a root branch with one child is replaced by that child.
 - The map's stored count is the number of entries, so `len` takes constant time.
 
-None of these looks at a value. Rattle asks a generic type to prove that, since its invariants and the size that bounds `get`'s recursion are read with whatever reader `V` has; `proofs/Shapes.antt` proves it once for nodes and branches, which read each other, by erasing values. See `CLAUDE.md` for the plan.
+See `CLAUDE.md` for the plan.
 
 ## Building
 

@@ -4,12 +4,22 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use List, [], refl, take, ℕ, ◌∷◌, ◌≡◌
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, Less, nat_cmp, text_cmp
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_total, text_total
+from Rattle.bplustree.specs.Keyed use AtLeast
 from Rattle.bplustree.specs.Bytes use bytes_keys, common, shortest
 from Rattle.bplustree.crate.proofs.Keys use Laws
 from Rattle.bplustree.crate.proofs.Order use cmp_laws
 
 pub bytes_laws : Laws bytes_keys
 bytes_laws = cmp_laws text_total
+
+-- The empty string is the least.
+pub nil-atmost : (r : List ℕ) → IsAtMost text_cmp [] r
+nil-atmost [] = λ e. absurd (grind only e)
+nil-atmost (_ ∷ _) = λ e. absurd (grind only e)
+
+pub atleast-nil : (xs : List (List ℕ)) → AtLeast bytes_keys [] xs
+atleast-nil [] = tt
+atleast-nil (x ∷ xs) = (nil-atmost x, atleast-nil xs)
 
 -- A start of a string is at most the string.
 pub take-atmost : (n : ℕ) (r : List ℕ) → IsAtMost text_cmp (take n r) r

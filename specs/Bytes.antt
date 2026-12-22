@@ -6,7 +6,7 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use List, [], take, ℕ, ◌∷◌
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp, text_cmp
 from Rattle.bplustree.specs.Keyed use Keys, cmp_keys
-from Rattle.bplustree.specs.Keyed use Ascending as KAscending, BelongsAt as KBelongsAt, RoutesTo as KRoutesTo, keys_of as Kkeys_of
+from Rattle.bplustree.specs.Keyed use Ascending as KAscending, BelongsAt as KBelongsAt, RoutesTo as KRoutesTo, AllBelow as KAllBelow, keys_of as Kkeys_of
 
 abbrev pub bytes_keys : Keys (List ℕ)
 bytes_keys = cmp_keys text_cmp
@@ -43,3 +43,6 @@ BelongsAt = KBelongsAt bytes_keys
 
 abbrev pub RoutesTo : List ℕ → List (List ℕ) → ℕ → Type 0
 RoutesTo = KRoutesTo bytes_keys
+
+abbrev pub AllBelow : List (List ℕ) → List (List ℕ) → Type 0
+AllBelow = KAllBelow bytes_keys

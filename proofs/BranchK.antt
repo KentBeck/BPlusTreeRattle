@@ -10,8 +10,7 @@ from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
     Fill, Keys, Tag, leaf_tag, sep_tag, seps_in, weave, Above, Ascending, AtLeast, AtMost, Below, Fenced, Leads, Narrower, Node, Over, RoutesTo, Splits,
     StartsAbove, Stays, Under, AllUnder, Level, Even, Rising, top, Fits, AllFull, Full, Short, Pair, fill_at,
-    between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without,
-    zip
+    between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at, drop_next
 from Rattle.bplustree.crate.proofs.Keys use
     Laws, eqb-of-gt, eqb-of-lt, eqb-refl, eqb-sym, leb-of-le, leb-of-lt, lt-not-le, ltb-of-le, ltb-of-lt
@@ -93,13 +92,6 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
   pub below-leads : (k x : K) (xs : List K) → Below O k xs → Leads x xs → O.lt x k
   below-leads _ _ [] _ leads = absurd leads
   below-leads k x (y ∷ ys) below leads = subst (λ z. O.lt z k) leads below.0
-
-  mod _ {V : Type 0} where
-
-    pub keys-zip : (ks : List K) (vs : List V) → length ks ≡ length vs → keys_of (zip ks vs) ≡ ks
-    keys-zip [] _ _ = refl
-    keys-zip (_ ∷ _) [] lens = absurd (omega only lens)
-    keys-zip (k ∷ ks) (v ∷ vs) lens = ap (λ r. k ∷ r) (keys-zip ks vs (omega only lens))
 
   pub above-take : (k : K) (i : ℕ) (xs : List K) → Above O k xs → Above O k (take i xs)
   above-take _ zero _ _ = tt

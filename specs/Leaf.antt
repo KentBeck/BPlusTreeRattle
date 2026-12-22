@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ⊤
 from Rattle.bplustree.specs.Bytes use bytes_keys, keys
-from Rattle.bplustree.specs.Keyed use Above, Below, Leads, find as Kfind, put as Kput, without as Kwithout
+from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, Leads, find as Kfind, put as Kput, without as Kwithout
 from Rattle.bplustree.specs.Page use LARGEST, key_of_cell, page_fill, weight
 
 abbrev Cells : Type 0
@@ -32,6 +32,11 @@ abbrev pub Halved : Cells → Option (List ℕ × Cells) → Type 0
 Halved _ None = ⊤
 Halved cells (Some split) =
   (page_fill.low ≤ weight cells) × (page_fill.low ≤ weight split.1) × Leads split.0 (keys split.1)
+
+-- If the leaf split, the separator is above every key of the first half and at most every key of the second.
+abbrev pub Parted : Cells → Option (List ℕ × Cells) → Type 0
+Parted _ None = ⊤
+Parted cells (Some split) = Below bytes_keys split.0 (keys cells) × AtLeast bytes_keys split.0 (keys split.1)
 
 -- Cells dealt to two pages: the left one stops growing once it weighs `goal`, and only then does the right one start.
 abbrev pub Dealt : ℕ → Cells → Cells → Type 0
