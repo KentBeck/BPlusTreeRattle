@@ -15,7 +15,7 @@ pub use Rattle.bplustree.specs.Page as page
 pub use Rattle.bplustree.specs.Bytes as bytes
 from Rattle.bplustree.specs.Keyed use nat_keys
 from Rattle.bplustree.specs.Keyed use
-    Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast, Ascending as KAscending, Rising as KRising, atmost_count as Katmost_count, below_count as Kbelow_count, BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as KRoutesTo, BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, zip as Kzip, find as Kfind, put as Kput, without as Kwithout, shrunk as Kshrunk, between as Kbetween, until as Kuntil, grown as Kgrown, lookup as Klookup, keys_of as Kkeys_of, leaf_node as Kleaf_node, entries_of as Kentries_of, marks_of as Kmarks_of, Coherent as KCoherent, AllCoherent as KAllCoherent, SplitCoherent as KSplitCoherent, weave as Kweave, Tag, keys_in, seps_in, sizes as Ksizes, top as Ktop, branch_node as Kbranch_node, Level as KLevel, Even as KEven, Tall as KTall, Over as KOver, Under as KUnder, Fenced as KFenced, Stays as KStays, glue as Kglue, joined as Kjoined, Narrower as KNarrower, Splits as KSplits, AllFull as KAllFull, Full as KFull, fill_at as Kfill_at, Short as KShort, Pair as KPair, Grows as KGrows, Merged as KMerged, Fits as KFits, Rung as KRung, trail as Ktrail, AllUnder as KAllUnder, CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now as Kboth_now, UnderCap as KUnderCap, cap_after as Kcap_after
+    Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast, Ascending as KAscending, Rising as KRising, atmost_count as Katmost_count, below_count as Kbelow_count, BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as KRoutesTo, BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, zip as Kzip, find as Kfind, put as Kput, without as Kwithout, shrunk as Kshrunk, between as Kbetween, until as Kuntil, grown as Kgrown, lookup as Klookup, keys_of as Kkeys_of, leaf_node as Kleaf_node, entries_of as Kentries_of, marks_of as Kmarks_of, Coherent as KCoherent, AllCoherent as KAllCoherent, SplitCoherent as KSplitCoherent, weave as Kweave, Tag, keys_in, seps_in, sizes as Ksizes, top as Ktop, branch_node as Kbranch_node, Level as KLevel, Even as KEven, Tall as KTall, Over as KOver, Under as KUnder, Fenced as KFenced, Stays as KStays, glue as Kglue, joined as Kjoined, Narrower as KNarrower, Splits as KSplits, AllFull as KAllFull, Full as KFull, fill_at as Kfill_at, Short as KShort, Pair as KPair, Grows as KGrows, Merged as KMerged, Enough as KEnough, Near as KNear, Loses as KLoses, counts, Fits as KFits, Rung as KRung, trail as Ktrail, AllUnder as KAllUnder, CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now as Kboth_now, UnderCap as KUnderCap, cap_after as Kcap_after
 pub use Rattle.core.specs.Traits.Iterator.Remaining as remaining
 
 -- A map is the list of its entries, (key, value), whose keys ascend.
@@ -133,7 +133,7 @@ mod _ {V : Type 0} where
   keys_of = Kkeys_of
 
   abbrev pub leaf_node : List (ℕ × V) → (Node V)
-  leaf_node = Kleaf_node
+  leaf_node = Kleaf_node counts
 
   -- The entries of the nodes, one node after another.
   abbrev pub entries_of : List (Node V) → List (ℕ × V)
@@ -162,7 +162,7 @@ mod _ {V : Type 0} where
   top = Ktop
 
   abbrev pub branch_node : List ℕ → List (Node V) → (Node V)
-  branch_node = Kbranch_node
+  branch_node = Kbranch_node counts
 
   -- Every node has height `h`.
   abbrev pub Level : ℕ → List (Node V) → Type 0
@@ -209,13 +209,25 @@ mod _ {V : Type 0} where
   abbrev pub Splits : ℕ → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
   Splits = KSplits nat_keys
 
+  -- The node has at least 32 entries or children.
+  abbrev pub Enough : Node V → Type 0
+  Enough = KEnough counts
+
+  -- The node has at least 31 entries or children: enough, but for one removal.
+  abbrev pub Near : Node V → Type 0
+  Near = KNear counts
+
+  -- Removing took at most one entry or child from the node.
+  abbrev pub Loses : Node V → Node V → Type 0
+  Loses = KLoses counts
+
   -- Each node has at least 32 entries or children.
   abbrev pub AllFull : List (Node V) → Type 0
-  AllFull = KAllFull
+  AllFull = KAllFull counts
 
   -- Below a branch, each node has at least 32 entries or children, unless it is the only one.
   abbrev pub Full : List (Node V) → Type 0
-  Full = KFull
+  Full = KFull counts
 
   -- The fill of node `j`, or 0 if there is none.
   abbrev pub fill_at : List (Node V) → ℕ → ℕ
@@ -224,20 +236,20 @@ mod _ {V : Type 0} where
   -- After a removal from node `j`: there is only one node, or every node but `j` has at least 32 entries or children
   -- and `j` has at least 31.
   abbrev pub Short : ℕ → List (Node V) → Type 0
-  Short = KShort
+  Short = KShort counts
 
-  -- Nodes `i` and `i + 1` have at least 31 entries or children, and every other node at least 32.
+  -- Nodes `i` and `i + 1` have at least 31 entries or children each and 32 together, and every other node at least 32.
   abbrev pub Pair : ℕ → List (Node V) → Type 0
-  Pair = KPair
+  Pair = KPair counts
 
   -- Inserting didn't make the node smaller, and if it split, both halves have at least 32 entries or children.
   abbrev pub Grows : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
-  Grows = KGrows
+  Grows = KGrows counts
 
-  -- Merging `old` and `right` kept all their entries or children in one node, or split them into two halves with at
+  -- Merging `old` and `right` left one node with at least as many entries or children as both, or two halves with at
   -- least 32 each.
   abbrev pub Merged : (Node V) → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
-  Merged = KMerged
+  Merged = KMerged counts
 
   -- What merging left in place of `old`, which may be two nodes glued: the node, and the node split off it, if any.
   -- Any fence that held `old` holds them.

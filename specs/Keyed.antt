@@ -73,8 +73,26 @@ pub record Node (K V : Type 0) : Type 0 where
   -- How many levels of branches are above its leaves: 0 for a leaf.
   pub height : ℕ
 
-  -- How many entries a leaf has, or how many children a branch has.
+  -- How full it is, as its tree weighs nodes (`Fill`).
   pub fill : ℕ
+
+-- How a tree weighs its nodes, and how light they may get.
+pub record Fill (K V : Type 0) : Type 0 where
+  -- The weight of a leaf's entries.
+  pub leaf : List (K × V) → ℕ
+
+  -- The weight of a branch, from its separators and how many children it has.
+  pub branch : List K → ℕ → ℕ
+
+  -- What each node below a branch weighs at least, unless it is the only one.
+  pub low : ℕ
+
+  -- What one removal takes from a node's weight at most.
+  pub slack : ℕ
+
+-- Weight by count: a leaf weighs its entries, a branch its children.
+abbrev pub counts : {K V : Type 0} → Fill K V
+counts = record { leaf = λ es. length es; branch = λ _ n. n; low = 32; slack = 1; }
 
 mod _ {K : Type 0} where
   -- The list starts with `k`.
@@ -114,9 +132,10 @@ mod _ {K V : Type 0} where
   keys_of [] = []
   keys_of (e ∷ rest) = e.0 ∷ keys_of rest
 
-  abbrev pub leaf_node : List (K × V) → (Node K V)
-  leaf_node entries = record {
-    all = entries; walk = leaf_tag (keys_of entries) ∷ []; size = 0; height = 0; fill = length entries;
+  -- A leaf of `entries`, weighed by `F`.
+  abbrev pub leaf_node : Fill K V → List (K × V) → (Node K V)
+  leaf_node F entries = record {
+    all = entries; walk = leaf_tag (keys_of entries) ∷ []; size = 0; height = 0; fill = F.leaf entries;
   }
 
   -- The entries of the nodes, one node after another.
@@ -145,13 +164,14 @@ mod _ {K V : Type 0} where
   top [] = 0
   top (c ∷ _) = c.height
 
-  abbrev pub branch_node : List K → List (Node K V) → (Node K V)
-  branch_node seps children = record {
+  -- A branch over `children`, weighed by `F`.
+  abbrev pub branch_node : Fill K V → List K → List (Node K V) → (Node K V)
+  branch_node F seps children = record {
     all = entries_of children;
     walk = weave seps children;
     size = sizes children;
     height = suc (top children);
-    fill = length children;
+    fill = F.branch seps (length children);
   }
 
   -- The walk's keys are the entries' keys.
@@ -197,42 +217,11 @@ mod _ {K V : Type 0} where
   joined n None = n.all
   joined n (Some split) = n.all ++ split.1.all
 
-  -- Each node has at least 32 entries or children.
-  abbrev pub AllFull : List (Node K V) → Type 0
-  AllFull [] = ⊤
-  AllFull (c ∷ cs) = (32 ≤ c.fill) × AllFull cs
-
-  -- Below a branch, each node has at least 32 entries or children, unless it is the only one.
-  abbrev pub Full : List (Node K V) → Type 0
-  Full [] = ⊤
-  Full (_ ∷ []) = ⊤
-  Full (c ∷ d ∷ cs) = AllFull (c ∷ d ∷ cs)
-
   -- The fill of node `j`, or 0 if there is none.
   abbrev pub fill_at : List (Node K V) → ℕ → ℕ
   fill_at [] _ = 0
   fill_at (c ∷ _) zero = c.fill
   fill_at (_ ∷ cs) (suc j) = fill_at cs j
-
-  -- After a removal from node `j`: there is only one node, or every node but `j` has at least 32 entries or children
-  -- and `j` has at least 31.
-  abbrev pub Short : ℕ → List (Node K V) → Type 0
-  Short j cs = (length cs ≡ 1) ⊎ (AllFull (take j cs) × AllFull (drop (suc j) cs) × (31 ≤ fill_at cs j))
-
-  -- Nodes `i` and `i + 1` have at least 31 entries or children, and every other node at least 32.
-  abbrev pub Pair : ℕ → List (Node K V) → Type 0
-  Pair i cs = AllFull (take i cs) × AllFull (drop (suc (suc i)) cs) × (31 ≤ fill_at cs i) × (31 ≤ fill_at cs (suc i))
-
-  -- Inserting didn't make the node smaller, and if it split, both halves have at least 32 entries or children.
-  abbrev pub Grows : (Node K V) → (Node K V) → Option (K × (Node K V)) → Type 0
-  Grows old new None = old.fill ≤ new.fill
-  Grows old new (Some split) = (32 ≤ new.fill) × (32 ≤ split.1.fill)
-
-  -- Merging `old` and `right` kept all their entries or children in one node, or split them into two halves with at
-  -- least 32 each.
-  abbrev pub Merged : (Node K V) → (Node K V) → (Node K V) → Option (K × (Node K V)) → Type 0
-  Merged old right new None = new.fill ≡ old.fill + right.fill
-  Merged old right new (Some split) = (32 ≤ new.fill) × (32 ≤ split.1.fill)
 
   -- The entries that the levels have left, the top level (the list's end) first.
   abbrev pub trail : List (List K × List (Node K V)) → List (K × V)
@@ -248,6 +237,53 @@ mod _ {K V : Type 0} where
   -- What a cursor lends: a key and its value.
   abbrev pub both_now : RefValue K × RefValue V → K × V
   both_now pair = (pair.0.now, pair.1.now)
+
+mod _ {K V : Type 0} (F : Fill K V) where
+  -- The node weighs enough to stand below a branch.
+  abbrev pub Enough : Node K V → Type 0
+  Enough n = F.low ≤ n.fill
+
+  -- The node weighs enough, or did before one removal.
+  abbrev pub Near : Node K V → Type 0
+  Near n = F.low ≤ n.fill + F.slack
+
+  -- Each node weighs enough.
+  abbrev pub AllFull : List (Node K V) → Type 0
+  AllFull [] = ⊤
+  AllFull (c ∷ cs) = Enough c × AllFull cs
+
+  -- Below a branch, each node weighs enough, unless it is the only one.
+  abbrev pub Full : List (Node K V) → Type 0
+  Full [] = ⊤
+  Full (_ ∷ []) = ⊤
+  Full (c ∷ d ∷ cs) = AllFull (c ∷ d ∷ cs)
+
+  -- After a removal from node `j`: there is only one node, or every node but `j` weighs enough and `j` is at most the
+  -- slack short of it.
+  abbrev pub Short : ℕ → List (Node K V) → Type 0
+  Short j cs =
+    (length cs ≡ 1) ⊎ (AllFull (take j cs) × AllFull (drop (suc j) cs) × (F.low ≤ fill_at cs j + F.slack))
+
+  -- Nodes `i` and `i + 1` are at most the slack short, and together they weigh enough. Every other node weighs enough.
+  abbrev pub Pair : ℕ → List (Node K V) → Type 0
+  Pair i cs =
+    AllFull (take i cs) × AllFull (drop (suc (suc i)) cs) × (F.low ≤ fill_at cs i + F.slack)
+      × (F.low ≤ fill_at cs (suc i) + F.slack) × (F.low ≤ fill_at cs i + fill_at cs (suc i))
+
+  -- Inserting didn't make the node lighter, and if it split, both halves weigh enough.
+  abbrev pub Grows : (Node K V) → (Node K V) → Option (K × (Node K V)) → Type 0
+  Grows old new None = old.fill ≤ new.fill
+  Grows old new (Some split) = Enough new × Enough split.1
+
+  -- Removing took at most the slack from the node.
+  abbrev pub Loses : (Node K V) → (Node K V) → Type 0
+  Loses old new = old.fill ≤ new.fill + F.slack
+
+  -- Merging `old` and `right` left one node at least as heavy as the two, or split them into two that weigh enough.
+  -- One node can be heavier than the two were: a branch takes the separator between them.
+  abbrev pub Merged : (Node K V) → (Node K V) → (Node K V) → Option (K × (Node K V)) → Type 0
+  Merged old right new None = old.fill + right.fill ≤ new.fill
+  Merged old right new (Some split) = Enough new × Enough split.1
 
 mod _ {K : Type 0} (O : Keys K) where
   -- Every item of the list is larger than `k`.

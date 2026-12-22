@@ -220,7 +220,7 @@ impl<V: Drop> Node<V> {
         ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
         ensures stays { specs.Stays key self.old self.new }
         ensures tall { self.new.height ≡ self.old.height }
-        ensures fills { self.old.fill ≤ self.new.fill + 1 }
+        ensures fills { specs.Loses self.old self.new }
         ensures coherent { specs.Coherent self.new }
     {
         match self {
@@ -245,8 +245,8 @@ impl<V: Drop> Branch<V> {
     /// Takes `right`'s separators and children after its own, with `sep` between them.
     fn merge(&mut self, sep: u64, right: Branch<V>)
         requires {
-            specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × (2 ≤ self.old.fill)
-                × (2 ≤ right.fill)
+            specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × specs.Near self.old
+                × specs.Near right
         }
         ensures all { self.new.all ≡ self.old.all ++ right.all }
         ensures narrower { specs.Narrower (specs.glue self.old sep right) self.new }
@@ -263,8 +263,8 @@ impl<V: Drop> Branch<V> {
     /// Takes `right`, a branch whose keys are all at least `sep`, and splits the result again if it is too full.
     fn absorb(&mut self, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
         requires {
-            specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × (2 ≤ self.old.fill)
-                × (2 ≤ right.fill) × specs.Coherent right
+            specs.Under sep self.old × specs.Over sep right × (right.height ≡ self.old.height) × specs.Near self.old
+                × specs.Near right × specs.Coherent right
         }
         ensures all { specs.joined self.new result ≡ self.old.all ++ right.all }
         ensures fits { specs.Fits (specs.glue self.old sep right) self.new result }
@@ -322,7 +322,7 @@ impl<V: Drop> Branch<V> {
         ensures shrinks { length self.new.all ≡ specs.shrunk result (length self.old.all) }
         ensures stays { specs.Stays key self.old self.new }
         ensures tall { self.new.height ≡ self.old.height }
-        ensures fills { self.old.fill ≤ self.new.fill + 1 }
+        ensures fills { specs.Loses self.old self.new }
         ensures coherent { specs.Coherent self.new }
     {
         let j = route(&self.seps, key);
@@ -618,8 +618,8 @@ fn merge_children<V: Drop>(seps: &mut Vec<u64>, children: &mut Vec<Node<V>>, i: 
 /// The two have the same height, so they are both leaves or both branches.
 fn merge_nodes<V: Drop>(left: &mut Node<V>, sep: u64, right: Node<V>) -> Option<(u64, Node<V>)>
     requires {
-        specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) × (2 ≤ left.old.fill)
-            × (2 ≤ right.fill) × specs.Coherent left.old × specs.Coherent right
+        specs.Under sep left.old × specs.Over sep right × (right.height ≡ left.old.height) × specs.Near left.old
+            × specs.Near right × specs.Coherent left.old × specs.Coherent right
     }
     ensures all { specs.joined left.new result ≡ left.old.all ++ right.all }
     ensures fits { specs.Fits (specs.glue left.old sep right) left.new result }
@@ -636,8 +636,8 @@ fn merge_nodes<V: Drop>(left: &mut Node<V>, sep: u64, right: Node<V>) -> Option<
 /// A root over the two halves of the old one.
 fn new_root<V: Drop>(left: Node<V>, sep: u64, right: Node<V>) -> Branch<V>
     requires {
-        specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) × (32 ≤ left.fill) × (32 ≤ right.fill)
-            × specs.Coherent left × specs.Coherent right
+        specs.Under sep left × specs.Over sep right × (right.height ≡ left.height) × specs.Enough left
+            × specs.Enough right × specs.Coherent left × specs.Coherent right
     }
     ensures { result.all ≡ left.all ++ right.all }
 {

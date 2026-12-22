@@ -6,7 +6,7 @@ from RattleGenerated.Prelude use List, [], length, refl, ℕ, ⊤, ◌++◌, ◌
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
-    Keys, Tag, leaf_tag, sep_tag, keys_in, seps_in, weave, Node, AllBelow, Above, Ascending, AtLeast, AtMost, Below,
+    Fill, Keys, Tag, leaf_tag, sep_tag, keys_in, seps_in, weave, Node, AllBelow, Above, Ascending, AtLeast, AtMost, Below,
     Before, BeforeAll, AllBefore, Precedes, Walks, Valid, AllValid, Coherent, AllCoherent, Over, Under, Fenced, keys_of,
     TopFenced, branch_node, entries_of, glue, leaf_node
 from Rattle.bplustree.crate.proofs.Keys use Laws
@@ -212,14 +212,14 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
 
     -- ---- Coherence of the nodes that contracts build
 
-    pub coherent-leaf : (es : List (K × V)) → Coherent (leaf_node es)
-    coherent-leaf _ = refl
+    pub coherent-leaf : (F : Fill K V) → (es : List (K × V)) → Coherent (leaf_node F es)
+    coherent-leaf F _ = refl
 
-    pub valid-leaf : (es : List (K × V)) → Ascending O (keys_of es) → Valid O (leaf_node es)
-    valid-leaf _ asc = (asc, tt, tt)
+    pub valid-leaf : (F : Fill K V) → (es : List (K × V)) → Ascending O (keys_of es) → Valid O (leaf_node F es)
+    valid-leaf F _ asc = (asc, tt, tt)
 
-    pub leaf-valid : (es : List (K × V)) → Valid O (leaf_node es) → Ascending O (keys_of es)
-    leaf-valid _ v = v.0
+    pub leaf-valid : (F : Fill K V) → (es : List (K × V)) → Valid O (leaf_node F es) → Ascending O (keys_of es)
+    leaf-valid F _ v = v.0
 
     pub coherent-weave : (seps : List K) (cs : List (Node K V)) → AllCoherent cs
         → keys_in (weave seps cs) ≡ keys_of (entries_of cs)
@@ -234,8 +234,8 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
       ∙ grind (coh.0, coherent-weave ss cs coh.1)
       ∙ sym (keys-append L c.all (entries_of cs))
 
-    pub coherent-branch : (seps : List K) (cs : List (Node K V)) → AllCoherent cs → Coherent (branch_node seps cs)
-    coherent-branch seps cs coh = coherent-weave seps cs coh
+    pub coherent-branch : (F : Fill K V) → (seps : List K) (cs : List (Node K V)) → AllCoherent cs → Coherent (branch_node F seps cs)
+    coherent-branch F seps cs coh = coherent-weave seps cs coh
 
     pub coherent-glue : (a : Node K V) (sep : K) (r : Node K V) → Coherent a → Coherent r → Coherent (glue a sep r)
     coherent-glue a sep r ca cr =

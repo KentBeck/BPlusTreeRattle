@@ -6,6 +6,7 @@
 from Prim.Native.Nat use suc, zero
 from std.List use map
 from native.List use set
+from Rattle.bplustree.specs.Keyed use Fill
 from RattleGenerated.Prelude use List, [], drop, length, take, ℕ, ◌%◌, ◌/◌, ◌⊎◌, ◌<◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ⊤
 
 abbrev pub PAGE : ℕ
@@ -78,6 +79,32 @@ cells_of bs = cells_from bs 0 (count_of bs)
 abbrev pub weight : List (List ℕ × List ℕ) → ℕ
 weight [] = 0
 weight (e ∷ es) = 6 + length e.0 + length e.1 + weight es
+
+-- The most bytes one cell may take, slot included: a key and value of up to 1014 bytes together. With no larger cell,
+-- a page that overflows always splits into two that each fit a page and weigh at least a quarter of one, even when the
+-- cell between them goes up to the parent.
+abbrev pub LARGEST : ℕ
+LARGEST = 1020
+
+-- No cell takes more than `LARGEST` bytes.
+abbrev pub Modest : List (List ℕ × List ℕ) → Type 0
+Modest [] = ⊤
+Modest (e ∷ es) = (6 + length e.0 + length e.1 ≤ LARGEST) × Modest es
+
+-- A branch's separators as cells: each is a key with an empty value.
+abbrev pub sep_cells : List (List ℕ) → List (List ℕ × List ℕ)
+sep_cells [] = []
+sep_cells (s ∷ ss) = (s, []) ∷ sep_cells ss
+
+-- Weight by bytes: a leaf weighs its cells, a branch its separators' cells.
+abbrev pub page_fill : Fill (List ℕ) (List ℕ)
+page_fill = record { leaf = weight; branch = λ seps _. weight (sep_cells seps); low = 1024; slack = LARGEST; }
+
+-- How many cells to keep for their weight to reach `goal`.
+abbrev pub cut : ℕ → List (List ℕ × List ℕ) → ℕ
+cut zero _ = 0
+cut (suc _) [] = 0
+cut (suc g) (e ∷ es) = suc (cut (suc g - (6 + length e.0 + length e.1)) es)
 
 -- A page of `cells` has room for one more, `(key, value)`.
 abbrev pub Fits : List (List ℕ × List ℕ) → List ℕ → List ℕ → Type 0

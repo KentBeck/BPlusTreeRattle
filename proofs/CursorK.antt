@@ -7,7 +7,7 @@ from native.List use get_elem?, lengths
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
-    Keys, Ascending, StartsAtLeast, BelongsAt, between, until, zip, AllUnder, AtLeast, AtMost, Below, BelowCap, CapOK,
+    Fill, Keys, Ascending, StartsAtLeast, BelongsAt, between, until, zip, AllUnder, AtLeast, AtMost, Below, BelowCap, CapOK,
     Capped, Past, Fenced, Node, RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after, cap_of,
     entries_of, keys_of, trail
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
@@ -98,16 +98,16 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     cap-child _ _ [] (_ ∷ _) (suc _) _ _ le _ _ = absurd (omega only le)
     cap-child cap _ (s ∷ ss) (_ ∷ cs) (suc j) c f le found u = cap-child cap s ss cs j c f.3 (omega only le) found u
 
-    pub cap-branch-child : (cap : Option K) (seps : List K) (cs : List (Node K V)) (j : ℕ) (c : Node K V)
-        → UnderCap O cap (branch_node seps cs) → get_elem? cs j ≡ Some c → UnderCap O cap c
-    cap-branch-child None _ _ _ _ _ _ = tt
-    cap-branch-child (Some k) seps cs j c u found = allunder-at k cs j c (under-branch L k seps cs u).1 found
+    pub cap-branch-child : (F : Fill K V) → (cap : Option K) (seps : List K) (cs : List (Node K V)) (j : ℕ) (c : Node K V)
+        → UnderCap O cap (branch_node F seps cs) → get_elem? cs j ≡ Some c → UnderCap O cap c
+    cap-branch-child F None _ _ _ _ _ _ = tt
+    cap-branch-child F (Some k) seps cs j c u found = allunder-at k cs j c (under-branch L F k seps cs u).1 found
 
-    pub cap-ok : (cap : Option K) (seps : List K) (cs : List (Node K V)) (j : ℕ)
-        → UnderCap O cap (branch_node seps cs) → CapOK O cap (drop j seps, drop (suc j) cs)
-    cap-ok None _ _ _ _ = tt
-    cap-ok (Some k) seps cs j u =
-      let both = under-branch L k seps cs u in
+    pub cap-ok : (F : Fill K V) → (cap : Option K) (seps : List K) (cs : List (Node K V)) (j : ℕ)
+        → UnderCap O cap (branch_node F seps cs) → CapOK O cap (drop j seps, drop (suc j) cs)
+    cap-ok F None _ _ _ _ = tt
+    cap-ok F (Some k) seps cs j u =
+      let both = under-branch L F k seps cs u in
       (atmost-drop L k j seps both.0, allunder-drop L k (suc j) cs both.1)
 
     -- The branch's entries are those before child `j`, which are below `key`, then the child's, then those after it,
@@ -185,10 +185,10 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     entries-first [] _ found = absurd (grind only found)
     entries-first (d ∷ ds) c found = let same : d ≡ c = grind found in ap (λ x. x.all ++ entries_of ds) same
 
-    pub belowcap-leaf : (cap : Option K) (es : List (K × V)) → UnderCap O cap (leaf_node es)
+    pub belowcap-leaf : (F : Fill K V) → (cap : Option K) (es : List (K × V)) → UnderCap O cap (leaf_node F es)
         → BelowCap O cap (keys_of es)
-    belowcap-leaf None _ _ = tt
-    belowcap-leaf (Some _) _ u = u.0
+    belowcap-leaf F None _ _ = tt
+    belowcap-leaf F (Some _) _ u = u.0
 
     -- The next entry of a leaf, when its key is below `hi`, is the first thing left in range.
     pub leaf-next : (hi : K) (i : ℕ) (k : K) (v : V) (ks : List K) (vs : List V) (rest : List (K × V))

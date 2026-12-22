@@ -13,6 +13,7 @@ from Rattle.bplustree.specs use
     between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at, drop_next
 from Rattle.bplustree.crate.proofs.Entries use without-absent
+from Rattle.bplustree.specs.Keyed use counts
 from Rattle.bplustree.crate.proofs.Keys use nat_laws
 use Rattle.bplustree.crate.proofs.BranchK as G
 
@@ -142,15 +143,15 @@ mod _ {V : Type 0} where
   below-without = G.below-without nat_laws
 
   pub stays-put : (key : ℕ) (v : V) (l : List (ℕ × V)) → Stays key (leaf_node l) (leaf_node (put key v l))
-  stays-put = G.stays-put nat_laws
+  stays-put = G.stays-put nat_laws counts
 
   pub stays-without : (key : ℕ) (l : List (ℕ × V)) → Stays key (leaf_node l) (leaf_node (without key l))
-  stays-without = G.stays-without nat_laws
+  stays-without = G.stays-without nat_laws counts
 
   -- A leaf that splits after a change stays inside the fences, with its separator.
   pub leaf-splits : (key sep : ℕ) (l m a r : List (ℕ × V)) → Stays key (leaf_node l) (leaf_node m) → a ++ r ≡ m
       → Leads sep (keys_of r) → Stays key (leaf_node l) (glue (leaf_node a) sep (leaf_node r))
-  leaf-splits = G.leaf-splits nat_laws
+  leaf-splits = G.leaf-splits nat_laws counts
 
   -- ---- Children read in order
 
@@ -257,19 +258,19 @@ mod _ {V : Type 0} where
 
   pub over-branch : (b : ℕ) (seps : List ℕ) (cs : List (Node V)) → Over b (branch_node seps cs)
       → AtLeast b seps × AllOver b cs
-  over-branch = G.over-branch nat_laws
+  over-branch = G.over-branch nat_laws counts
 
   pub branch-over : (b : ℕ) (seps : List ℕ) (cs : List (Node V)) → AtLeast b seps → AllOver b cs
       → Over b (branch_node seps cs)
-  branch-over = G.branch-over nat_laws
+  branch-over = G.branch-over nat_laws counts
 
   pub under-branch : (s : ℕ) (seps : List ℕ) (cs : List (Node V)) → Under s (branch_node seps cs)
       → AtMost s seps × AllUnder s cs
-  under-branch = G.under-branch nat_laws
+  under-branch = G.under-branch nat_laws counts
 
   pub branch-under : (s : ℕ) (seps : List ℕ) (cs : List (Node V)) → AtMost s seps → AllUnder s cs
       → Under s (branch_node seps cs)
-  branch-under = G.branch-under nat_laws
+  branch-under = G.branch-under nat_laws counts
 
   pub allover-set : (b key : ℕ) (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → AllOver b cs → get_elem? cs j ≡ Some c
       → b ≤ key → Stays key c x → AllOver b (set cs j x)
@@ -301,13 +302,13 @@ mod _ {V : Type 0} where
 
   pub branch-stays-set : (key : ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → get_elem? cs j ≡ Some c
       → Stays key c x → Stays key (branch_node seps cs) (branch_node seps (set cs j x))
-  branch-stays-set = G.branch-stays-set nat_laws
+  branch-stays-set = G.branch-stays-set nat_laws counts
 
   pub branch-stays-split : (key : ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ) (c a r : (Node V)) (sep : ℕ)
       → get_elem? cs j ≡ Some c → Stays key c (glue a sep r)
       → Stays key (branch_node seps cs)
           (branch_node (take j seps ++ sep ∷ drop j seps) (take (suc j) (set cs j a) ++ r ∷ drop (suc j) (set cs j a)))
-  branch-stays-split = G.branch-stays-split nat_laws
+  branch-stays-split = G.branch-stays-split nat_laws counts
 
   -- ---- Lengths
 
@@ -417,7 +418,7 @@ mod _ {V : Type 0} where
   pub branch-narrower : (seps : List ℕ) (cs : List (Node V)) (h sep : ℕ) → get_elem? seps h ≡ Some sep
       → Narrower (branch_node seps cs)
           (glue (branch_node (take h seps) (take (suc h) cs)) sep (branch_node (drop (suc h) seps) (drop (suc h) cs)))
-  branch-narrower = G.branch-narrower nat_laws
+  branch-narrower = G.branch-narrower nat_laws counts
 
   pub stays-narrower : (key : ℕ) (o m x : (Node V)) → Stays key o m → Narrower m x → Stays key o x
   stays-narrower = G.stays-narrower nat_laws
@@ -525,7 +526,7 @@ mod _ {V : Type 0} where
   -- Two branches merged into one fit any fences that held them side by side.
   pub merged-narrower : (sep : ℕ) (s1 : List ℕ) (c1 : List (Node V)) (s2 : List ℕ) (c2 : List (Node V))
       → Narrower (glue (branch_node s1 c1) sep (branch_node s2 c2)) (branch_node (s1 ++ sep ∷ s2) (c1 ++ c2))
-  merged-narrower = G.merged-narrower nat_laws
+  merged-narrower = G.merged-narrower nat_laws counts
 
   pub top-append : (xs ys : List (Node V)) → 1 ≤ length xs → top (xs ++ ys) ≡ top xs
   top-append = G.top-append nat_laws
@@ -536,7 +537,7 @@ mod _ {V : Type 0} where
   -- Two leaves merged and split again fit any fences that held them side by side.
   pub leaf-resplit : (sep s : ℕ) (l r a u : List (ℕ × V)) → a ++ u ≡ l ++ r → Leads s (keys_of u)
       → Narrower (glue (leaf_node l) sep (leaf_node r)) (glue (leaf_node a) s (leaf_node u))
-  leaf-resplit = G.leaf-resplit nat_laws
+  leaf-resplit = G.leaf-resplit nat_laws counts
 
   pub fits-at : (sep : ℕ) {o o' r r' n n' : (Node V)} {v : Option (ℕ × (Node V))} → o ≡ o' → r ≡ r' → n ≡ n'
       → Fits (glue o' sep r') n' v → Fits (glue o sep r) n v
@@ -592,12 +593,12 @@ mod _ {V : Type 0} where
 
   pub narrower-merge : (sep : ℕ) (P T : List ℕ) (Q D : List (Node V)) (a b m : (Node V)) → Narrower (glue a sep b) m
       → Narrower (branch_node (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D)) (branch_node (P ++ T) (Q ++ m ∷ D))
-  narrower-merge = G.narrower-merge nat_laws
+  narrower-merge = G.narrower-merge nat_laws counts
 
   pub narrower-merge-split : (sep s : ℕ) (P T : List ℕ) (Q D : List (Node V)) (a b m u : (Node V))
       → Narrower (glue a sep b) (glue m s u)
       → Narrower (branch_node (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D)) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))
-  narrower-merge-split = G.narrower-merge-split nat_laws
+  narrower-merge-split = G.narrower-merge-split nat_laws counts
 
 pub set-middle : {A : Type 0} (Q D : List A) (a m : A) → set (Q ++ a ∷ D) (length Q) m ≡ Q ++ m ∷ D
 set-middle = G.set-middle nat_laws
@@ -630,88 +631,88 @@ mod _ {V : Type 0} where
   -- ---- Occupancy
 
   pub allfull-full : (cs : List (Node V)) → AllFull cs → Full cs
-  allfull-full = G.allfull-full nat_laws
+  allfull-full = G.allfull-full nat_laws counts
 
   pub full-allfull : (cs : List (Node V)) → Full cs → 2 ≤ length cs → AllFull cs
-  full-allfull = G.full-allfull nat_laws
+  full-allfull = G.full-allfull nat_laws counts
 
   pub full-one : (cs : List (Node V)) → length cs ≡ 1 → Full cs
-  full-one = G.full-one nat_laws
+  full-one = G.full-one nat_laws counts
 
   pub allfull-append : (xs ys : List (Node V)) → AllFull xs → AllFull ys → AllFull (xs ++ ys)
-  allfull-append = G.allfull-append nat_laws
+  allfull-append = G.allfull-append nat_laws counts
 
   pub allfull-take : (n : ℕ) (cs : List (Node V)) → AllFull cs → AllFull (take n cs)
-  allfull-take = G.allfull-take nat_laws
+  allfull-take = G.allfull-take nat_laws counts
 
   pub allfull-drop : (n : ℕ) (cs : List (Node V)) → AllFull cs → AllFull (drop n cs)
-  allfull-drop = G.allfull-drop nat_laws
+  allfull-drop = G.allfull-drop nat_laws counts
 
   pub allfull-at : (cs : List (Node V)) (i : ℕ) (c : (Node V)) → AllFull cs → get_elem? cs i ≡ Some c → 32 ≤ c.fill
-  allfull-at = G.allfull-at nat_laws
+  allfull-at = G.allfull-at nat_laws counts
 
   pub fill-at : (cs : List (Node V)) (i : ℕ) (c : (Node V)) → get_elem? cs i ≡ Some c → fill_at cs i ≡ c.fill
-  fill-at = G.fill-at nat_laws
+  fill-at = G.fill-at nat_laws counts
 
   pub allfull-set : (cs : List (Node V)) (j : ℕ) (x : (Node V)) → AllFull cs → 32 ≤ x.fill → AllFull (set cs j x)
-  allfull-set = G.allfull-set nat_laws
+  allfull-set = G.allfull-set nat_laws counts
 
   -- A child that got no smaller keeps its branch full.
   pub full-set : (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → Full cs → get_elem? cs j ≡ Some c → c.fill ≤ x.fill
       → Full (set cs j x)
-  full-set = G.full-set nat_laws
+  full-set = G.full-set nat_laws counts
 
   pub allfull-set-any : (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → Full cs → get_elem? cs j ≡ Some c → 32 ≤ x.fill
       → AllFull (set cs j x)
-  allfull-set-any = G.allfull-set-any nat_laws
+  allfull-set-any = G.allfull-set-any nat_laws counts
 
   -- A child that split into two full halves keeps its branch full.
   pub full-split : (cs : List (Node V)) (j : ℕ) (c x r : (Node V)) → Full cs → get_elem? cs j ≡ Some c → 32 ≤ x.fill
       → 32 ≤ r.fill → Full (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
-  full-split = G.full-split nat_laws
+  full-split = G.full-split nat_laws counts
 
   pub short-set : (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → AllFull cs → get_elem? cs j ≡ Some c → c.fill ≤ x.fill + 1
-      → AllFull (take j (set cs j x)) × AllFull (drop (suc j) (set cs j x)) × (31 ≤ fill_at (set cs j x) j)
-  short-set = G.short-set nat_laws
+      → AllFull (take j (set cs j x)) × AllFull (drop (suc j) (set cs j x)) × (32 ≤ fill_at (set cs j x) j + 1)
+  short-set = G.short-set nat_laws counts
 
   pub set-one : (d x : (Node V)) (j : ℕ) → length (set (d ∷ []) j x) ≡ 1
-  set-one = G.set-one nat_laws
+  set-one = G.set-one nat_laws counts
 
   -- After a removal from child `j`, only `j` may be short, by one.
   pub short-of : (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → Full cs → get_elem? cs j ≡ Some c → c.fill ≤ x.fill + 1
       → Short j (set cs j x)
-  short-of = G.short-of nat_laws
+  short-of = G.short-of nat_laws counts
 
   pub full-around : (cs : List (Node V)) (j : ℕ) → AllFull (take j cs) → AllFull (drop (suc j) cs) → 32 ≤ fill_at cs j
       → AllFull cs
-  full-around = G.full-around nat_laws
+  full-around = G.full-around nat_laws counts
 
   pub short-full : (cs : List (Node V)) (j : ℕ) → Short j cs → 32 ≤ fill_at cs j → Full cs
-  short-full = G.short-full nat_laws
+  short-full = G.short-full nat_laws counts
 
   pub allfull-drop-head : (n : ℕ) (cs : List (Node V)) → AllFull (drop n cs) → n < length cs → 32 ≤ fill_at cs n
-  allfull-drop-head = G.allfull-drop-head nat_laws
+  allfull-drop-head = G.allfull-drop-head nat_laws counts
 
   pub allfull-take-last : (n : ℕ) (cs : List (Node V)) → AllFull (take (suc n) cs) → n < length cs → 32 ≤ fill_at cs n
-  allfull-take-last = G.allfull-take-last nat_laws
+  allfull-take-last = G.allfull-take-last nat_laws counts
 
   pub allfull-take-less : (n : ℕ) (cs : List (Node V)) → AllFull (take (suc n) cs) → AllFull (take n cs)
-  allfull-take-less = G.allfull-take-less nat_laws
+  allfull-take-less = G.allfull-take-less nat_laws counts
 
   pub allfull-drop-next : (n : ℕ) (cs : List (Node V)) → AllFull (drop n cs) → AllFull (drop (suc n) cs)
-  allfull-drop-next = G.allfull-drop-next nat_laws
+  allfull-drop-next = G.allfull-drop-next nat_laws counts
 
   -- A short child with a neighbour after it can merge with it.
   pub pair-right : (cs : List (Node V)) (j : ℕ) → Short j cs → suc j < length cs → Pair j cs
-  pair-right = G.pair-right nat_laws
+  pair-right = G.pair-right nat_laws counts
 
   -- A short last child can merge with the one before it.
   pub pair-left : (cs : List (Node V)) (k : ℕ) → Short (suc k) cs → suc k < length cs → Pair k cs
-  pair-left = G.pair-left nat_laws
+  pair-left = G.pair-left nat_laws counts
 
   pub full-merge : (Q D : List (Node V)) (m : (Node V)) → AllFull Q → AllFull D → 32 ≤ m.fill → Full (Q ++ m ∷ D)
-  full-merge = G.full-merge nat_laws
+  full-merge = G.full-merge nat_laws counts
 
   pub full-merge-split : (Q D : List (Node V)) (m u : (Node V)) → AllFull Q → AllFull D → 32 ≤ m.fill → 32 ≤ u.fill
       → Full (Q ++ m ∷ u ∷ D)
-  full-merge-split = G.full-merge-split nat_laws
+  full-merge-split = G.full-merge-split nat_laws counts

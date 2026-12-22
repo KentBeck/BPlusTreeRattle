@@ -17,6 +17,7 @@ from Rattle.bplustree.crate.proofs.Ranges use between-until, until-append, until
 from Rattle.bplustree.crate.proofs.Branch use between-atleast, between-append, keys-zip, keys-append, atleast-join, atleast-lower, fenced-atleast
 from Rattle.bplustree.crate.proofs.Sorted use ascending-drop
 from native.List use lengths
+from Rattle.bplustree.specs.Keyed use counts
 from Rattle.bplustree.crate.proofs.Keys use nat_laws
 use Rattle.bplustree.crate.proofs.CursorK as G
 
@@ -76,11 +77,11 @@ mod _ {V : Type 0} where
 
   pub cap-branch-child : (cap : Option ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ) (c : Node V)
       → UnderCap cap (branch_node seps cs) → get_elem? cs j ≡ Some c → UnderCap cap c
-  cap-branch-child = G.cap-branch-child nat_laws
+  cap-branch-child = G.cap-branch-child nat_laws counts
 
   pub cap-ok : (cap : Option ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ)
       → UnderCap cap (branch_node seps cs) → CapOK cap (drop j seps, drop (suc j) cs)
-  cap-ok = G.cap-ok nat_laws
+  cap-ok = G.cap-ok nat_laws counts
 
   -- The branch's entries are those before child `j`, which are below `key`, then the child's, then those after it,
   -- which are at least `key`.
@@ -124,7 +125,7 @@ mod _ {V : Type 0} where
   entries-first = G.entries-first nat_laws
 
   pub belowcap-leaf : (cap : Option ℕ) (es : List (ℕ × V)) → UnderCap cap (leaf_node es) → BelowCap cap (keys_of es)
-  belowcap-leaf = G.belowcap-leaf nat_laws
+  belowcap-leaf = G.belowcap-leaf nat_laws counts
 
   -- The next entry of a leaf, when its key is below `hi`, is the first thing left in range.
   pub leaf-next : (hi i k : ℕ) (v : V) (ks : List ℕ) (vs : List V) (rest : List (ℕ × V)) → get_elem? ks i ≡ Some k
