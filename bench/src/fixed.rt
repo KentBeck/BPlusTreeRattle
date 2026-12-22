@@ -45,7 +45,7 @@ pub struct FixedMap<const C: usize, const S: usize, const K: usize, const P: usi
 /// How many of `row`, which ascends, are below `key`. The row is always a node's whole row, its unused places holding
 /// the largest number, so for a given node the steps are the same whatever it holds and whatever the key.
 #[inline(always)]
-fn below<const HOW: usize>(row: &[u64], key: u64) -> usize {
+pub fn below<const HOW: usize>(row: &[u64], key: u64) -> usize {
     let mut base = 0;
     let mut size = row.len();
     let least = if HOW == HALVE { 0 } else if HOW == BOTH { 16 } else { usize::MAX };
@@ -63,26 +63,26 @@ fn below<const HOW: usize>(row: &[u64], key: u64) -> usize {
 
 /// How many of `row`'s first `len`, which ascend, are at or below `key`.
 #[inline(always)]
-fn upto<const HOW: usize>(row: &[u64], len: usize, key: u64) -> usize {
+pub fn upto<const HOW: usize>(row: &[u64], len: usize, key: u64) -> usize {
     if key == u64::MAX { len } else { below::<HOW>(row, key + 1) }
 }
 
 /// Puts `x` at `i` in the first `len` of `row`, moving the later ones up.
 #[inline(always)]
-fn open<T: Copy>(row: &mut [T], len: usize, i: usize, x: T) {
+pub fn open<T: Copy>(row: &mut [T], len: usize, i: usize, x: T) {
     row.copy_within(i..len, i + 1);
     row[i] = x;
 }
 
 /// Takes `n` out at `i` from the first `len` of `row`.
 #[inline(always)]
-fn close<T: Copy>(row: &mut [T], len: usize, i: usize, n: usize) {
+pub fn close<T: Copy>(row: &mut [T], len: usize, i: usize, n: usize) {
     row.copy_within(i + n..len, i);
 }
 
 /// The same for a row of keys, whose unused places hold the largest number.
 #[inline(always)]
-fn close_keys(row: &mut [u64], len: usize, i: usize, n: usize) {
+pub fn close_keys(row: &mut [u64], len: usize, i: usize, n: usize) {
     close(row, len, i, n);
     row[len - n..len].fill(u64::MAX);
 }
@@ -387,54 +387,48 @@ impl<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: 
         self.branches[node as usize].seps[j] = sep;
         false
     }
+}
 
-    /// The entries in `[lo, hi)`, one leaf's worth at a time, along the links.
+/// The entries in a range, one at a time, along the links.
+#[derive(Drop)]
+pub struct Cursor<'a, const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> {
+    map: &'a FixedMap<C, S, K, P, HOW>,
+    leaf: &'a Leaf<C>,
+    i: usize,
+    end: usize,
+    hi: u64,
+}
+
+impl<'a, const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> Cursor<'a, C, S, K, P, HOW> {
     #[inline(always)]
-    fn runs<F: FnMut(&[u64], &[u64]) + Drop>(&self, lo: u64, hi: u64, mut each: F) {
-        if lo >= hi {
-            return;
+    pub fn next(&mut self) -> Option<(&'a u64, &'a u64)> {
+        while self.i >= self.end {
+            // A leaf that the range stops in is the last.
+            if self.end < self.leaf.len as usize || self.leaf.next == NONE {
+                return None;
+            }
+            let map: &'a FixedMap<C, S, K, P, HOW> = self.map;
+            self.leaf = &map.leaves[self.leaf.next as usize];
+            self.i = 0;
+            self.end = stop::<C, HOW>(self.leaf, self.hi);
         }
-        let mut node = self.leaf_of(lo);
-        let mut from = {
-            let leaf = &self.leaves[node as usize];
-            below::<HOW>(&leaf.keys, lo)
-        };
-        while node != NONE {
-            let leaf = &self.leaves[node as usize];
-            let n = leaf.len as usize;
-            // Only the leaf where the range ends needs a search.
-            if n > 0 && leaf.keys[n - 1] >= hi {
-                let to = below::<HOW>(&leaf.keys, hi);
-                if from < to {
-                    each(&leaf.keys[from..to], &leaf.values[from..to]);
-                }
-                return;
-            }
-            each(&leaf.keys[from..n], &leaf.values[from..n]);
-            node = leaf.next;
-            from = 0;
-        }
+        let leaf: &'a Leaf<C> = self.leaf;
+        let i = self.i;
+        self.i = i + 1;
+        Some((&leaf.keys[i], &leaf.values[i]))
     }
+}
 
-    pub fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
-        let mut found = Vec::new();
-        self.runs(lo, hi, |keys, values| {
-            let mut i = 0;
-            while i < keys.len() {
-                found.push((keys[i], values[i]));
-                i += 1;
-            }
-        });
-        found
-    }
+/// How many entries of the leaf are below `hi`. Only the leaf that the range ends in needs a search.
+#[inline(always)]
+fn stop<const C: usize, const HOW: usize>(leaf: &Leaf<C>, hi: u64) -> usize {
+    let n = leaf.len as usize;
+    if n > 0 && leaf.keys[n - 1] >= hi { below::<HOW>(&leaf.keys, hi) } else { n }
+}
 
-    pub fn sum(&self, lo: u64, hi: u64) -> u64 {
-        let mut sum: u64 = 0;
-        self.runs(lo, hi, |_, values| {
-            for &v in values.iter() {
-                sum = sum.wrapping_add(v);
-            }
-        });
-        sum
+impl<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> FixedMap<C, S, K, P, HOW> {
+    pub fn cursor(&self, lo: u64, hi: u64) -> Cursor<'_, C, S, K, P, HOW> {
+        let leaf = &self.leaves[self.leaf_of(lo) as usize];
+        Cursor { map: self, leaf, i: below::<HOW>(&leaf.keys, lo), end: stop::<C, HOW>(leaf, hi), hi }
     }
 }

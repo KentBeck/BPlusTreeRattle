@@ -3,6 +3,7 @@
 //! against `BTreeMap` on random operations.
 
 mod arena;
+mod boxed;
 mod bytes;
 mod fixed;
 mod lines;
@@ -355,6 +356,12 @@ fn main() {
         let branch = env::args().nth(4).map(|text| text.parse::<u64>().unwrap()).unwrap_or(leaf);
         let how = env::args().nth(5).unwrap_or(String::new());
         lines::run(n, leaf, branch, how.as_str());
+        return;
+    }
+    if env::args().nth(2).is_some_and(|mode| mode == "boxed") {
+        // `bench N boxed [KIND]`: fixed-size nodes that own their children; with N 0, only a check.
+        let kind = env::args().nth(3).unwrap_or(String::new());
+        lines::boxed(n, kind.as_str());
         return;
     }
     if env::args().nth(2).is_some_and(|mode| mode == "cursor") {

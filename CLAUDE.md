@@ -138,7 +138,7 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
 
 Kent didn't ask for byte strings of any length, and asked about fixed-size keys and values, a fixed number to a node, sized for the L1 and L2 caches. Tried as an unproved prototype, `bench/src/fixed.rt`, timed by `bench/src/lines.rt` (`bench N fixed [LEAF BRANCH [count|halve|both]]`; `bench 0 fixed LEAF BRANCH` checks against `BTreeMap` on 400,000 random operations, which every size passes).
 
-- A node is one flat block of 64 bytes to 4 KiB: 8-byte keys, then 8-byte values (a leaf) or 4-byte child numbers (a branch). Nodes are in two `Vec`s, leaves linked to the next one. Nothing else is in a node.
+- A node is one flat block of 64 bytes to 4 KiB: 8-byte keys, then 8-byte values (a leaf) or 4-byte child numbers (a branch). Nodes are in two `Vec`s, named by index, leaves linked to the next one. Nothing else is in a node.
 - Unused key places hold the largest number, so a search always looks at the whole row and takes the same steps. Searching only the keys in use, whose number the processor can't predict, was up to twice as slow at `get`.
 - Leaves of 2 KiB (127 entries) under branches of 512 bytes (42 separators), searched by counting the keys below, were best over all. Leaves of 64 and 128 bytes, one or two cache lines, were worst at everything: more levels, and a miss for each. Counting beats halving when each lookup depends on the last; halving beats counting at independent lookups, mostly.
 - Rattle's `BTreeMap` is itself built like this: 15 to 63 entries to a node in flat rows, and a search for small numbers that doesn't branch. It is a strong opponent, not a plain one.
@@ -153,8 +153,23 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
 
   At 100,000 keys (8 runs), `BTreeMap` leads at insert (72 / 108), get (40 / 67) and remove (76 / 99), and the fixed nodes at sums (196 / 154, 7564 / 3616).
 - 23 bytes per entry in nodes, not counting the room a growing `Vec` keeps spare.
-- Not tried: more than 1M keys, other widths of key and value, and nodes boxed as in the proved tree rather than in `Vec`s.
-- Open: whether to prove this, and whether it replaces the byte pages or stands beside them.
+- Not tried: more than 1M keys and other widths of key and value.
+- The sums above went a leaf at a time for the fixed nodes, and an entry at a time for the others. With a cursor for every map, as below, the fixed nodes keep their lead.
+- **Boxed nodes, as the proofs have them** (`bench/src/boxed.rt`, `bench N boxed [KIND]`): each branch owns its children, leaves aren't linked, and a cursor keeps its way down as a stack. Same leaves of 127 entries and branches of 42 separators. Medians of 8 interleaved runs at 1M keys, ns:
+
+  | | insert | get | chained get | sum of 100 | sum of 10,000 | remove |
+  |---|---|---|---|---|---|---|
+  | byte pages | 699 | 767 | 621 | 1469 | 88,564 | 696 |
+  | `BTreeMap<u64, u64>` | 206 | 169 | 463 | 754 | 21,944 | 227 |
+  | proved `u64` tree (`b1f1b78`) | 210 | 154 | 318 | 545 | 21,647 | 199 |
+  | fixed, by index | 185 | 162 | 197 | 326 | 9573 | 192 |
+  | fixed, boxed, children in a `Vec` | 196 | 136 | 174 | 376 | 16,514 | 175 |
+  | fixed, boxed, children in the branch | 176 | 159 | 216 | 456 | 18,853 | 184 |
+
+  - Owning the children costs nothing at point operations, and about 1.7 times at long scans, which lose the links. Children in a `Vec` or in the branch: no difference. So nodes by index aren't worth a new kind of proof.
+  - Over the old proved `u64` tree the gain is clear only at chained gets (1.8 times) and perhaps sums of 100 (1.4 times); the rest is within the noise. That run of it was quieter than the one in the table above.
+  - Leaves of 31 entries were slower at everything, and branches of 84 separators no faster. All three kinds of fixed node take 23 bytes per entry.
+- Kent asked for both versions: a map with fixed-size nodes beside the one for byte strings.
 
 ### Risks
 

@@ -2,6 +2,7 @@
 //! nanoseconds for insert, get, get where each key depends on the last answer, the sums over ranges of 100 and 10,000,
 //! and remove; then the bytes per entry in nodes.
 
+use crate::boxed::BoxedMap;
 use crate::fixed::{BOTH, COUNT, FixedMap, HALVE};
 use crate::{Timed, check, next, number, shuffled};
 use bplustree::BPlusTreeMap;
@@ -17,14 +18,55 @@ impl<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: 
     fn make() -> Self { FixedMap::new() }
     fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
     fn find(&self, key: u64) -> Option<u64> { self.get(key) }
-    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.range(lo, hi) }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        let mut it = self.cursor(lo, hi);
+        while let Some((k, v)) = it.next() {
+            found.push((*k, *v));
+        }
+        found
+    }
     fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
     fn size(&self) -> usize { self.len() }
 }
 
 impl<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> Summed for FixedMap<C, S, K, P, HOW> {
-    fn sum(&self, lo: u64, hi: u64) -> u64 { FixedMap::sum(self, lo, hi) }
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let mut it = self.cursor(lo, hi);
+        while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
     fn bytes(&self) -> usize { FixedMap::bytes(self) }
+}
+
+impl<const C: usize, const S: usize, const K: usize, const HOW: usize> Timed for BoxedMap<C, S, K, HOW> {
+    fn make() -> Self { BoxedMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key) }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        let mut it = self.cursor(lo, hi);
+        while let Some((k, v)) = it.next() {
+            found.push((*k, *v));
+        }
+        found
+    }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl<const C: usize, const S: usize, const K: usize, const HOW: usize> Summed for BoxedMap<C, S, K, HOW> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let mut it = self.cursor(lo, hi);
+        while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
 }
 
 impl Summed for BTreeMap<u64, u64> {
@@ -150,5 +192,40 @@ pub fn run(n: u64, leaf: u64, branch: u64, how: &str) {
         1024 => with_leaf::<63>(leaf, branch, &keys, n, how),
         2048 => with_leaf::<127>(leaf, branch, &keys, n, how),
         _ => with_leaf::<255>(leaf, branch, &keys, n, how),
+    }
+}
+
+/// One kind of boxed node; only checked when `n` is 0.
+#[unconfined]
+fn owned<const C: usize, const S: usize, const K: usize>(name: &str, keys: &Vec<u64>, n: u64) {
+    if n == 0 {
+        check::<BoxedMap<C, S, K, COUNT>>("count");
+        check::<BoxedMap<C, S, K, HALVE>>("halve");
+        println!("{name}: agrees with BTreeMap");
+        return;
+    }
+    time::<BoxedMap<C, S, K, COUNT>>(name, keys, n);
+}
+
+/// `bench N boxed [KIND]`: nodes that own their children, with 127 or 31 entries to a leaf and 42 or 84 separators to a
+/// branch, the children in the branch or in a `Vec`. `vec-7-4` is only for the check, so that branches split often.
+#[unconfined]
+pub fn boxed(n: u64, kind: &str) {
+    let keys = shuffled(n);
+    if n == 0 || kind == "vec-7-4" {
+        owned::<7, 4, 0>("vec-7-4", &keys, n);
+        owned::<7, 4, 5>("inline-7-4", &keys, n);
+    }
+    if kind == "" || kind == "vec-127-42" {
+        owned::<127, 42, 0>("vec-127-42", &keys, n);
+    }
+    if kind == "" || kind == "inline-127-42" {
+        owned::<127, 42, 43>("inline-127-42", &keys, n);
+    }
+    if kind == "" || kind == "vec-127-84" {
+        owned::<127, 84, 0>("vec-127-84", &keys, n);
+    }
+    if kind == "" || kind == "vec-31-42" {
+        owned::<31, 42, 0>("vec-31-42", &keys, n);
     }
 }
