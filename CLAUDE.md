@@ -133,7 +133,28 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
    - Page size, tried both ways on the proved tree (8 KiB is fully proved with only constants changed: `PAGE`, the first `top`, and 1024, 1020, 1014 and what follows from them doubled). At 1M keys 8 KiB scans 18 to 23% faster, but with 72-byte keys inserts, gets and removes are 13 to 27% slower; memory differs by 1 to 5%. **Kept at 4 KiB.**
    - Weakest spot: long scans over long keys, over four times `BTreeMap`'s time. `next` compares every key with `hi`. Comparing a leaf's last key once on entering it would avoid that; not tried.
    - Tests: ranges between any two bounds, over keys that share 40 bytes and then take every byte value. Mutation checks, all refused: `compare` swapped, `cmp_key` on the wrong key or on the value.
-- Open question: Kent didn't ask for byte strings of any length, and asked about fixed-size keys and values, a fixed number to a node, sized for the L1 and L2 caches. Not prototyped; Kent chose to finish 10f first.
+
+### Fixed-size nodes, prototyped
+
+Kent didn't ask for byte strings of any length, and asked about fixed-size keys and values, a fixed number to a node, sized for the L1 and L2 caches. Tried as an unproved prototype, `bench/src/fixed.rt`, timed by `bench/src/lines.rt` (`bench N fixed [LEAF BRANCH [count|halve|both]]`; `bench 0 fixed LEAF BRANCH` checks against `BTreeMap` on 400,000 random operations, which every size passes).
+
+- A node is one flat block of 64 bytes to 4 KiB: 8-byte keys, then 8-byte values (a leaf) or 4-byte child numbers (a branch). Nodes are in two `Vec`s, leaves linked to the next one. Nothing else is in a node.
+- Unused key places hold the largest number, so a search always looks at the whole row and takes the same steps. Searching only the keys in use, whose number the processor can't predict, was up to twice as slow at `get`.
+- Leaves of 2 KiB (127 entries) under branches of 512 bytes (42 separators), searched by counting the keys below, were best over all. Leaves of 64 and 128 bytes, one or two cache lines, were worst at everything: more levels, and a miss for each. Counting beats halving when each lookup depends on the last; halving beats counting at independent lookups, mostly.
+- Rattle's `BTreeMap` is itself built like this: 15 to 63 entries to a node in flat rows, and a search for small numbers that doesn't branch. It is a strong opponent, not a plain one.
+- Medians of 9 interleaved runs, 1M random `u64` keys and values, ns. The machine is noisy: the best run is often 1.5 times faster than the median, so differences under about 1.5 times aren't established.
+
+  | | insert | get | get, each depending on the last | sum of 100 | sum of 10,000 | remove |
+  |---|---|---|---|---|---|---|
+  | byte pages (now) | 622 | 685 | 755 | 2184 | 136,730 | 943 |
+  | proved `u64` tree (`b1f1b78`) | 300 | 381 | 474 | 969 | 46,076 | 366 |
+  | `BTreeMap<u64, u64>` | 234 | 235 | 629 | 1033 | 30,436 | 262 |
+  | fixed, 2 KiB / 512 | 218 | 177 | 240 | 387 | 11,273 | 220 |
+
+  At 100,000 keys (8 runs), `BTreeMap` leads at insert (72 / 108), get (40 / 67) and remove (76 / 99), and the fixed nodes at sums (196 / 154, 7564 / 3616).
+- 23 bytes per entry in nodes, not counting the room a growing `Vec` keeps spare.
+- Not tried: more than 1M keys, other widths of key and value, and nodes boxed as in the proved tree rather than in `Vec`s.
+- Open: whether to prove this, and whether it replaces the byte pages or stands beside them.
 
 ### Risks
 

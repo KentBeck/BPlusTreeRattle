@@ -1,0 +1,154 @@
+//! `bench N fixed [LEAF BRANCH [count|halve|both]]`: fixed-size nodes of several sizes against this map and `BTreeMap<u64, u64>`. Prints
+//! nanoseconds for insert, get, get where each key depends on the last answer, the sums over ranges of 100 and 10,000,
+//! and remove; then the bytes per entry in nodes.
+
+use crate::fixed::{BOTH, COUNT, FixedMap, HALVE};
+use crate::{Timed, check, next, number, shuffled};
+use bplustree::BPlusTreeMap;
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+pub trait Summed: Timed {
+    fn sum(&self, lo: u64, hi: u64) -> u64;
+    fn bytes(&self) -> usize { 0 }
+}
+
+impl<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> Timed for FixedMap<C, S, K, P, HOW> {
+    fn make() -> Self { FixedMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key) }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.range(lo, hi) }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> Summed for FixedMap<C, S, K, P, HOW> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 { FixedMap::sum(self, lo, hi) }
+    fn bytes(&self) -> usize { FixedMap::bytes(self) }
+}
+
+impl Summed for BTreeMap<u64, u64> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        for (_, v) in self.range(lo..hi) {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
+}
+
+impl Summed for BPlusTreeMap {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let hi = hi.to_be_bytes();
+        let mut it = self.range(&lo.to_be_bytes(), &hi);
+        while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(number(v));
+        }
+        sum
+    }
+}
+
+#[unconfined]
+fn time<M: Summed>(name: &str, keys: &Vec<u64>, n: u64) {
+    let ops = n;
+    let mut map = M::make();
+    let start = Instant::now();
+    for &k in keys.iter() {
+        map.put(k, k + 1);
+    }
+    let insert = start.elapsed().as_nanos() as u64 / ops;
+    assert!(map.size() == n as usize);
+    let start = Instant::now();
+    let mut sum: u64 = 0;
+    for &k in keys.iter() {
+        sum = sum.wrapping_add(map.find(k).unwrap());
+    }
+    let get = start.elapsed().as_nanos() as u64 / ops;
+    assert!(sum == n * (n + 1) / 2);
+    let start = Instant::now();
+    let mut state: u64 = 88172645463325252;
+    let mut last: u64 = 0;
+    let mut i = 0;
+    while i < n {
+        last = map.find((next(&mut state) ^ last) % n).unwrap();
+        i += 1;
+    }
+    let chain = start.elapsed().as_nanos() as u64 / ops;
+    assert!(last > 0);
+    let mut scans = [0u64; 2];
+    let mut w = 0;
+    for width in [100u64, 10_000u64] {
+        let ranges = if n / width > 20_000 { 20_000 } else { n / width };
+        let start = Instant::now();
+        let mut i = 0;
+        while i < ranges {
+            // Ranges in random places, so their first leaf is seldom in a cache already.
+            let lo = next(&mut state) % (n - width + 1);
+            assert!(map.sum(lo, lo + width) == width * lo + width * (width + 1) / 2);
+            i += 1;
+        }
+        scans[w] = start.elapsed().as_nanos() as u64 / ranges;
+        w += 1;
+    }
+    let bytes = map.bytes() / n as usize;
+    let start = Instant::now();
+    for &k in keys.iter() {
+        map.take(k);
+    }
+    let remove = start.elapsed().as_nanos() as u64 / ops;
+    assert!(map.size() == 0);
+    println!("{name} {insert} {get} {chain} {} {} {remove} {bytes}", scans[0], scans[1]);
+}
+
+/// Runs one kind of node, or only checks it when `n` is 0.
+#[unconfined]
+fn go<const C: usize, const S: usize, const K: usize, const P: usize>(leaf: u64, branch: u64, keys: &Vec<u64>, n: u64, how: &str) {
+    if n == 0 {
+        check::<FixedMap<C, S, K, P, COUNT>>("count");
+        check::<FixedMap<C, S, K, P, HALVE>>("halve");
+        check::<FixedMap<C, S, K, P, BOTH>>("both");
+        println!("leaf {leaf} branch {branch}: agrees with BTreeMap");
+        return;
+    }
+    if how != "halve" && how != "both" {
+        time::<FixedMap<C, S, K, P, COUNT>>(format!("{leaf}/{branch}/count").as_str(), keys, n);
+    }
+    if how != "count" && how != "both" {
+        time::<FixedMap<C, S, K, P, HALVE>>(format!("{leaf}/{branch}/halve").as_str(), keys, n);
+    }
+    if how != "count" && how != "halve" {
+        time::<FixedMap<C, S, K, P, BOTH>>(format!("{leaf}/{branch}/both").as_str(), keys, n);
+    }
+}
+
+#[unconfined]
+fn with_leaf<const C: usize>(leaf: u64, branch: u64, keys: &Vec<u64>, n: u64, how: &str) {
+    match branch {
+        64 => go::<C, 4, 5, 2>(leaf, branch, keys, n, how),
+        128 => go::<C, 10, 11, 0>(leaf, branch, keys, n, how),
+        256 => go::<C, 20, 21, 2>(leaf, branch, keys, n, how),
+        512 => go::<C, 42, 43, 0>(leaf, branch, keys, n, how),
+        1024 => go::<C, 84, 85, 2>(leaf, branch, keys, n, how),
+        2048 => go::<C, 170, 171, 0>(leaf, branch, keys, n, how),
+        _ => go::<C, 340, 341, 2>(leaf, branch, keys, n, how),
+    }
+}
+
+#[unconfined]
+pub fn run(n: u64, leaf: u64, branch: u64, how: &str) {
+    let keys = shuffled(n);
+    match leaf {
+        0 => {
+            time::<BPlusTreeMap>("pages", &keys, n);
+            time::<BTreeMap<u64, u64>>("BTreeMap", &keys, n);
+        }
+        64 => with_leaf::<3>(leaf, branch, &keys, n, how),
+        128 => with_leaf::<7>(leaf, branch, &keys, n, how),
+        256 => with_leaf::<15>(leaf, branch, &keys, n, how),
+        512 => with_leaf::<31>(leaf, branch, &keys, n, how),
+        1024 => with_leaf::<63>(leaf, branch, &keys, n, how),
+        2048 => with_leaf::<127>(leaf, branch, &keys, n, how),
+        _ => with_leaf::<255>(leaf, branch, &keys, n, how),
+    }
+}

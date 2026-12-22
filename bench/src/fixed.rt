@@ -1,0 +1,440 @@
+//! An unproved prototype, for measuring: keys and values of a fixed size, eight bytes each, a fixed number to a node,
+//! and each node one flat block that fills a whole number of cache lines. Nodes are named by index, so a branch's child
+//! takes four bytes. A leaf of `16 * C + 16` bytes holds `C` entries; a branch of `12 * S + 8 + 4 * P` bytes holds `S`
+//! separators and `K = S + 1` children, with `P` numbers of padding. `HOW` is the
+//! way to search a node.
+
+const NONE: u32 = u32::MAX;
+const DEEPEST: usize = 32;
+
+/// The ways to search a node: count the keys below, halve down to one, or halve down to 16 and count those.
+pub const COUNT: usize = 0;
+pub const HALVE: usize = 1;
+pub const BOTH: usize = 2;
+
+#[derive(Clone, Copy)]
+struct Leaf<const C: usize> {
+    len: u32,
+    next: u32,
+    pad: u64,
+    keys: [u64; C],
+    values: [u64; C],
+}
+
+#[derive(Clone, Copy)]
+struct Branch<const S: usize, const K: usize, const P: usize> {
+    /// How many separators; one less than the children.
+    len: u32,
+    kids: [u32; K],
+    pad: [u32; P],
+    seps: [u64; S],
+}
+
+#[derive(Drop)]
+pub struct FixedMap<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> {
+    leaves: Vec<Leaf<C>>,
+    branches: Vec<Branch<S, K, P>>,
+    free_leaves: Vec<u32>,
+    free_branches: Vec<u32>,
+    root: u32,
+    /// 0 when the root is a leaf.
+    height: usize,
+    count: usize,
+}
+
+/// How many of `row`, which ascends, are below `key`. The row is always a node's whole row, its unused places holding
+/// the largest number, so for a given node the steps are the same whatever it holds and whatever the key.
+#[inline(always)]
+fn below<const HOW: usize>(row: &[u64], key: u64) -> usize {
+    let mut base = 0;
+    let mut size = row.len();
+    let least = if HOW == HALVE { 0 } else if HOW == BOTH { 16 } else { usize::MAX };
+    while size > least {
+        let half = (size + 1) / 2;
+        base += if row[base + half - 1] < key { half } else { 0 };
+        size -= half;
+    }
+    let mut n = 0;
+    for &k in row[base..base + size].iter() {
+        n += (k < key) as usize;
+    }
+    base + n
+}
+
+/// How many of `row`'s first `len`, which ascend, are at or below `key`.
+#[inline(always)]
+fn upto<const HOW: usize>(row: &[u64], len: usize, key: u64) -> usize {
+    if key == u64::MAX { len } else { below::<HOW>(row, key + 1) }
+}
+
+/// Puts `x` at `i` in the first `len` of `row`, moving the later ones up.
+#[inline(always)]
+fn open<T: Copy>(row: &mut [T], len: usize, i: usize, x: T) {
+    row.copy_within(i..len, i + 1);
+    row[i] = x;
+}
+
+/// Takes `n` out at `i` from the first `len` of `row`.
+#[inline(always)]
+fn close<T: Copy>(row: &mut [T], len: usize, i: usize, n: usize) {
+    row.copy_within(i + n..len, i);
+}
+
+/// The same for a row of keys, whose unused places hold the largest number.
+#[inline(always)]
+fn close_keys(row: &mut [u64], len: usize, i: usize, n: usize) {
+    close(row, len, i, n);
+    row[len - n..len].fill(u64::MAX);
+}
+
+impl<const C: usize, const S: usize, const K: usize, const P: usize, const HOW: usize> FixedMap<C, S, K, P, HOW> {
+    pub fn new() -> Self {
+        let mut leaves = Vec::new();
+        leaves.push(Leaf { len: 0, next: NONE, pad: 0, keys: [u64::MAX; C], values: [0; C] });
+        FixedMap {
+            leaves,
+            branches: Vec::new(),
+            free_leaves: Vec::new(),
+            free_branches: Vec::new(),
+            root: 0,
+            height: 0,
+            count: 0,
+        }
+    }
+
+    pub fn len(&self) -> usize { self.count }
+
+    /// The bytes that all nodes take, and how far the first of each kind is past the start of a cache line.
+    pub fn bytes(&self) -> usize {
+        self.leaves.len() * size_of::<Leaf<C>>() + self.branches.len() * size_of::<Branch<S, K, P>>()
+    }
+    pub fn off_line(&self) -> usize {
+        self.leaves.as_ptr() as usize % 64 + self.branches.as_ptr() as usize % 64
+    }
+
+    fn keep_leaf(&mut self, leaf: Leaf<C>) -> u32 {
+        match self.free_leaves.pop() {
+            Some(id) => {
+                self.leaves[id as usize] = leaf;
+                id
+            }
+            None => {
+                self.leaves.push(leaf);
+                (self.leaves.len() - 1) as u32
+            }
+        }
+    }
+
+    fn keep_branch(&mut self, branch: Branch<S, K, P>) -> u32 {
+        match self.free_branches.pop() {
+            Some(id) => {
+                self.branches[id as usize] = branch;
+                id
+            }
+            None => {
+                self.branches.push(branch);
+                (self.branches.len() - 1) as u32
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn leaf_of(&self, key: u64) -> u32 {
+        let mut node = self.root;
+        let mut h = self.height;
+        while h > 0 {
+            let branch = &self.branches[node as usize];
+            node = branch.kids[upto::<HOW>(&branch.seps, branch.len as usize, key)];
+            h -= 1;
+        }
+        node
+    }
+
+    pub fn get(&self, key: u64) -> Option<u64> {
+        let leaf = &self.leaves[self.leaf_of(key) as usize];
+        let n = leaf.len as usize;
+        let i = below::<HOW>(&leaf.keys, key);
+        if i < n && leaf.keys[i] == key { Some(leaf.values[i]) } else { None }
+    }
+
+    /// Goes down to `key`'s leaf, noting each branch on the way and which child was taken.
+    #[inline(always)]
+    fn descend(&self, key: u64, path: &mut [(u32, u32); DEEPEST]) -> u32 {
+        let mut node = self.root;
+        let mut d = 0;
+        while d < self.height {
+            let branch = &self.branches[node as usize];
+            let j = upto::<HOW>(&branch.seps, branch.len as usize, key);
+            path[d] = (node, j as u32);
+            node = branch.kids[j];
+            d += 1;
+        }
+        node
+    }
+
+    pub fn insert(&mut self, key: u64, value: u64) -> Option<u64> {
+        let mut path = [(0u32, 0u32); DEEPEST];
+        let at = self.descend(key, &mut path);
+        let leaf = &mut self.leaves[at as usize];
+        let n = leaf.len as usize;
+        let i = below::<HOW>(&leaf.keys, key);
+        if i < n && leaf.keys[i] == key {
+            let was = leaf.values[i];
+            leaf.values[i] = value;
+            return Some(was);
+        }
+        self.count += 1;
+        if n < C {
+            open(&mut leaf.keys, n, i, key);
+            open(&mut leaf.values, n, i, value);
+            leaf.len += 1;
+            return None;
+        }
+        // Full: the upper half goes to a new leaf.
+        let lower = (C + 1) / 2;
+        let kept = if i < lower { lower - 1 } else { lower };
+        let mut upper = Leaf { len: (C - kept) as u32, next: leaf.next, pad: 0, keys: [u64::MAX; C], values: [0; C] };
+        upper.keys[..C - kept].copy_from_slice(&leaf.keys[kept..]);
+        upper.values[..C - kept].copy_from_slice(&leaf.values[kept..]);
+        leaf.keys[kept..].fill(u64::MAX);
+        let (into, i) = if i < lower { (&mut *leaf, i) } else { (&mut upper, i - lower) };
+        let m = if i < lower && kept == lower - 1 { kept } else { C - kept };
+        open(&mut into.keys, m, i, key);
+        open(&mut into.values, m, i, value);
+        into.len = (m + 1) as u32;
+        if kept == lower {
+            leaf.len = lower as u32;
+        }
+        let mut sep = upper.keys[0];
+        let mut right = self.keep_leaf(upper);
+        self.leaves[at as usize].next = right;
+        // Put the new node in the branch above, which may be full in turn.
+        let mut d = self.height;
+        while d > 0 {
+            d -= 1;
+            let (node, j) = path[d];
+            let j = j as usize;
+            let branch = &mut self.branches[node as usize];
+            let n = branch.len as usize;
+            if n < S {
+                open(&mut branch.seps, n, j, sep);
+                open(&mut branch.kids, n + 1, j + 1, right);
+                branch.len += 1;
+                return None;
+            }
+            let lower = (S + 1) / 2;
+            let mut upper = Branch { len: (S - lower) as u32, kids: [0; K], pad: [0; P], seps: [u64::MAX; S] };
+            let up;
+            if j < lower {
+                up = branch.seps[lower - 1];
+                upper.seps[..S - lower].copy_from_slice(&branch.seps[lower..]);
+                upper.kids[..K - lower].copy_from_slice(&branch.kids[lower..]);
+                branch.seps[lower - 1..].fill(u64::MAX);
+                open(&mut branch.seps, lower - 1, j, sep);
+                open(&mut branch.kids, lower, j + 1, right);
+            } else if j == lower {
+                up = sep;
+                upper.seps[..S - lower].copy_from_slice(&branch.seps[lower..]);
+                branch.seps[lower..].fill(u64::MAX);
+                upper.kids[0] = right;
+                upper.kids[1..K - lower].copy_from_slice(&branch.kids[lower + 1..]);
+            } else {
+                up = branch.seps[lower];
+                upper.seps[..S - lower - 1].copy_from_slice(&branch.seps[lower + 1..]);
+                upper.kids[..S - lower].copy_from_slice(&branch.kids[lower + 1..]);
+                branch.seps[lower..].fill(u64::MAX);
+                open(&mut upper.seps, S - lower - 1, j - lower - 1, sep);
+                open(&mut upper.kids, S - lower, j - lower, right);
+            }
+            branch.len = lower as u32;
+            sep = up;
+            right = self.keep_branch(upper);
+        }
+        let mut top = Branch { len: 1, kids: [0; K], pad: [0; P], seps: [u64::MAX; S] };
+        top.seps[0] = sep;
+        top.kids[0] = self.root;
+        top.kids[1] = right;
+        self.root = self.keep_branch(top);
+        self.height += 1;
+        None
+    }
+
+    pub fn remove(&mut self, key: u64) -> Option<u64> {
+        let mut path = [(0u32, 0u32); DEEPEST];
+        let at = self.descend(key, &mut path);
+        let leaf = &mut self.leaves[at as usize];
+        let n = leaf.len as usize;
+        let i = below::<HOW>(&leaf.keys, key);
+        if i >= n || leaf.keys[i] != key {
+            return None;
+        }
+        let was = leaf.values[i];
+        close_keys(&mut leaf.keys, n, i, 1);
+        close(&mut leaf.values, n, i, 1);
+        leaf.len -= 1;
+        self.count -= 1;
+        if n - 1 >= C / 2 || self.height == 0 {
+            return Some(was);
+        }
+        let mut d = self.height - 1;
+        let (node, j) = path[d];
+        let mut j = if j > 0 { j as usize - 1 } else { 0 };
+        let mut short = self.level_leaves(node, j);
+        while short {
+            // Children `j` and `j + 1` of the branch at depth `d` became one.
+            let branch = &mut self.branches[path[d].0 as usize];
+            let n = branch.len as usize;
+            close_keys(&mut branch.seps, n, j, 1);
+            close(&mut branch.kids, n + 1, j + 1, 1);
+            branch.len -= 1;
+            if d == 0 {
+                if n == 1 {
+                    let old = self.root;
+                    self.root = self.branches[old as usize].kids[0];
+                    self.free_branches.push(old);
+                    self.height -= 1;
+                }
+                break;
+            }
+            if n - 1 >= S / 2 {
+                break;
+            }
+            d -= 1;
+            let (node, up) = path[d];
+            j = if up > 0 { up as usize - 1 } else { 0 };
+            short = self.level_branches(node, j);
+        }
+        Some(was)
+    }
+
+    /// Of two leaves next to each other under `node`, makes one (true) or evens them out.
+    fn level_leaves(&mut self, node: u32, j: usize) -> bool {
+        let l = self.branches[node as usize].kids[j] as usize;
+        let r = self.branches[node as usize].kids[j + 1] as usize;
+        let mut right = self.leaves[r];
+        let left = &mut self.leaves[l];
+        let (a, b) = (left.len as usize, right.len as usize);
+        if a + b <= C {
+            left.keys[a..a + b].copy_from_slice(&right.keys[..b]);
+            left.values[a..a + b].copy_from_slice(&right.values[..b]);
+            left.len = (a + b) as u32;
+            left.next = right.next;
+            self.free_leaves.push(r as u32);
+            return true;
+        }
+        if a < b {
+            let m = (b - a) / 2;
+            left.keys[a..a + m].copy_from_slice(&right.keys[..m]);
+            left.values[a..a + m].copy_from_slice(&right.values[..m]);
+            close_keys(&mut right.keys, b, 0, m);
+            close(&mut right.values, b, 0, m);
+            left.len = (a + m) as u32;
+            right.len = (b - m) as u32;
+        } else {
+            let m = (a - b) / 2;
+            right.keys.copy_within(0..b, m);
+            right.values.copy_within(0..b, m);
+            right.keys[..m].copy_from_slice(&left.keys[a - m..a]);
+            right.values[..m].copy_from_slice(&left.values[a - m..a]);
+            left.keys[a - m..a].fill(u64::MAX);
+            left.len = (a - m) as u32;
+            right.len = (b + m) as u32;
+        }
+        self.leaves[r] = right;
+        self.branches[node as usize].seps[j] = right.keys[0];
+        false
+    }
+
+    /// The same for two branches.
+    fn level_branches(&mut self, node: u32, j: usize) -> bool {
+        let l = self.branches[node as usize].kids[j] as usize;
+        let r = self.branches[node as usize].kids[j + 1] as usize;
+        let mut sep = self.branches[node as usize].seps[j];
+        let mut right = self.branches[r];
+        let left = &mut self.branches[l];
+        let (a, b) = (left.len as usize, right.len as usize);
+        if a + b + 1 <= S {
+            left.seps[a] = sep;
+            left.seps[a + 1..a + 1 + b].copy_from_slice(&right.seps[..b]);
+            left.kids[a + 1..a + 2 + b].copy_from_slice(&right.kids[..b + 1]);
+            left.len = (a + b + 1) as u32;
+            self.free_branches.push(r as u32);
+            return true;
+        }
+        if a < b {
+            let m = (b - a) / 2;
+            left.seps[a] = sep;
+            left.seps[a + 1..a + m].copy_from_slice(&right.seps[..m - 1]);
+            left.kids[a + 1..a + 1 + m].copy_from_slice(&right.kids[..m]);
+            sep = right.seps[m - 1];
+            close_keys(&mut right.seps, b, 0, m);
+            close(&mut right.kids, b + 1, 0, m);
+            left.len = (a + m) as u32;
+            right.len = (b - m) as u32;
+        } else {
+            let m = (a - b) / 2;
+            right.seps.copy_within(0..b, m);
+            right.kids.copy_within(0..b + 1, m);
+            right.seps[m - 1] = sep;
+            right.seps[..m - 1].copy_from_slice(&left.seps[a - m + 1..a]);
+            right.kids[..m].copy_from_slice(&left.kids[a + 1 - m..a + 1]);
+            sep = left.seps[a - m];
+            left.seps[a - m..a].fill(u64::MAX);
+            left.len = (a - m) as u32;
+            right.len = (b + m) as u32;
+        }
+        self.branches[r] = right;
+        self.branches[node as usize].seps[j] = sep;
+        false
+    }
+
+    /// The entries in `[lo, hi)`, one leaf's worth at a time, along the links.
+    #[inline(always)]
+    fn runs<F: FnMut(&[u64], &[u64]) + Drop>(&self, lo: u64, hi: u64, mut each: F) {
+        if lo >= hi {
+            return;
+        }
+        let mut node = self.leaf_of(lo);
+        let mut from = {
+            let leaf = &self.leaves[node as usize];
+            below::<HOW>(&leaf.keys, lo)
+        };
+        while node != NONE {
+            let leaf = &self.leaves[node as usize];
+            let n = leaf.len as usize;
+            // Only the leaf where the range ends needs a search.
+            if n > 0 && leaf.keys[n - 1] >= hi {
+                let to = below::<HOW>(&leaf.keys, hi);
+                if from < to {
+                    each(&leaf.keys[from..to], &leaf.values[from..to]);
+                }
+                return;
+            }
+            each(&leaf.keys[from..n], &leaf.values[from..n]);
+            node = leaf.next;
+            from = 0;
+        }
+    }
+
+    pub fn range(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        self.runs(lo, hi, |keys, values| {
+            let mut i = 0;
+            while i < keys.len() {
+                found.push((keys[i], values[i]));
+                i += 1;
+            }
+        });
+        found
+    }
+
+    pub fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        self.runs(lo, hi, |_, values| {
+            for &v in values.iter() {
+                sum = sum.wrapping_add(v);
+            }
+        });
+        sum
+    }
+}
