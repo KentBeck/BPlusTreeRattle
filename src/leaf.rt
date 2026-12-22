@@ -1,0 +1,277 @@
+//! A leaf whose entries are byte strings in one page. Contracts see it as the list of its entries, (key, value),
+//! whose keys ascend.
+
+use core::cmp::Ordering;
+use core::marker::Model;
+use crate::page::{HDR, PAGE, Page};
+
+#[derive(Drop)]
+pub(crate) struct Leaf {
+    page: Page,
+    ghost ascending: { specs.bytes.Ascending (specs.bytes.keys page) },
+    ghost modest: { specs.page.Modest page },
+}
+
+impl Model for Leaf {
+    ghost Value = { List (List ℕ × List ℕ) };
+    ghost Leaf = { λ page. page };
+}
+
+impl Leaf {
+    #[total]
+    pub(crate) fn new() -> Leaf
+        ensures { result ≡ [] }
+    {
+        Leaf { page: Page::new() }
+    }
+
+    #[total]
+    pub(crate) fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.page.len()
+    }
+
+    /// The bytes its entries take.
+    #[total]
+    pub(crate) fn weight(&self) -> usize
+        ensures { result ≡ specs.page.weight self.now }
+    {
+        self.page.used() - HDR
+    }
+
+    /// The value of `key`, lent from the page.
+    #[total]
+    pub(crate) fn get(&self, key: &[u8]) -> Option<&[u8]>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.leaf.find self.now key.now }
+    {
+        let (i, found) = seek(&self.page, key);
+        if found {
+            return Some(self.page.value(i));
+        }
+        None
+    }
+
+    /// Returns the value that `key` had, and, if the page had no room, the leaf split off with its first key.
+    #[total]
+    pub(crate) fn insert(&mut self, key: &[u8], value: &[u8]) -> (Option<Vec<u8>>, Option<(Vec<u8>, Leaf)>)
+        requires { specs.leaf.Small key.now value.now }
+        ensures was { result.0 ≡ specs.leaf.find self.old key.now }
+        ensures puts { specs.leaf.both self.new result.1 ≡ specs.leaf.put key.now value.now self.old }
+        ensures halves { specs.leaf.Halved self.new result.1 }
+        ensures loses { (result.1 ≡ None) → specs.page.weight self.old ≤ specs.page.weight self.new + specs.page.LARGEST }
+    {
+        let (i, found) = seek(&self.page, key);
+        let mut was = None;
+        if found {
+            was = Some(self.page.value(i).to_vec());
+            self.page.remove(i);
+        }
+        match place(&mut self.page, i, key, value) {
+            Some((sep, page)) => (was, Some((sep, Leaf { page }))),
+            None => (was, None),
+        }
+    }
+
+    /// Returns the value that `key` had.
+    #[total]
+    pub(crate) fn remove(&mut self, key: &[u8]) -> Option<Vec<u8>>
+        ensures was { result ≡ specs.leaf.find self.old key.now }
+        ensures takes { self.new ≡ specs.leaf.without key.now self.old }
+        ensures loses { specs.page.weight self.old ≤ specs.page.weight self.new + specs.page.LARGEST }
+    {
+        let (i, found) = seek(&self.page, key);
+        if found {
+            let was = self.page.value(i).to_vec();
+            self.page.remove(i);
+            return Some(was);
+        }
+        None
+    }
+
+    /// Takes the entries of `right`, which come after its own. If one page can't hold them all, splits them again, and
+    /// returns the second leaf with its first key.
+    #[total]
+    pub(crate) fn absorb(&mut self, right: Leaf) -> Option<(Vec<u8>, Leaf)>
+        requires {
+            specs.bytes.Ascending (specs.bytes.keys (self.old ++ right))
+              × (specs.page.weight self.old + specs.page.weight right ≤ specs.page.PAGE + specs.page.page_fill.low)
+        }
+        ensures all { specs.leaf.both self.new result ≡ self.old ++ right }
+        ensures halves { specs.leaf.Halved self.new result }
+    {
+        let end = self.page.len();
+        let more = right.page.len();
+        let total = self.page.used() - HDR + (right.page.used() - HDR);
+        if HDR + total <= PAGE {
+            self.page.append(&right.page, 0, more);
+            return None;
+        }
+        let mut lower = Page::new();
+        let mut upper = Page::new();
+        deal(&mut lower, &mut upper, total / 2, &self.page, 0, end);
+        deal(&mut lower, &mut upper, total / 2, &right.page, 0, more);
+        let sep = upper.key(0).to_vec();
+        self.page = lower;
+        Some((sep, Leaf { page: upper }))
+    }
+}
+
+/// Where `key` is among the page's keys, which ascend, or where it belongs, and whether it is there.
+#[total]
+fn seek(page: &Page, key: &[u8]) -> (usize, bool)
+    requires { specs.bytes.Ascending (specs.bytes.keys page.now) }
+    ensures { specs.leaf.Sits key.now page.now result.0 result.1 }
+{
+    let i = page.lower(key);
+    (i, i < page.len() && page.cmp_key(i, key) == Ordering::Equal)
+}
+
+/// Puts `(key, value)` in the page at `i`. If it has no room, splits the cells at half their weight, and returns the
+/// second page with its first key.
+#[total]
+fn place(page: &mut Page, i: usize, key: &[u8], value: &[u8]) -> Option<(Vec<u8>, Page)>
+    requires { (i ≤ length page.old) × specs.page.Modest page.old × specs.leaf.Small key.now value.now }
+    ensures all { specs.leaf.both page.new result ≡ specs.page.insert_at page.old i (key.now, value.now) }
+    ensures halves { specs.leaf.Halved page.new result }
+{
+    if page.insert(i, key, value) {
+        return None;
+    }
+    let end = page.len();
+    let goal = (page.used() - HDR + 6 + key.len() + value.len()) / 2;
+    let mut lower = Page::new();
+    let mut upper = Page::new();
+    deal(&mut lower, &mut upper, goal, page, 0, i);
+    deal_one(&mut lower, &mut upper, goal, key, value);
+    deal(&mut lower, &mut upper, goal, page, i, end);
+    let sep = upper.key(0).to_vec();
+    *page = lower;
+    Some((sep, upper))
+}
+
+/// Puts the cells of `from` from `lo` up to `hi` after those of the two pages, in order: in the left page until it
+/// weighs `goal`, then in the right one.
+#[total]
+fn deal(left: &mut Page, right: &mut Page, goal: usize, from: &Page, lo: usize, hi: usize)
+    requires {
+        (lo ≤ hi) × (hi ≤ length from.now) × specs.page.Modest from.now × specs.leaf.Dealt goal left.old right.old
+          × (specs.page.HDR + goal + specs.page.LARGEST ≤ specs.page.PAGE)
+          × (specs.page.HDR + specs.page.weight left.old + specs.page.weight right.old
+               + specs.page.weight (specs.page.run from.now lo hi) ≤ specs.page.PAGE + goal)
+    }
+    ensures all { left.new ++ right.new ≡ (left.old ++ right.old) ++ specs.page.run from.now lo hi }
+    ensures dealt { specs.leaf.Dealt goal left.new right.new }
+{
+    let mut k = lo;
+    while k < hi {
+        deal_one(left, right, goal, from.key(k), from.value(k));
+        k += 1;
+    }
+}
+
+/// Puts one more cell after those of the two pages: in the left page until it weighs `goal`, then in the right one.
+#[total]
+fn deal_one(left: &mut Page, right: &mut Page, goal: usize, key: &[u8], value: &[u8])
+    requires {
+        specs.leaf.Small key.now value.now × specs.leaf.Dealt goal left.old right.old
+          × (specs.page.HDR + goal + specs.page.LARGEST ≤ specs.page.PAGE)
+          × (specs.page.HDR + specs.page.weight left.old + specs.page.weight right.old
+               + (6 + length key.now + length value.now) ≤ specs.page.PAGE + goal)
+    }
+    ensures all { left.new ++ right.new ≡ (left.old ++ right.old) ++ (key.now, value.now) ∷ [] }
+    ensures dealt { specs.leaf.Dealt goal left.new right.new }
+{
+    if right.len() == 0 && left.used() < HDR + goal {
+        let end = left.len();
+        left.insert(end, key, value);
+    } else {
+        let end = right.len();
+        right.insert(end, key, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two bytes that order as `i` does.
+    fn key(i: usize) -> [u8; 2] {
+        [(i / 256 % 256) as u8, (i % 256) as u8]
+    }
+
+    /// Whether the leaf gives `value` for `key`.
+    fn gives(leaf: &Leaf, key: &[u8], value: &[u8]) -> bool {
+        match leaf.get(key) {
+            Some(it) => it == value,
+            None => false,
+        }
+    }
+
+    #[test]
+    fn insert_replace_and_remove() {
+        let mut leaf = Leaf::new();
+        assert!(leaf.insert(b"pear", b"green").0.is_none());
+        assert!(leaf.insert(b"fig", b"purple").0.is_none());
+        assert!(leaf.insert(b"", b"").0.is_none());
+        assert!(leaf.len() == 3);
+        assert!(gives(&leaf, b"pear", b"green"));
+        assert!(gives(&leaf, b"", b""));
+        assert!(leaf.get(b"pea").is_none());
+        // Longer, then shorter.
+        assert!(leaf.insert(b"fig", b"purple and green").0.is_some());
+        assert!(gives(&leaf, b"fig", b"purple and green"));
+        assert!(leaf.insert(b"fig", b"").0.is_some());
+        assert!(gives(&leaf, b"fig", b""));
+        assert!(leaf.weight() == 18 + 4 + 5 + 3);
+        assert!(leaf.remove(b"pear").is_some());
+        assert!(leaf.remove(b"pear").is_none());
+        assert!(leaf.len() == 2);
+        assert!(gives(&leaf, b"fig", b""));
+    }
+
+    #[test]
+    fn a_full_leaf_splits_in_order() {
+        let value = [7u8; 100];
+        let mut leaf = Leaf::new();
+        let mut n = 0;
+        while n < 200 {
+            // 37 and 200 have no common factor, so this meets every number below 200 once.
+            let k = key(n * 37 % 200);
+            let (was, split) = leaf.insert(&k, &value);
+            assert!(was.is_none());
+            n += 1;
+            if let Some((sep, right)) = split {
+                // 108 bytes a cell: 37 fit, so the 38th splits the leaf.
+                assert!(n == 38);
+                assert!(leaf.len() < 38 && right.len() < 38);
+                assert!(leaf.len() + right.len() == 38);
+                assert!(leaf.weight() >= 1024 && right.weight() >= 1024);
+                assert!(right.get(&sep).is_some() && leaf.get(&sep).is_none());
+                let mut m = 0;
+                while m < 38 {
+                    let k = key(m * 37 % 200);
+                    assert!(gives(&leaf, &k, &value) != gives(&right, &k, &value));
+                    m += 1;
+                }
+                return;
+            }
+        }
+        assert!(false);
+    }
+
+    #[test]
+    fn the_largest_entries_split_too() {
+        let value = [1u8; 1012];
+        let mut leaf = Leaf::new();
+        let mut n = 0;
+        while n < 4 {
+            assert!(leaf.insert(&key(n), &value).1.is_none());
+            n += 1;
+        }
+        assert!(leaf.weight() == 4080);
+        let split = leaf.insert(&key(4), &value).1;
+        assert!(split.is_some());
+        assert!(leaf.weight() == 3060);
+    }
+}

@@ -4,8 +4,8 @@
 use core::cmp::Ordering;
 use core::marker::Model;
 
-const PAGE: usize = 4096;
-const HDR: usize = 8;
+pub(crate) const PAGE: usize = 4096;
+pub(crate) const HDR: usize = 8;
 
 #[derive(Drop)]
 pub(crate) struct Page {
@@ -283,7 +283,7 @@ impl Page {
     /// The bytes in use: the header, the slots and the cells they name.
     #[total]
     pub(crate) fn used(&self) -> usize
-        ensures { result ≡ specs.page.HDR + specs.page.weight self.now }
+        ensures { (result ≡ specs.page.HDR + specs.page.weight self.now) × (result ≤ specs.page.PAGE) }
     {
         let gap = rd(&self.bytes, 2) - (HDR + 2 * rd(&self.bytes, 0));
         PAGE - (gap + rd(&self.bytes, 4))

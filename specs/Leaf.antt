@@ -1,0 +1,45 @@
+-- What a leaf's contracts say. A leaf is its list of entries, (key, value), both byte strings.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ⊤
+from Rattle.bplustree.specs.Bytes use bytes_keys, keys
+from Rattle.bplustree.specs.Keyed use Above, Below, Leads, find as Kfind, put as Kput, without as Kwithout
+from Rattle.bplustree.specs.Page use LARGEST, key_of_cell, page_fill, weight
+
+abbrev Cells : Type 0
+Cells = List (List ℕ × List ℕ)
+
+abbrev pub find : Cells → List ℕ → Option (List ℕ)
+find = Kfind bytes_keys
+
+abbrev pub put : List ℕ → List ℕ → Cells → Cells
+put = Kput bytes_keys
+
+abbrev pub without : List ℕ → Cells → Cells
+without = Kwithout bytes_keys
+
+-- An entry small enough for a leaf: its cell takes at most `LARGEST` bytes, so key and value at most 1014 together.
+abbrev pub Small : List ℕ → List ℕ → Type 0
+Small key value = 6 + length key + length value ≤ LARGEST
+
+-- The entries of a leaf, and of the leaf split off it with a separator, if any.
+abbrev pub both : Cells → Option (List ℕ × Cells) → Cells
+both cells None = cells
+both cells (Some split) = cells ++ split.1
+
+-- If the leaf split, both halves weigh enough to stand below a branch, and the separator is the second one's first key.
+abbrev pub Halved : Cells → Option (List ℕ × Cells) → Type 0
+Halved _ None = ⊤
+Halved cells (Some split) =
+  (page_fill.low ≤ weight cells) × (page_fill.low ≤ weight split.1) × Leads split.0 (keys split.1)
+
+-- Cells dealt to two pages: the left one stops growing once it weighs `goal`, and only then does the right one start.
+abbrev pub Dealt : ℕ → Cells → Cells → Type 0
+Dealt goal left right = (weight left < goal + LARGEST) × ((right ≡ []) ⊎ (goal ≤ weight left))
+
+-- Entry `i` has the key, or no entry does and the key belongs at `i`.
+abbrev pub Sits : List ℕ → Cells → ℕ → Bool → Type 0
+Sits key cells i found =
+  Below bytes_keys key (take i (keys cells))
+    × (((found ≡ true) × (i < length cells) × (key_of_cell cells i ≡ key))
+        ⊎ ((found ≡ false) × (i ≤ length cells) × Above bytes_keys key (drop i (keys cells))))

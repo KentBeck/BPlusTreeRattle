@@ -6,6 +6,7 @@
 
 use core::marker::Model;
 
+mod leaf;
 mod page;
 
 /// A leaf: parallel lists of keys and values, whose keys ascend.

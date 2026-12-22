@@ -1,0 +1,209 @@
+-- What a leaf does to its list of entries: finding, putting, taking out and splitting, at byte-string keys.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Some, [], cond, drop, false, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Traits.Cmp use Equal, nat_cmp, text_cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
+from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.bplustree.specs.Keyed use Above, Ascending, Below, find, keys_of, put, without
+from Rattle.bplustree.specs.Page use LARGEST, Modest, key_of_cell, run, value_of_cell, weight
+from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
+from Rattle.bplustree.crate.proofs.Keys use eqb-of-gt, eqb-of-lt, eqb-refl, lt-not-le, ltb-of-le, ltb-of-lt
+from Rattle.bplustree.crate.proofs.SortedK use above-lower
+
+abbrev Key : Type 0
+Key = List ℕ
+
+abbrev Cells : Type 0
+Cells = List (Key × Key)
+
+-- Byte strings that compare equal are the same.
+pub text-same : (x y : Key) → text_cmp x y ≡ Equal → x ≡ y
+text-same [] [] _ = refl
+text-same [] (_ ∷ _) e = absurd (grind only e)
+text-same (_ ∷ _) [] e = absurd (grind only e)
+text-same (x ∷ xs) (y ∷ ys) e =
+  by_ordering (nat_cmp x y)
+    (λ l. absurd (grind only (l, e)))
+    (λ q. let head : x ≡ y = grind only q in
+          let rest : xs ≡ ys = text-same xs ys (grind only (q, e)) in
+          λ i. head i ∷ rest i)
+    (λ g. absurd (grind only (g, e)))
+
+-- ---- Entries with the key at `i`, and with no such key
+
+pub find-hit : (key : Key) (i : ℕ) (cs : Cells) → i < length cs → Below bytes_keys key (take i (keys_of cs))
+    → key_of_cell cs i ≡ key → find bytes_keys cs key ≡ Some (value_of_cell cs i)
+find-hit _ _ [] lt _ _ = absurd (omega only lt)
+find-hit key zero (e ∷ cs) _ _ same =
+  let eq : bytes_keys.eqb e.0 key ≡ true = subst⁻¹ (λ k. bytes_keys.eqb k key ≡ true) same (eqb-refl bytes_laws key) in
+  grind only eq
+find-hit key (suc i) (e ∷ cs) lt below same =
+  grind only (find-hit key i cs (omega only lt) below.1 same, eqb-of-lt bytes_laws e.0 key below.0)
+
+pub find-above : (key : Key) (cs : Cells) → Above bytes_keys key (keys_of cs) → find bytes_keys cs key ≡ None
+find-above _ [] _ = refl
+find-above key (e ∷ cs) above = grind only (find-above key cs above.1, eqb-of-gt bytes_laws e.0 key above.0)
+
+pub find-miss : (key : Key) (i : ℕ) (cs : Cells) → Below bytes_keys key (take i (keys_of cs))
+    → Above bytes_keys key (drop i (keys_of cs)) → find bytes_keys cs key ≡ None
+find-miss _ _ [] _ _ = refl
+find-miss key zero (e ∷ cs) _ above = find-above key (e ∷ cs) above
+find-miss key (suc i) (e ∷ cs) below above =
+  grind only (find-miss key i cs below.1 above, eqb-of-lt bytes_laws e.0 key below.0)
+
+pub put-hit : (key v : Key) (i : ℕ) (cs : Cells) → i < length cs → Below bytes_keys key (take i (keys_of cs))
+    → key_of_cell cs i ≡ key → put bytes_keys key v cs ≡ take i cs ++ (key, v) ∷ drop (suc i) cs
+put-hit _ _ _ [] lt _ _ = absurd (omega only lt)
+put-hit key v zero (e ∷ cs) _ _ same =
+  let eq : bytes_keys.eqb key e.0 ≡ true =
+        subst⁻¹ (λ k. bytes_keys.eqb key k ≡ true) same (eqb-refl bytes_laws key) in
+  let nlt : bytes_keys.ltb key e.0 ≡ false =
+        subst⁻¹ (λ k. bytes_keys.ltb key k ≡ false) same (ltb-of-le bytes_laws key key (bytes_laws.le-refl key)) in
+  let is : put bytes_keys key v (e ∷ cs) ≡ (e.0, v) ∷ cs = grind only (eq, nlt) in
+  is ∙ (λ j. (same j, v) ∷ cs)
+put-hit key v (suc i) (e ∷ cs) lt below same =
+  grind only (put-hit key v i cs (omega only lt) below.1 same,
+    ltb-of-le bytes_laws key e.0 (bytes_laws.lt-le e.0 key below.0), eqb-of-gt bytes_laws key e.0 below.0)
+
+pub put-miss : (key v : Key) (i : ℕ) (cs : Cells) → i ≤ length cs → Below bytes_keys key (take i (keys_of cs))
+    → Above bytes_keys key (drop i (keys_of cs)) → put bytes_keys key v cs ≡ take i cs ++ (key, v) ∷ drop i cs
+put-miss _ _ zero [] _ _ _ = refl
+put-miss _ _ (suc _) [] le _ _ = absurd (omega only le)
+put-miss key v zero (e ∷ cs) _ _ above = grind only (ltb-of-lt bytes_laws key e.0 above.0)
+put-miss key v (suc i) (e ∷ cs) le below above =
+  grind only (put-miss key v i cs (omega only le) below.1 above,
+    ltb-of-le bytes_laws key e.0 (bytes_laws.lt-le e.0 key below.0), eqb-of-gt bytes_laws key e.0 below.0)
+
+pub without-hit : (key : Key) (i : ℕ) (cs : Cells) → i < length cs → Below bytes_keys key (take i (keys_of cs))
+    → key_of_cell cs i ≡ key → without bytes_keys key cs ≡ take i cs ++ drop (suc i) cs
+without-hit _ _ [] lt _ _ = absurd (omega only lt)
+without-hit key zero (e ∷ cs) _ _ same =
+  let eq : bytes_keys.eqb e.0 key ≡ true = subst⁻¹ (λ k. bytes_keys.eqb k key ≡ true) same (eqb-refl bytes_laws key) in
+  grind only eq
+without-hit key (suc i) (e ∷ cs) lt below same =
+  grind only (without-hit key i cs (omega only lt) below.1 same, eqb-of-lt bytes_laws e.0 key below.0)
+
+-- Taking cell `i` out and putting another in at `i`.
+pub remove-insert : (i : ℕ) (cs : Cells) (x : Key × Key) → i < length cs
+    → take i (take i cs ++ drop (suc i) cs) ++ x ∷ drop i (take i cs ++ drop (suc i) cs)
+      ≡ take i cs ++ x ∷ drop (suc i) cs
+remove-insert _ [] _ lt = absurd (omega only lt)
+remove-insert zero (_ ∷ _) _ _ = refl
+remove-insert (suc i) (e ∷ cs) x lt = ap (λ r. e ∷ r) (remove-insert i cs x (omega only lt))
+
+pub remove-length : (i : ℕ) (cs : Cells) → i < length cs → i ≤ length (take i cs ++ drop (suc i) cs)
+remove-length _ [] lt = absurd (omega only lt)
+remove-length zero (_ ∷ _) _ = omega
+remove-length (suc i) (_ ∷ cs) lt = omega only (remove-length i cs (omega only lt))
+
+-- ---- Order
+
+pub above-put : (x key v : Key) (cs : Cells) → bytes_keys.lt x key → Above bytes_keys x (keys_of cs)
+    → Above bytes_keys x (keys_of (put bytes_keys key v cs))
+above-put _ _ _ [] lt _ = (lt, tt)
+above-put x key v (e ∷ cs) lt above =
+  by_bool (bytes_keys.ltb key e.0)
+    (λ less.
+      let is : put bytes_keys key v (e ∷ cs) ≡ (key, v) ∷ e ∷ cs = grind only less in
+      subst⁻¹ (λ r. Above bytes_keys x (keys_of r)) is (lt, above))
+    λ nlt. by_bool (bytes_keys.eqb key e.0)
+      (λ same.
+        let is : put bytes_keys key v (e ∷ cs) ≡ (e.0, v) ∷ cs = grind only (nlt, same) in
+        subst⁻¹ (λ r. Above bytes_keys x (keys_of r)) is above)
+      λ other.
+        let is : put bytes_keys key v (e ∷ cs) ≡ e ∷ put bytes_keys key v cs = grind only (nlt, other) in
+        subst⁻¹ (λ r. Above bytes_keys x (keys_of r)) is (above.0, above-put x key v cs lt above.1)
+
+pub ascending-put : (key v : Key) (cs : Cells) → Ascending bytes_keys (keys_of cs)
+    → Ascending bytes_keys (keys_of (put bytes_keys key v cs))
+ascending-put _ _ [] _ = (tt, tt)
+ascending-put key v (e ∷ cs) asc =
+  by_bool (bytes_keys.ltb key e.0)
+    (λ less.
+      let is : put bytes_keys key v (e ∷ cs) ≡ (key, v) ∷ e ∷ cs = grind only less in
+      let lt = bytes_laws.ltb-true key e.0 less in
+      subst⁻¹ (λ r. Ascending bytes_keys (keys_of r)) is
+        ((lt, above-lower bytes_laws key e.0 (keys_of cs) lt asc.0), asc))
+    λ nlt. by_bool (bytes_keys.eqb key e.0)
+      (λ same.
+        let is : put bytes_keys key v (e ∷ cs) ≡ (e.0, v) ∷ cs = grind only (nlt, same) in
+        subst⁻¹ (λ r. Ascending bytes_keys (keys_of r)) is asc)
+      λ other.
+        let is : put bytes_keys key v (e ∷ cs) ≡ e ∷ put bytes_keys key v cs = grind only (nlt, other) in
+        let lt : bytes_keys.lt e.0 key = elim (bytes_laws.eqb-false key e.0 other) [
+              | inl l ↦ absurd (lt-not-le bytes_laws key e.0 l (bytes_laws.ltb-false key e.0 nlt))
+              | inr l ↦ l
+            ] in
+        subst⁻¹ (λ r. Ascending bytes_keys (keys_of r)) is
+          (above-put e.0 key v cs lt asc.0, ascending-put key v cs asc.1)
+
+pub above-remove : (x : Key) (i : ℕ) (cs : Cells) → Above bytes_keys x (keys_of cs)
+    → Above bytes_keys x (keys_of (take i cs ++ drop (suc i) cs))
+above-remove _ zero [] _ = tt
+above-remove _ (suc _) [] _ = tt
+above-remove _ zero (_ ∷ _) above = above.1
+above-remove x (suc i) (_ ∷ cs) above = (above.0, above-remove x i cs above.1)
+
+pub ascending-remove : (i : ℕ) (cs : Cells) → Ascending bytes_keys (keys_of cs)
+    → Ascending bytes_keys (keys_of (take i cs ++ drop (suc i) cs))
+ascending-remove zero [] _ = tt
+ascending-remove (suc _) [] _ = tt
+ascending-remove zero (_ ∷ _) asc = asc.1
+ascending-remove (suc i) (e ∷ cs) asc = (above-remove e.0 i cs asc.0, ascending-remove i cs asc.1)
+
+pub above-front : (x : Key) (a b : Cells) → Above bytes_keys x (keys_of (a ++ b)) → Above bytes_keys x (keys_of a)
+above-front _ [] _ _ = tt
+above-front x (_ ∷ a) b above = (above.0, above-front x a b above.1)
+
+pub ascending-parts : (a b : Cells) → Ascending bytes_keys (keys_of (a ++ b))
+    → Ascending bytes_keys (keys_of a) × Ascending bytes_keys (keys_of b)
+ascending-parts [] _ asc = (tt, asc)
+ascending-parts (e ∷ a) b asc =
+  let r = ascending-parts a b asc.1 in ((above-front e.0 a b asc.0, r.0), r.1)
+
+-- ---- Cells no larger than `LARGEST`
+
+pub modest-parts : (a b : Cells) → Modest (a ++ b) → Modest a × Modest b
+modest-parts [] _ m = (tt, m)
+modest-parts (_ ∷ a) b m = let r = modest-parts a b m.1 in ((m.0, r.0), r.1)
+
+pub modest-join : (a b : Cells) → Modest a → Modest b → Modest (a ++ b)
+modest-join [] _ _ mb = mb
+modest-join (_ ∷ a) b ma mb = (ma.0, modest-join a b ma.1 mb)
+
+pub modest-take : (i : ℕ) (cs : Cells) → Modest cs → Modest (take i cs)
+modest-take zero _ _ = tt
+modest-take (suc _) [] _ = tt
+modest-take (suc i) (_ ∷ cs) m = (m.0, modest-take i cs m.1)
+
+pub modest-drop : (i : ℕ) (cs : Cells) → Modest cs → Modest (drop i cs)
+modest-drop zero _ m = m
+modest-drop (suc _) [] _ = tt
+modest-drop (suc i) (_ ∷ cs) m = modest-drop i cs m.1
+
+pub modest-at : (i : ℕ) (cs : Cells) → i < length cs → Modest cs
+    → 6 + length (key_of_cell cs i) + length (value_of_cell cs i) ≤ LARGEST
+modest-at _ [] lt _ = absurd (omega only lt)
+modest-at zero (_ ∷ _) _ m = m.0
+modest-at (suc i) (_ ∷ cs) lt m = modest-at i cs (omega only lt) m.1
+
+-- ---- Weight
+
+pub weight-remove : (i : ℕ) (cs : Cells) → Modest cs → weight cs ≤ weight (take i cs ++ drop (suc i) cs) + LARGEST
+weight-remove zero [] _ = omega
+weight-remove (suc _) [] _ = omega
+weight-remove zero (_ ∷ _) m = omega only m.0
+weight-remove (suc i) (_ ∷ cs) m = omega only (weight-remove i cs m.1)
+
+pub weight-insert : (i : ℕ) (cs : Cells) (x : Key × Key)
+    → weight (take i cs ++ x ∷ drop i cs) ≡ weight cs + (6 + length x.0 + length x.1)
+weight-insert zero _ _ = omega
+weight-insert (suc _) [] _ = omega
+weight-insert (suc i) (_ ∷ cs) x = omega only (weight-insert i cs x)
+
+pub take-whole : (cs : Cells) → take (length cs) cs ≡ cs
+take-whole [] = refl
+take-whole (e ∷ cs) = ap (λ r. e ∷ r) (take-whole cs)

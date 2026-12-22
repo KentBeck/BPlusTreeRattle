@@ -1,6 +1,7 @@
 pub mod Keyed
 pub mod Bytes
 pub mod Page
+pub mod Leaf
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
@@ -13,6 +14,7 @@ from RattleOwnership.References use RefValue
 pub use Rattle.core.specs.Traits.Iterator as iter
 pub use Rattle.bplustree.specs.Page as page
 pub use Rattle.bplustree.specs.Bytes as bytes
+pub use Rattle.bplustree.specs.Leaf as leaf
 from Rattle.bplustree.specs.Keyed use nat_keys
 from Rattle.bplustree.specs.Keyed use
     Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast, Ascending as KAscending, Rising as KRising, atmost_count as Katmost_count, below_count as Kbelow_count, BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as KRoutesTo, BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, zip as Kzip, find as Kfind, put as Kput, without as Kwithout, shrunk as Kshrunk, between as Kbetween, until as Kuntil, grown as Kgrown, lookup as Klookup, keys_of as Kkeys_of, leaf_node as Kleaf_node, entries_of as Kentries_of, marks_of as Kmarks_of, Coherent as KCoherent, AllCoherent as KAllCoherent, SplitCoherent as KSplitCoherent, weave as Kweave, Tag, keys_in, seps_in, sizes as Ksizes, top as Ktop, branch_node as Kbranch_node, Level as KLevel, Even as KEven, Tall as KTall, Over as KOver, Under as KUnder, Fenced as KFenced, Stays as KStays, glue as Kglue, joined as Kjoined, Narrower as KNarrower, Splits as KSplits, AllFull as KAllFull, Full as KFull, fill_at as Kfill_at, Short as KShort, Pair as KPair, Grows as KGrows, Merged as KMerged, Enough as KEnough, Near as KNear, Loses as KLoses, counts, Fits as KFits, Rung as KRung, trail as Ktrail, AllUnder as KAllUnder, CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now as Kboth_now, UnderCap as KUnderCap, cap_after as Kcap_after
