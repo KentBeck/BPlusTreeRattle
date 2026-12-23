@@ -1,0 +1,173 @@
+-- Facts about a cursor's path: the levels above its leaf, each with the separators and children it has left.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, Option, Some, [], drop, ◌+◌, length, ◌-◌, take, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.List use append-nil
+from std.Path use subst, subst⁻¹
+from Rattle.bplustree.specs.Numbers use
+    Ascending, BelongsAt, between, zip, AllUnder, AtLeast, AtMost, Below, BelowCap, CapOK, Capped, Past, Fenced, Node,
+    RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after, cap_of, entries_of, keys_of, trail, until
+from Rattle.bplustree.crate.proofs.Numbers.Branch use keys-append, atleast-lower, fenced-atleast
+from Rattle.bplustree.specs.Keyed use counts
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+
+use Rattle.bplustree.crate.proofs.CursorK as G
+
+-- What `pop` leaves, with what it popped, is what was there.
+pub pop-split : {A : Type 0} (xs : List A) (r : A) → get_elem? xs (length xs - 1) ≡ Some r → xs ≡ take (length xs - 1) xs ++ r ∷ []
+pop-split = G.pop-split nat_laws
+
+-- Dropping at least all of a list leaves nothing.
+pub drop-past : {A : Type 0} (i : ℕ) (xs : List A) → length xs ≤ i → drop i xs ≡ []
+drop-past = G.drop-past nat_laws
+
+mod _ {V : Type 0} where
+  -- A level with no children left has no separators left.
+  -- A level has as many separators as children.
+  pub rung-length : (seps : List ℕ) (cs : List (Node V)) → Rung seps cs → length seps ≡ length cs
+  rung-length = G.rung-length nat_laws
+
+  pub rung-none : (seps : List ℕ) (cs : List (Node V)) → cs ≡ [] → Rung seps cs → seps ≡ []
+  rung-none = G.rung-none nat_laws
+
+  -- ---- Pushing a level
+
+  pub trail-snoc : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V))
+      → trail (ls ++ l ∷ []) ≡ entries_of l.1 ++ trail ls
+  trail-snoc = G.trail-snoc nat_laws
+
+  pub cap-snoc : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V))
+      → cap_of c (ls ++ l ∷ []) ≡ cap_after (cap_of c ls) l.0
+  cap-snoc = G.cap-snoc nat_laws
+
+  pub capped-snoc : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V))
+      → Capped c ls → CapOK (cap_of c ls) l → Rung l.0 l.1 → Capped c (ls ++ l ∷ [])
+  capped-snoc = G.capped-snoc nat_laws
+
+  pub capped-unsnoc : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V))
+      → Capped c (ls ++ l ∷ []) → Capped c ls × CapOK (cap_of c ls) l × Rung l.0 l.1
+  capped-unsnoc = G.capped-unsnoc nat_laws
+
+  -- ---- Going down into child `j` of a branch
+
+  -- What is left of the branch after child `j` is a level.
+  pub rung-drop : (lo : ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ) → Fenced lo seps cs → j ≤ length seps
+      → Rung (drop j seps) (drop (suc j) cs)
+  rung-drop = G.rung-drop nat_laws
+
+  allunder-at : (k : ℕ) (cs : List (Node V)) (j : ℕ) (c : Node V) → AllUnder k cs → get_elem? cs j ≡ Some c
+      → Under k c
+  allunder-at _ [] _ _ _ found = absurd (grind only found)
+  allunder-at k (d ∷ _) zero c all found = let same : d ≡ c = grind found in subst (Under k) same all.0
+  allunder-at k (_ ∷ cs) (suc j) c all found = allunder-at k cs j c all.1 found
+
+  -- Child `j` is under the separator after it, if there is one, and otherwise under the cap.
+  pub cap-child : (cap : Option ℕ) (lo : ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ) (c : Node V)
+      → Fenced lo seps cs → j ≤ length seps → get_elem? cs j ≡ Some c → UnderCap cap c
+      → UnderCap (cap_after cap (drop j seps)) c
+  cap-child = G.cap-child nat_laws
+
+  pub cap-branch-child : (cap : Option ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ) (c : Node V)
+      → UnderCap cap (branch_node seps cs) → get_elem? cs j ≡ Some c → UnderCap cap c
+  cap-branch-child = G.cap-branch-child nat_laws counts
+
+  pub cap-ok : (cap : Option ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ)
+      → UnderCap cap (branch_node seps cs) → CapOK cap (drop j seps, drop (suc j) cs)
+  cap-ok = G.cap-ok nat_laws counts
+
+  -- The branch's entries are those before child `j`, which are below `key`, then the child's, then those after it,
+  -- which are at least `key`.
+  pub around-child : (lo key : ℕ) (seps : List ℕ) (cs : List (Node V)) (j : ℕ) (c : Node V)
+      → Fenced lo seps cs → RoutesTo key seps j → get_elem? cs j ≡ Some c
+      → (entries_of cs ≡ entries_of (take j cs) ++ (c.all ++ entries_of (drop (suc j) cs)))
+        × Below key (keys_of (entries_of (take j cs)))
+        × AtLeast key (keys_of (entries_of (drop (suc j) cs)))
+  around-child = G.around-child nat_laws
+
+  -- ---- Starting in a leaf
+
+  pub drop-zip : (i : ℕ) (ks : List ℕ) (vs : List V) → drop i (zip ks vs) ≡ zip (drop i ks) (drop i vs)
+  drop-zip = G.drop-zip nat_laws
+
+  pub length-zip : (ks : List ℕ) (vs : List V) → length ks ≡ length vs → length (zip ks vs) ≡ length ks
+  length-zip = G.length-zip nat_laws
+
+  -- A leaf read past its end has nothing left.
+  pub leaf-done : (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → length ks ≤ i → drop i (zip ks vs) ≡ []
+  leaf-done = G.leaf-done nat_laws
+
+  -- From where `lo` belongs in a leaf, every entry left, and every entry after the leaf, is at least `lo`.
+  pub leaf-start : (lo hi i : ℕ) (ks : List ℕ) (vs : List V) (rest : List (ℕ × V)) → length ks ≡ length vs
+      → Ascending ks → BelongsAt lo ks i → AtLeast lo (keys_of rest)
+      → between lo hi (zip ks vs ++ rest) ≡ until hi (drop i (zip ks vs) ++ rest)
+  leaf-start = G.zip-start nat_laws
+
+  -- ---- Going down into the first child of a level popped from the stack
+
+  -- What is left of the level after its first child is a level under the same cap, and the child is under the cap
+  -- that level makes.
+  pub enter-level : (cap : Option ℕ) (seps : List ℕ) (kids : List (Node V)) (c : Node V) → Rung seps kids
+      → CapOK cap (seps, kids) → get_elem? kids 0 ≡ Some c
+      → CapOK cap (drop 1 seps, drop 1 kids) × Rung (drop 1 seps) (drop 1 kids) × UnderCap (cap_after cap (drop 1 seps)) c
+        × (entries_of kids ≡ c.all ++ entries_of (drop 1 kids))
+  enter-level = G.enter-level nat_laws
+
+  pub entries-first : (cs : List (Node V)) (c : Node V) → get_elem? cs 0 ≡ Some c
+      → entries_of cs ≡ c.all ++ entries_of (drop 1 cs)
+  entries-first = G.entries-first nat_laws
+
+  pub belowcap-leaf : (cap : Option ℕ) (es : List (ℕ × V)) → UnderCap cap (leaf_node es) → BelowCap cap (keys_of es)
+  belowcap-leaf = G.belowcap-leaf nat_laws counts
+
+  -- The next entry of a leaf, when its key is below `hi`, is the first thing left in range.
+  pub leaf-next : (hi i k : ℕ) (v : V) (ks : List ℕ) (vs : List V) (rest : List (ℕ × V)) → get_elem? ks i ≡ Some k
+      → get_elem? vs i ≡ Some v → k < hi
+      → until hi (drop i (zip ks vs) ++ rest) ≡ (k, v) ∷ until hi (drop (i + 1) (zip ks vs) ++ rest)
+  leaf-next = G.zip-next nat_laws
+
+  -- At a key not below `hi`, with every key after the leaf at least `hi`, nothing is left in range.
+  pub leaf-stop : (hi i k : ℕ) (ks : List ℕ) (vs : List V) (rest : List (ℕ × V)) → Ascending ks
+      → get_elem? ks i ≡ Some k → hi ≤ k → AtLeast hi (keys_of rest) → until hi (drop i (zip ks vs) ++ rest) ≡ []
+  leaf-stop = G.zip-stop nat_laws
+
+  -- ---- Everything on the stack is past the innermost cap
+
+  past-step : (s : ℕ) (seps : List ℕ) (ls : List (List ℕ × List (Node V))) (xs : List ℕ) → AtMost s seps
+      → Capped (cap_after (Some s) seps) ls → AtLeast s xs
+      → ((t : ℕ) → Capped (Some t) ls → AtLeast t xs → Past (cap_of (Some t) ls) xs)
+      → Past (cap_of (cap_after (Some s) seps) ls) xs
+  past-step s [] _ _ _ h at ih = ih s h at
+  past-step s (t ∷ _) ls xs most h at ih = ih t h (atleast-lower s t xs at most.0)
+
+  -- Keys at least a level's cap are at least every cap inside it.
+  pub past-inner : (s : ℕ) (ls : List (List ℕ × List (Node V))) (xs : List ℕ) → Capped (Some s) ls → AtLeast s xs
+      → Past (cap_of (Some s) ls) xs
+  past-inner = G.past-inner nat_laws
+
+  pub past-join : (c : Option ℕ) (xs ys : List ℕ) → Past c xs → Past c ys → Past c (xs ++ ys)
+  past-join = G.past-join nat_laws {V = V}
+
+  level-past : (c : Option ℕ) (seps : List ℕ) (kids : List (Node V)) (ls : List (List ℕ × List (Node V)))
+      → Rung seps kids → Capped (cap_after c seps) ls → Past (cap_of (cap_after c seps) ls) (keys_of (trail ls))
+      → Past (cap_of (cap_after c seps) ls) (keys_of (trail ls ++ entries_of kids))
+  level-past c [] [] ls _ _ p = subst⁻¹ (λ r. Past (cap_of c ls) (keys_of r)) (append-nil (trail ls)) p
+  level-past _ [] (_ ∷ _) _ r _ _ = absurd r
+  level-past _ (s ∷ ss) kids ls r h p =
+    subst⁻¹ (Past (cap_of (Some s) ls)) (keys-append (trail ls) (entries_of kids))
+      (past-join (cap_of (Some s) ls) (keys_of (trail ls)) (keys_of (entries_of kids)) p
+        (past-inner s ls (keys_of (entries_of kids)) h (fenced-atleast s ss kids r)))
+
+  pub trail-past : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) → Capped c ls → Past (cap_of c ls) (keys_of (trail ls))
+  trail-past = G.trail-past nat_laws
+
+pub stop-above : (cap : Option ℕ) (k hi : ℕ) (xs : List ℕ) → BelowCap cap (k ∷ []) → hi ≤ k → Past cap xs → AtLeast hi xs
+stop-above = G.stop-above nat_laws
+
+below-at : (c : ℕ) (ks : List ℕ) (i k : ℕ) → Below c ks → get_elem? ks i ≡ Some k → k < c
+below-at _ [] _ _ _ at = absurd (grind only at)
+below-at c (x ∷ _) zero k b at = let same : x ≡ k = grind at in subst (λ y. y < c) same b.0
+below-at c (_ ∷ xs) (suc i) k b at = below-at c xs i k b.1 at
+
+pub belowcap-at : (cap : Option ℕ) (ks : List ℕ) (i k : ℕ) → BelowCap cap ks → get_elem? ks i ≡ Some k → BelowCap cap (k ∷ [])
+belowcap-at = G.belowcap-at nat_laws

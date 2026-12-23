@@ -5,7 +5,7 @@
 use crate::boxed::BoxedMap;
 use crate::fixed::{BOTH, COUNT, FixedMap, HALVE};
 use crate::{Timed, check, next, number, shuffled};
-use bplustree::BPlusTreeMap;
+use bplustree::{BPlusTreeMap, numbers};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -63,6 +63,25 @@ impl<const C: usize, const S: usize, const K: usize, const HOW: usize> Summed fo
         let mut sum: u64 = 0;
         let mut it = self.cursor(lo, hi);
         while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
+}
+
+impl Timed for numbers::BPlusTreeMap<u64> {
+    fn make() -> Self { numbers::BPlusTreeMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> { self.range(lo, hi).map(|(k, v)| (*k, *v)).collect() }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl Summed for numbers::BPlusTreeMap<u64> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        for (_, v) in self.range(lo, hi) {
             sum = sum.wrapping_add(*v);
         }
         sum
@@ -181,8 +200,13 @@ fn with_leaf<const C: usize>(leaf: u64, branch: u64, keys: &Vec<u64>, n: u64, ho
 pub fn run(n: u64, leaf: u64, branch: u64, how: &str) {
     let keys = shuffled(n);
     match leaf {
+        0 if n == 0 => {
+            check::<numbers::BPlusTreeMap<u64>>("numbers");
+            println!("numbers: agrees with BTreeMap");
+        }
         0 => {
             time::<BPlusTreeMap>("pages", &keys, n);
+            time::<numbers::BPlusTreeMap<u64>>("numbers", &keys, n);
             time::<BTreeMap<u64, u64>>("BTreeMap", &keys, n);
         }
         64 => with_leaf::<3>(leaf, branch, &keys, n, how),

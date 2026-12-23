@@ -4,7 +4,9 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Order
 pub mod Keys
 pub mod SortedK
+pub mod LookupsK
 pub mod EntriesK
+pub mod LeafK
 pub mod RangesK
 pub mod BranchK
 pub mod CursorK
@@ -26,6 +28,7 @@ pub mod Settle
 pub mod Merge
 pub mod Nodes
 pub mod Scan
+pub mod Numbers
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use elements, lengths

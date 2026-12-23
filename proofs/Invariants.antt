@@ -1,6 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+pub mod Numbers
+pub from Rattle.bplustree.crate.invariants.Numbers use
+    numbers-search, numbers-count_below, numbers-route, numbers-impl-BPlusTreeMap-V-range,
+    numbers-impl-Iterator-for-Range-a-V-next, numbers-impl-Node-V-get-size, numbers-impl-Node-V-get-size-settled,
+    numbers-Leaf-is_parametric, numbers-Branch-is_parametric, numbers-BPlusTreeMap-is_parametric,
+    numbers-Range-is_parametric
+
 from Rattle.bplustree.crate.given use
     impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-put-given, page-insert_cell-given, page-compact-given, page-remove_cell-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
 from Rattle.bplustree.contracts use Node-Value

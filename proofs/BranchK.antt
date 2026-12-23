@@ -2,23 +2,22 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, refl, take, true, ℕ, ⊤,
-    ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌,
+    ◌⊎◌
 from native.List use get_elem?, lengths, set, take-append-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
-    Fill, Keys, Tag, leaf_tag, sep_tag, seps_in, weave, Above, Ascending, AtLeast, AtMost, Below, Fenced, Narrower, Node, Over, RoutesTo, Splits,
-    StartsAbove, Stays, Under, AllUnder, Level, Even, Rising, top, Fits, AllFull, Full, Short, Pair, fill_at,
-    between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put, shrunk, sizes, without
+    Fill, Keys, Tag, leaf_tag, sep_tag, seps_in, weave, Above, Ascending, AtLeast, AtMost, Below, Fenced, Narrower,
+    Node, Over, RoutesTo, Splits, StartsAbove, Stays, Under, AllUnder, Level, Even, Rising, top, Fits, AllFull, Full,
+    Short, Pair, fill_at, between, branch_node, entries_of, find, glue, grown, keys_of, leaf_node, marks_of, put,
+    shrunk, sizes, without, Leads, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_at, drop_next
-from Rattle.bplustree.crate.proofs.Keys use
-    Laws, eqb-of-gt, eqb-of-lt, eqb-refl, eqb-sym, leb-of-le, leb-of-lt, lt-not-le, ltb-of-le, ltb-of-lt
+from Rattle.bplustree.crate.proofs.Keys use Laws
 from Rattle.bplustree.crate.proofs.EntriesK use without-absent
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
-
 
   -- ---- Keys
 
@@ -28,6 +27,11 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
   seps-append (sep_tag s ∷ xs) ys = ap (λ r. s ∷ r) (seps-append xs ys)
 
   mod _ {V : Type 0} where
+
+    pub keys-zip : (ks : List K) (vs : List V) → length ks ≡ length vs → keys_of (zip ks vs) ≡ ks
+    keys-zip [] _ _ = refl
+    keys-zip (_ ∷ _) [] lens = absurd (omega only lens)
+    keys-zip (k ∷ ks) (v ∷ vs) lens = ap (λ r. k ∷ r) (keys-zip ks vs (omega only lens))
 
     pub keys-append : (a b : List (K × V)) → keys_of (a ++ b) ≡ keys_of a ++ keys_of b
     keys-append [] _ = refl
@@ -84,6 +88,14 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
   pub above-from-atleast : (s k : K) (xs : List K) → AtLeast O s xs → O.lt k s → Above O k xs
   above-from-atleast _ _ [] _ _ = tt
   above-from-atleast s k (x ∷ xs) at lt = (L.lt-le-trans k s x lt at.0, above-from-atleast s k xs at.1 lt)
+
+  pub atleast-leads : (k x : K) (xs : List K) → AtLeast O k xs → Leads x xs → O.le k x
+  atleast-leads _ _ [] _ leads = absurd leads
+  atleast-leads k x (y ∷ ys) at leads = subst (O.le k) leads at.0
+
+  pub below-leads : (k x : K) (xs : List K) → Below O k xs → Leads x xs → O.lt x k
+  below-leads _ _ [] _ leads = absurd leads
+  below-leads k x (y ∷ ys) below leads = subst (λ z. O.lt z k) leads below.0
 
   pub above-take : (k : K) (i : ℕ) (xs : List K) → Above O k xs → Above O k (take i xs)
   above-take _ zero _ _ = tt
@@ -258,6 +270,20 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
          let below : Below O s (keys_of a ++ keys_of r) = subst (Below O s) keys (stays.1 s lt under).0 in
          (subst⁻¹ (Below O s) (keys-append a r) below,
           (floor-above s sep r some_r (below-back s (keys_of a) (keys_of r) below) over_r, tt)))
+
+    -- A leaf that splits after a change stays inside the fences, with its separator.
+    pub leaf-splits-first : (F : Fill K V) → (key sep : K) (l m a r : List (K × V)) → Stays O key (leaf_node F l) (leaf_node F m) → a ++ r ≡ m
+        → Leads sep (keys_of r) → Stays O key (leaf_node F l) (glue (leaf_node F a) sep (leaf_node F r))
+    leaf-splits-first F key sep l m a r stays parts leads =
+      let keys : keys_of m ≡ keys_of a ++ keys_of r = ap keys_of (sym parts) ∙ keys-append a r in
+      (λ b le over.
+         let at : AtLeast O b (keys_of a ++ keys_of r) = subst (AtLeast O b) keys (stays.0 b le over).0 in
+         (subst⁻¹ (AtLeast O b) (keys-append a r) at,
+          (atleast-leads b sep (keys_of r) (atleast-back b (keys_of a) (keys_of r) at) leads, tt)),
+       λ s lt under.
+         let below : Below O s (keys_of a ++ keys_of r) = subst (Below O s) keys (stays.1 s lt under).0 in
+         (subst⁻¹ (Below O s) (keys-append a r) below,
+          (L.lt-le sep s (below-leads s sep (keys_of r) (below-back s (keys_of a) (keys_of r) below) leads), tt)))
 
     -- ---- Children read in order
 
@@ -1013,6 +1039,20 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
          let below : Below O t (keys_of a ++ keys_of u) = subst (Below O t) keys under.0 in
          (subst⁻¹ (Below O t) (keys-append a u) below,
           (floor-above t s u some_u (below-back t (keys_of a) (keys_of u) below) over_u, tt)))
+
+    -- Two leaves merged and split again fit any fences that held them side by side.
+    pub leaf-resplit-first : (F : Fill K V) → (sep s : K) (l r a u : List (K × V)) → a ++ u ≡ l ++ r → Leads s (keys_of u)
+        → Narrower O (glue (leaf_node F l) sep (leaf_node F r)) (glue (leaf_node F a) s (leaf_node F u))
+    leaf-resplit-first F sep s l r a u parts leads =
+      let keys : keys_of (l ++ r) ≡ keys_of a ++ keys_of u = ap keys_of (sym parts) ∙ keys-append a u in
+      (λ b over.
+         let at : AtLeast O b (keys_of a ++ keys_of u) = subst (AtLeast O b) keys over.0 in
+         (subst⁻¹ (AtLeast O b) (keys-append a u) at,
+          (atleast-leads b s (keys_of u) (atleast-back b (keys_of a) (keys_of u) at) leads, tt)),
+       λ t under.
+         let below : Below O t (keys_of a ++ keys_of u) = subst (Below O t) keys under.0 in
+         (subst⁻¹ (Below O t) (keys-append a u) below,
+          (L.lt-le s t (below-leads t s (keys_of u) (below-back t (keys_of a) (keys_of u) below) leads), tt)))
 
     pub fits-at : (sep : K) {o o' r r' n n' : (Node K V)} {v : Option (K × (Node K V))} → o ≡ o' → r ≡ r' → n ≡ n'
         → Fits O (glue o' sep r') n' v → Fits O (glue o sep r) n v

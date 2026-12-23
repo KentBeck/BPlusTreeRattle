@@ -1,0 +1,38 @@
+-- One step of `lookup`, at a position whose key does or doesn't match.
+
+from RattleGenerated.Prelude use List, None, Some, drop, length, ℕ, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+from Rattle.bplustree.specs.Numbers use Above, Below, lookup
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+
+use Rattle.bplustree.crate.proofs.LookupsK as G
+
+mod _ {V : Type 0} where
+
+  pub lookup-hit : (ks : List ℕ) (vs : List V) (i k : ℕ) (v : V) (key : ℕ)
+      → get_elem? ks i ≡ Some k → get_elem? vs i ≡ Some v → k ≡ key
+      → lookup (drop i ks) (drop i vs) key ≡ Some v
+  lookup-hit ks vs i k v key at_k at_v same = G.lookup-hit nat_laws ks vs i k v key at_k at_v (grind only same)
+
+  pub lookup-miss : (ks : List ℕ) (vs : List V) (i k key : ℕ)
+      → length ks ≡ length vs → get_elem? ks i ≡ Some k → k ≢ key
+      → lookup (drop i ks) (drop i vs) key ≡ lookup (drop (i + 1) ks) (drop (i + 1) vs) key
+  lookup-miss ks vs i k key lengths at_k differ = G.lookup-miss nat_laws ks vs i k key lengths at_k (grind only differ)
+
+  -- Looking past keys that are all smaller.
+  pub lookup-past-below : (key : ℕ) (xs : List ℕ) (us : List V) (ys : List ℕ) (ws : List V) → Below key xs → length xs ≡ length us
+      → lookup (xs ++ ys) (us ++ ws) key ≡ lookup ys ws key
+  lookup-past-below = G.lookup-past-below nat_laws
+
+  -- No key is found among larger keys.
+  pub lookup-above : (key : ℕ) (ys : List ℕ) (ws : List V) → Above key ys → lookup ys ws key ≡ None
+  lookup-above = G.lookup-above nat_laws
+
+  -- A key put after smaller keys is found.
+  pub lookup-put-same : (key : ℕ) (v : V) (xs : List ℕ) (us : List V) (ys : List ℕ) (ws : List V) → Below key xs → length xs ≡ length us
+      → lookup (xs ++ key ∷ ys) (us ++ v ∷ ws) key ≡ Some v
+  lookup-put-same = G.lookup-put-same nat_laws
+
+  -- Nothing is found past the end.
+  pub lookup-past-end : (key i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≤ i → lookup (drop i ks) (drop i vs) key ≡ None
+  lookup-past-end = G.lookup-past-end nat_laws

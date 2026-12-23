@@ -1,0 +1,62 @@
+-- What insert does to one leaf's parallel lists of keys and values.
+
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use List, None, Some, drop, length, take, ℕ, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use get_elem?, set
+from Rattle.bplustree.specs.Numbers use Above, Ascending, Below, StartsAtLeast, lookup, put, without, zip
+from Rattle.bplustree.crate.proofs.Keys use eqb-refl, nat_laws
+
+use Rattle.bplustree.crate.proofs.LeafK as G
+
+pub split : {A : Type 0} (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → xs ≡ take i xs ++ x ∷ drop (suc i) xs
+split = G.split
+
+pub set-split : {A : Type 0} (vs : List A) (i : ℕ) (v w : A) → get_elem? vs i ≡ Some v
+    → set vs i w ≡ take i vs ++ w ∷ drop (suc i) vs
+set-split = G.set-split
+
+pub same-take-length : {A B : Type 0} (ks : List A) (vs : List B) (i : ℕ) → length ks ≡ length vs → length (take i ks) ≡ length (take i vs)
+same-take-length = G.same-take-length
+
+pub above-from : (key i : ℕ) (ks : List ℕ) → Ascending ks → StartsAtLeast key (drop i ks)
+    → ((x : ℕ) → get_elem? ks i ≡ Some x → x ≢ key) → Above key (drop i ks)
+above-from key i ks asc starts differs = G.above-from nat_laws key i ks asc starts λ x at. grind only (differs x at)
+
+mod _ {V : Type 0} where
+
+  -- The key was there, at `i`, with value `v`.
+  pub hit-was : (key : ℕ) (v : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v → lookup ks vs key ≡ Some v
+  hit-was key v i ks vs same below at_k at_v = G.hit-was nat_laws key v i key ks vs same below at_k (eqb-refl nat_laws key) at_v
+
+  -- The key wasn't there: every key before `i` is smaller, and every key from `i` on is larger.
+  pub miss-was : (key i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → Above key (drop i ks) → lookup ks vs key ≡ None
+  miss-was = G.miss-was nat_laws
+
+pub miss-ascending : (key i : ℕ) (ks : List ℕ) → Ascending ks → Below key (take i ks)
+    → Above key (drop i ks) → Ascending (take i ks ++ key ∷ drop i ks)
+miss-ascending = G.miss-ascending nat_laws
+
+mod _ {V : Type 0} where
+
+  -- What insert does to the entries, when the key is at `i` already.
+  pub hit-put : (key : ℕ) (v w : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v → zip ks (set vs i w) ≡ put key w (zip ks vs)
+  hit-put key v w i ks vs same below at_k at_v = G.hit-put nat_laws key v w i key ks vs same below at_k (eqb-refl nat_laws key) at_v
+
+  -- What insert does to the entries, when the key is new and belongs at `i`.
+  pub miss-put : (key : ℕ) (w : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → Above key (drop i ks)
+      → zip (take i ks ++ key ∷ drop i ks) (take i vs ++ w ∷ drop i vs) ≡ put key w (zip ks vs)
+  miss-put = G.miss-put nat_laws
+
+  -- What remove does to the entries, when the key is at `i`.
+  pub hit-without : (key : ℕ) (v : V) (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≡ length vs → Below key (take i ks)
+      → get_elem? ks i ≡ Some key → get_elem? vs i ≡ Some v
+      → zip (take i ks ++ drop (i + 1) ks) (take i vs ++ drop (i + 1) vs) ≡ without key (zip ks vs)
+  hit-without key v i ks vs same below at_k at_v = G.hit-without nat_laws key v i key ks vs same below at_k (eqb-refl nat_laws key) at_v
+
+pub hit-ascending : (key i : ℕ) (ks : List ℕ) → Ascending ks → get_elem? ks i ≡ Some key
+    → Ascending (take i ks ++ drop (i + 1) ks)
+hit-ascending = G.hit-ascending nat_laws

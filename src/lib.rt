@@ -1,10 +1,11 @@
-//! A B+ tree map from byte strings to byte strings.
+//! A B+ tree map from byte strings to byte strings. The one in `numbers` goes from `u64` keys to values of any type.
 //!
 //! A leaf is one page of bytes. A branch keeps its separators in one page too, and its children in a `Vec`. A node splits when it is too full, and its parent takes the new half. A root that splits gets a new root.
 
 #![targets("x86_64-linux")]
 
 mod leaf;
+pub mod numbers;
 mod page;
 mod seps;
 

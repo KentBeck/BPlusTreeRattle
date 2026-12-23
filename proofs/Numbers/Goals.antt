@@ -1,0 +1,1861 @@
+-- The other goals of the map from `u64` keys: its leaves, its branches, and its range.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Goals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, suc
+from RattleGenerated.Prelude use
+    List, None, Some, ◌≡◌, ◌≤◌, [], drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≢◌, ◌++◌, cond, leb, ltb, refl
+from native.List use elements, get_elem?, lengths, set, take-append-drop, drop_of_length-le, drop-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_front, at_set_other, at_set_same, at_take, take_next, at_bound, at_drop, take_at
+from Rattle.bplustree.specs.Numbers use
+    BelowCap, Capped, Node, UnderCap, cap_after, cap_of, trail, AtLeast, between, Ascending, Below, zip, keys_of,
+    until, AllCoherent, Coherent, Near, Full, Short, Merged, Fits, Narrower, Over, Under, glue, Even, Tall, top,
+    RoutesTo, BelongsAt, atmost_count, below_count, Fenced, Splits, Stays, branch_node, entries_of, joined, leaf_node,
+    put, without
+from Rattle.bplustree.crate.proofs.Numbers.Branch use
+    keys-append, atleast-join, ascending-below-at, ascending-take, keys-zip, between-below, branch-narrower,
+    branch-over, branch-under, entries-take-drop, fenced-allover, fenced-drop, fenced-left, fenced-lower, fenced-seps,
+    fenced-take, stays-narrower, fenced-rising, allfull-full, full-allfull, allfull-take, allfull-drop,
+    allfull-append, fill-at, short-of, full-merge, full-merge-split, pair-right, pair-left, short-full, full-one,
+    entries-single, around, set-middle, insert-next, insert-at, fenced-pair, entries-merge, entries-merge-split,
+    fenced-merge, fenced-merge-split, even-merge, even-merge-split, narrower-merge, narrower-merge-split, level-at,
+    leaf-resplit, fenced-join, fenced-raise, even-append, merged-narrower, over-branch, under-branch, entries-append,
+    ascending-append, top-take, even-set, even-level, level-even, level-take, level-drop, top-level, atleast-zero,
+    branch-stays-set, between-append, entries-set, entries-set-length, fenced-find, fenced-length, fenced-set,
+    fenced-without, find-some-length, leaf-splits, shrunk-swap, size-at, splits-at, stays-at, stays-put, stays-without
+from Rattle.bplustree.crate.proofs.Numbers.Cursor use
+    leaf-stop, belowcap-at, stop-above, trail-past, leaf-next, belowcap-leaf, entries-first, enter-level, rung-length,
+    leaf-start, leaf-done, pop-split, rung-none, capped-unsnoc, around-child, cap-branch-child, cap-child, cap-ok,
+    cap-snoc, capped-snoc, rung-drop, trail-snoc
+from Rattle.bplustree.crate.needs use
+    numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent-goal,
+    numbers-impl-Branch-V-merge-returns-clause-coherent-goal,
+    numbers-impl-Branch-V-remove-returns-clause-coherent-goal, numbers-split_branch-returns-clause-coherent-goal,
+    numbers-merge_children-returns-clause-coherent-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-returns-in-None-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-index-requires-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-loop-node-init-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-loop-node-preserved-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal,
+    numbers-impl-BPlusTreeMap-V-range-loop-node-init-goal, numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf-goal,
+    numbers-impl-BPlusTreeMap-V-range-route-j-requires-goal,
+    numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires-goal,
+    numbers-impl-BPlusTreeMap-V-range-in_bounds-value-goal,
+    numbers-impl-BPlusTreeMap-V-range-loop-node-preserved-goal, numbers-search-loop-i-preserved-goal,
+    numbers-search-returns-goal, numbers-impl-Leaf-V-insert-invariant_of-self-2-goal,
+    numbers-impl-Leaf-V-len-returns-goal, numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-was-goal,
+    numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts-goal,
+    numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-grows-goal,
+    numbers-impl-Leaf-V-insert-returns-clause-was-goal, numbers-impl-Leaf-V-insert-returns-clause-puts-goal,
+    numbers-impl-Leaf-V-insert-returns-clause-grows-goal, numbers-impl-Leaf-V-remove-invariant_of-self-goal,
+    numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-was-goal,
+    numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-takes-goal,
+    numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-shrinks-goal,
+    numbers-impl-Leaf-V-remove-returns-clause-was-goal, numbers-impl-Leaf-V-remove-returns-clause-takes-goal,
+    numbers-impl-Leaf-V-split-invariant_of-result-goal, numbers-impl-Leaf-V-split-invariant_of-self-goal,
+    numbers-impl-Leaf-V-split-returns-clause-parts-goal, numbers-impl-Leaf-V-split-returns-clause-below-goal,
+    numbers-impl-Leaf-V-split-returns-clause-above-goal, numbers-impl-Node-V-get-in_bounds-value-goal,
+    numbers-impl-Node-V-get-get-in-Branch-smaller-goal, numbers-impl-Node-V-get-returns-goal,
+    numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays-goal,
+    numbers-impl-Node-V-insert-returns-clause-stays-goal, numbers-impl-Node-V-remove-returns-clause-stays-goal,
+    numbers-new_root-invariant_of-result-goal, numbers-new_root-returns-goal,
+    numbers-split_branch-invariant_of-result-goal, numbers-split_branch-returns-clause-fenced-goal,
+    numbers-split_branch-returns-clause-parts-goal, numbers-split_branch-returns-clause-narrower-goal,
+    numbers-split_branch-returns-clause-fence-goal, numbers-split_branch-returns-clause-even-goal,
+    numbers-split_branch-returns-clause-tall-goal, numbers-impl-Leaf-V-merge-invariant_of-self-goal,
+    numbers-impl-Leaf-V-merge-returns-goal, numbers-impl-Branch-V-merge-invariant_of-self-goal,
+    numbers-impl-Branch-V-merge-returns-clause-all-goal, numbers-impl-Branch-V-merge-returns-clause-narrower-goal,
+    numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits-goal,
+    numbers-merge_children-merge_nodes-split-requires-goal, numbers-merge_children-returns-clause-fenced-goal,
+    numbers-merge_children-returns-clause-even-goal, numbers-merge_children-returns-clause-all-goal,
+    numbers-merge_children-returns-clause-narrower-goal, numbers-lift-returns-goal,
+    numbers-impl-Leaf-V-split-returns-clause-halves-goal, numbers-impl-Leaf-V-get-count_below-i-requires-goal,
+    numbers-impl-Leaf-V-get-returns-then-deref-key-goal, numbers-impl-Leaf-V-get-returns-goal,
+    numbers-impl-Node-V-get-route-j-requires-goal, numbers-impl-Branch-V-remove-route-j-requires-goal,
+    numbers-route-loop-i-preserved-goal, numbers-route-returns-goal, numbers-count_below-loop-i-preserved-goal,
+    numbers-count_below-returns-goal, numbers-split_branch-returns-clause-full-goal,
+    numbers-merge_children-returns-clause-full-goal, numbers-impl-Branch-V-remove-in_bounds-value-goal,
+    numbers-impl-Branch-V-remove-rebalance-requires-goal, numbers-impl-Branch-V-remove-returns-clause-was-goal,
+    numbers-impl-Branch-V-remove-returns-clause-takes-goal, numbers-impl-Branch-V-remove-returns-clause-shrinks-goal,
+    numbers-impl-Branch-V-remove-returns-clause-stays-goal, numbers-rebalance-returns-clause-full-goal,
+    numbers-rebalance-in_bounds-value-goal, numbers-rebalance-merge_children-requires-goal,
+    numbers-rebalance-merge_children-then-j-gt0-requires-goal,
+    numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-fills-goal,
+    numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-fills-goal,
+    numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-coherent-goal,
+    numbers-impl-Branch-V-insert-returns-clause-coherent-goal
+from Rattle.bplustree.crate.proofs.Numbers.Ranges use atleast-from
+from Rattle.bplustree.crate.proofs.Numbers.Leaf use
+    above-from, hit-ascending, hit-put, hit-was, hit-without, miss-ascending, miss-put, miss-was
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use
+    ascending-drop, below-snoc, starts-at, starts-at-end, ascending-rising, routes-count, belongs-count,
+    atmost-count-snoc, below-count-snoc
+from Rattle.bplustree.crate.proofs.Numbers.Entries use find-zip, without-absent, zip-length, zip-append
+from Rattle.bplustree.specs.Keyed use seps_in, counts
+from Rattle.bplustree.crate.proofs.CoherenceK use
+    allcoherent-at, allcoherent-set, allcoherent-take, allcoherent-drop, allcoherent-append, append-allcoherent,
+    splitcoherent-some
+from Rattle.bplustree.crate.proofs.WalkK use coherent-branch
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+from Rattle.bplustree.crate.proofs.Fill use counts-laws, near-two
+
+ruleset default_tactic = (auto, elements, lengths, at_front, at_back, at_take, at_set_same, at_set_other)
+
+pub numbers-search-loop-i-preserved {𝓁} : numbers-search-loop-i-preserved-goal {𝓁}
+numbers-search-loop-i-preserved known =
+  let keys = known.args.keys.now in
+  let at_k : get_elem? keys known.loop-i.i ≡ Some known.element-value.value =
+        grind (known.deref.ensures.value, known.element-value.is) in
+  let grown : Below known.args.key (take (known.loop-i.i + 1) keys) =
+        subst⁻¹ (Below known.args.key) (take_next keys known.loop-i.i at_k)
+          (below-snoc known.args.key known.element-value.value (take known.loop-i.i keys)
+            known.loop-i.invariant.1 known.if-deref-key.is) in
+  (grind (known.i.is, known.if-i-len.is, known.len.ensures.value, known.loop-i.invariant.0),
+   subst (λ n. Below known.args.key (take n keys)) (sym known.i.is) grown)
+
+pub numbers-search-returns {𝓁} : numbers-search-returns-goal {𝓁}
+numbers-search-returns known =
+  let keys = known.args.keys.now in
+  (known.loop-i.invariant.0, known.loop-i.invariant.1, elim known.not-then-i-len.branch [
+    | inl way ↦ starts-at-end known.args.key known.loop-i.i keys
+        (grind (way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ starts-at known.args.key known.loop-i.i way.element-value.value keys
+        (grind (way.deref.ensures.value, way.element-value.is)) way.if-deref-key.is
+  ])
+
+-- insert, when the key is new.
+
+pub numbers-impl-Leaf-V-insert-invariant_of-self-2 {𝓁} : numbers-impl-Leaf-V-insert-invariant_of-self-2-goal {𝓁}
+numbers-impl-Leaf-V-insert-invariant_of-self-2 _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-deref-key.is
+        (grind (found, same, way.deref.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  record {
+    same_length = grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value,
+        known.invariant_of-self.same_length);
+    ascending = subst⁻¹ Ascending known.insert.ensures.value
+        (miss-ascending key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.1 above);
+  }
+
+pub numbers-impl-Leaf-V-insert-returns-clause-was {𝓁} : numbers-impl-Leaf-V-insert-returns-clause-was-goal {𝓁}
+numbers-impl-Leaf-V-insert-returns-clause-was _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-deref-key.is
+        (grind (found, same, way.deref.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above,
+    find-zip it.keys it.values key, it.is)
+
+pub numbers-impl-Leaf-V-insert-returns-clause-puts {𝓁} : numbers-impl-Leaf-V-insert-returns-clause-puts-goal {𝓁}
+numbers-impl-Leaf-V-insert-returns-clause-puts _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-deref-key.is
+        (grind (found, same, way.deref.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  let put = miss-put key known.args.value i it.keys it.values known.invariant_of-self.same_length
+        known.search-i.ensures.value.1 above in
+  grind (put, it.is, known.end-self, known.insert.ensures.value, known.insert-2.ensures.value)
+
+pub numbers-impl-Leaf-V-insert-returns-clause-grows {𝓁} : numbers-impl-Leaf-V-insert-returns-clause-grows-goal {𝓁}
+numbers-impl-Leaf-V-insert-returns-clause-grows _ known =
+  let it = known.fields_of-self in
+  let same = known.invariant_of-self.same_length in
+  let new_same : length known.borrow-insert.new ≡ length known.borrow-insert-2.new =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, same) in
+  let grew : length known.borrow-insert.new ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  grind (zip-length known.borrow-insert.new known.borrow-insert-2.new new_same, zip-length it.keys it.values same,
+    grew, it.is, known.end-self)
+
+-- insert, when the key is there already.
+
+pub numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-was {𝓁}
+    : numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-was-goal {𝓁}
+numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-was _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
+        grind (known.replace-old.ensures.value, known.element-value-2.is) in
+  let was = hit-was known.args.key known.element-value-2.value i it.keys it.values
+        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
+  grind (was, find-zip it.keys it.values known.args.key, it.is, known.replace-old.ensures.value)
+
+pub numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts {𝓁}
+    : numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts-goal {𝓁}
+numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
+        grind (known.replace-old.ensures.value, known.element-value-2.is) in
+  let values : known.borrow-deref_mut.new ≡ set it.values i known.args.value =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.replace-old.ensures.unnamed-2) in
+  let put = hit-put known.args.key known.element-value-2.value known.args.value i it.keys it.values
+        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
+  grind (put, values, it.is, known.end-self)
+
+pub numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-grows {𝓁}
+    : numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-grows-goal {𝓁}
+numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-grows _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let same = known.invariant_of-self.same_length in
+  let values : known.borrow-deref_mut.new ≡ set it.values i known.args.value =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.replace-old.ensures.unnamed-2) in
+  let new_same : length it.keys ≡ length known.borrow-deref_mut.new = grind (lengths, values, same) in
+  grind (zip-length it.keys known.borrow-deref_mut.new new_same, zip-length it.keys it.values same, it.is,
+    known.end-self)
+
+-- get, after the loop, and len.
+
+pub numbers-impl-Leaf-V-len-returns {𝓁} : numbers-impl-Leaf-V-len-returns-goal {𝓁}
+numbers-impl-Leaf-V-len-returns _ known =
+  let it = known.fields_of-self in
+  grind (zip-length it.keys it.values known.invariant_of-self.same_length, it.is, known.len.ensures.value)
+
+-- remove, when the key is there.
+
+pub numbers-impl-Leaf-V-remove-invariant_of-self {𝓁} : numbers-impl-Leaf-V-remove-invariant_of-self-goal {𝓁}
+numbers-impl-Leaf-V-remove-invariant_of-self _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  record {
+    same_length = omega only (known.remove.ensures.len, known.remove-then-deref-key.ensures.len,
+        known.invariant_of-self.same_length);
+    ascending = subst⁻¹ Ascending known.remove.ensures.rest
+        (hit-ascending known.args.key i it.keys known.invariant_of-self.ascending at_k);
+  }
+
+pub numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-was {𝓁}
+    : numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-was-goal {𝓁}
+numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-was _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  let was = hit-was known.args.key known.remove-then-deref-key.result i it.keys it.values
+        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k
+        known.remove-then-deref-key.ensures.value in
+  grind (was, find-zip it.keys it.values known.args.key, it.is)
+
+pub numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-takes {𝓁}
+    : numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-takes-goal {𝓁}
+numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-takes _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  let taken = hit-without known.args.key known.remove-then-deref-key.result i it.keys it.values
+        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k
+        known.remove-then-deref-key.ensures.value in
+  grind (taken, known.remove.ensures.rest, known.remove-then-deref-key.ensures.rest, it.is, known.end-self)
+
+pub numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-shrinks {𝓁}
+    : numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-shrinks-goal {𝓁}
+numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-shrinks _ known =
+  let it = known.fields_of-self in
+  let same = known.invariant_of-self.same_length in
+  let new_same : length known.borrow-remove.new ≡ length known.borrow-remove-then-deref-key.new =
+        omega only (known.remove.ensures.len, known.remove-then-deref-key.ensures.len, same) in
+  grind (zip-length known.borrow-remove.new known.borrow-remove-then-deref-key.new new_same,
+    zip-length it.keys it.values same, known.remove.ensures.len, it.is, known.end-self)
+
+-- remove, when the key isn't there.
+
+pub numbers-impl-Leaf-V-remove-returns-clause-was {𝓁} : numbers-impl-Leaf-V-remove-returns-clause-was-goal {𝓁}
+numbers-impl-Leaf-V-remove-returns-clause-was _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-deref-key.is
+        (grind (found, same, way.deref.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above,
+    find-zip it.keys it.values key, it.is)
+
+pub numbers-impl-Leaf-V-remove-returns-clause-takes {𝓁} : numbers-impl-Leaf-V-remove-returns-clause-takes-goal {𝓁}
+numbers-impl-Leaf-V-remove-returns-clause-takes _ known =
+  let it = known.fields_of-self in
+  let i = known.search-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-deref-key.is
+        (grind (found, same, way.deref.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  let none = miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above in
+  let absent = without-absent key (zip it.keys it.values) (find-zip it.keys it.values key ∙ none) in
+  grind (absent, it.is, known.end-self)
+
+-- range.
+
+-- route
+
+-- split
+
+pub numbers-impl-Leaf-V-split-invariant_of-result {𝓁} : numbers-impl-Leaf-V-split-invariant_of-result-goal {𝓁}
+numbers-impl-Leaf-V-split-invariant_of-result _ known =
+  let it = known.fields_of-self in
+  record {
+    same_length = grind (lengths, known.split_off-keys.ensures.rest, known.split_off-values.ensures.rest,
+      known.invariant_of-self.same_length);
+    ascending = subst⁻¹ Ascending known.split_off-keys.ensures.rest
+      (ascending-drop known.half.result it.keys known.invariant_of-self.ascending);
+  }
+
+pub numbers-impl-Leaf-V-split-invariant_of-self {𝓁} : numbers-impl-Leaf-V-split-invariant_of-self-goal {𝓁}
+numbers-impl-Leaf-V-split-invariant_of-self _ known =
+  let it = known.fields_of-self in
+  record {
+    same_length = grind (known.split_off-keys.ensures.keeps, known.split_off-values.ensures.keeps);
+    ascending = subst⁻¹ Ascending known.split_off-keys.ensures.front
+      (ascending-take known.half.result it.keys known.invariant_of-self.ascending);
+  }
+
+pub numbers-impl-Leaf-V-split-returns-clause-parts {𝓁} : numbers-impl-Leaf-V-split-returns-clause-parts-goal {𝓁}
+numbers-impl-Leaf-V-split-returns-clause-parts _ known =
+  let it = known.fields_of-self in
+  let h = known.half.result in
+  let lens : length (take h it.keys) ≡ length (take h it.values) =
+        grind (lengths, known.invariant_of-self.same_length) in
+  let whole : zip (take h it.keys) (take h it.values) ++ zip (drop h it.keys) (drop h it.values) ≡ zip it.keys it.values =
+        sym (zip-append (take h it.keys) (take h it.values) (drop h it.keys) (drop h it.values) lens)
+        ∙ grind (take-append-drop h it.keys, take-append-drop h it.values) in
+  grind (whole, known.end-self, it.is, known.split_off-keys.ensures.front, known.split_off-values.ensures.front,
+    known.split_off-keys.ensures.rest, known.split_off-values.ensures.rest)
+
+pub numbers-impl-Leaf-V-split-returns-clause-below {𝓁} : numbers-impl-Leaf-V-split-returns-clause-below-goal {𝓁}
+numbers-impl-Leaf-V-split-returns-clause-below _ known =
+  let it = known.fields_of-self in
+  let h = known.half.result in
+  let first = known.element-value.value in
+  let found : get_elem? it.keys h ≡ Some first =
+        grind (known.deref-first.ensures.value, known.element-value.is, known.split_off-keys.ensures.rest,
+          at_drop it.keys h) in
+  let lens : length (take h it.keys) ≡ length (take h it.values) =
+        grind (lengths, known.invariant_of-self.same_length) in
+  let keys : keys_of known.args.self.new ≡ take h it.keys =
+        ap keys_of (grind (known.end-self, known.split_off-keys.ensures.front, known.split_off-values.ensures.front))
+        ∙ keys-zip (take h it.keys) (take h it.values) lens in
+  subst⁻¹ (Below first) keys (ascending-below-at h first it.keys known.invariant_of-self.ascending found)
+
+pub numbers-impl-Leaf-V-split-returns-clause-above {𝓁} : numbers-impl-Leaf-V-split-returns-clause-above-goal {𝓁}
+numbers-impl-Leaf-V-split-returns-clause-above _ known =
+  let it = known.fields_of-self in
+  let h = known.half.result in
+  let first = known.element-value.value in
+  let found : get_elem? it.keys h ≡ Some first =
+        grind (known.deref-first.ensures.value, known.element-value.is, known.split_off-keys.ensures.rest,
+          at_drop it.keys h) in
+  let lens : length (drop h it.keys) ≡ length (drop h it.values) =
+        grind (lengths, known.invariant_of-self.same_length) in
+  let keys : keys_of (zip known.split_off-keys.result known.split_off-values.result) ≡ drop h it.keys =
+        grind (known.split_off-keys.ensures.rest, known.split_off-values.ensures.rest,
+          keys-zip (drop h it.keys) (drop h it.values) lens) in
+  subst⁻¹ (AtLeast first) keys
+    (atleast-from first (drop h it.keys) (ascending-drop h it.keys known.invariant_of-self.ascending)
+      (starts-at first h first it.keys found (omega)))
+
+-- A node: a leaf, or a branch that sends each key to one child.
+
+pub numbers-impl-Node-V-get-in_bounds-value {𝓁} : numbers-impl-Node-V-get-in_bounds-value-goal {𝓁}
+numbers-impl-Node-V-get-in_bounds-value _ known =
+  let it = known.fields_of-branch in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
+    known.deref.ensures.value)
+
+pub numbers-impl-Node-V-get-get-in-Branch-smaller {𝓁} : numbers-impl-Node-V-get-get-in-Branch-smaller-goal {𝓁}
+numbers-impl-Node-V-get-get-in-Branch-smaller _ known = λ _.
+  let it = known.fields_of-branch in
+  let found : get_elem? it.children known.route-j.result ≡ Some known.element-value.value =
+        grind (known.deref.ensures.value, known.element-value.is) in
+  grind (size-at it.children known.route-j.result known.element-value.value found, known.in-Branch.is, it.is)
+
+pub numbers-impl-Node-V-get-returns {𝓁} : numbers-impl-Node-V-get-returns-goal {𝓁}
+numbers-impl-Node-V-get-returns _ known = elim known.match-self.branch [
+  | inl way ↦ grind (way.get.ensures.value, way.value-is, way.in-Leaf.is)
+  | inr way ↦
+      let it = way.fields_of-branch in
+      let found : get_elem? it.children way.route-j.result ≡ Some way.element-value.value =
+            grind (way.deref.ensures.value, way.element-value.is) in
+      grind (way.get-in-Branch.ensures.value, way.value-is, way.in-Branch.is, it.is,
+        fenced-find 0 known.args.key it.seps it.children way.route-j.result way.element-value.value
+          way.invariant_of-branch.fenced way.route-j.ensures.value found)
+]
+
+pub numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays {𝓁} : numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays-goal {𝓁}
+numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays _ known =
+  let key = known.args.key in
+  let l = known.in-Leaf.field-0 in
+  let m = known.borrow-insert.new in
+  let a = known.borrow-leaf.new in
+  let sep = known.split-sep.result.0 in
+  let r = known.split-sep.result.1 in
+  let stays : Stays key (leaf_node l) (leaf_node m) =
+        subst⁻¹ (λ y. Stays key (leaf_node l) (leaf_node y)) known.insert-was.ensures.puts
+          (stays-put key known.args.value l) in
+  let done : Splits key (leaf_node l) (leaf_node a) (Some (sep, leaf_node r)) =
+        (leaf-splits key sep l m a r stays known.split-sep.ensures.parts known.split-sep.ensures.first,
+         (known.split-sep.ensures.below, tt), (known.split-sep.ensures.above, tt)) in
+  splits-at key {v = Some (sep, leaf_node r)} known.in-Leaf.is known.end-self done
+
+pub numbers-impl-Node-V-insert-returns-clause-stays {𝓁} : numbers-impl-Node-V-insert-returns-clause-stays-goal {𝓁}
+numbers-impl-Node-V-insert-returns-clause-stays _ known =
+  let key = known.args.key in
+  elim known.match-self.branch [
+    | inl way ↦
+        let l = way.in-Leaf.field-0 in
+        let m = way.borrow-insert.new in
+        let stays : Stays key (leaf_node l) (leaf_node m) =
+              subst⁻¹ (λ y. Stays key (leaf_node l) (leaf_node y)) way.insert-was.ensures.puts
+                (stays-put key known.args.value l) in
+        let new : known.args.self.new ≡ leaf_node m = grind (known.end-self, way.self-is, way.end-leaf) in
+        subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) way.value-is
+          (stays-at key way.in-Leaf.is new stays)
+    | inr way ↦
+        subst⁻¹ (λ v. Splits key known.args.self.old known.args.self.new v.1) way.value-is
+          (splits-at key way.in-Branch.is (known.end-self ∙ way.self-is) way.insert.ensures.stays)
+  ]
+
+pub numbers-impl-Node-V-remove-returns-clause-stays {𝓁} : numbers-impl-Node-V-remove-returns-clause-stays-goal {𝓁}
+numbers-impl-Node-V-remove-returns-clause-stays _ known =
+  let key = known.args.key in
+  elim known.match-self.branch [
+    | inl way ↦
+        let l = way.in-Leaf.field-0 in
+        let new : known.args.self.new ≡ leaf_node (without key l) =
+              grind (known.end-self, way.self-is, way.remove.ensures.takes) in
+        stays-at key way.in-Leaf.is new (stays-without key l)
+    | inr way ↦ stays-at key way.in-Branch.is (known.end-self ∙ way.self-is) way.remove-in-Branch.ensures.stays
+  ]
+
+-- A branch's insert and remove go to one child.
+
+-- A new root over two halves.
+
+pub numbers-new_root-invariant_of-result {𝓁} : numbers-new_root-invariant_of-result-goal {𝓁}
+numbers-new_root-invariant_of-result _ known =
+  let left = known.args.left in
+  let right = known.args.right in
+  let sep = known.args.sep in
+  let seps : known.borrow-push.new ≡ sep ∷ [] = grind (known.push.ensures.value, known.new-seps.ensures.value) in
+  let children : known.borrow-push-3.new ≡ left ∷ right ∷ [] =
+        grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value) in
+  let fenced : Fenced 0 (sep ∷ []) (left ∷ right ∷ []) =
+        (omega, (atleast-zero (keys_of left.all), atleast-zero (seps_in left.walk)), known.requires.0, (known.requires.1, refl)) in
+  record {
+    fenced = subst⁻¹ (λ ss. Fenced 0 ss known.borrow-push-3.new) seps (subst⁻¹ (Fenced 0 (sep ∷ [])) children fenced);
+    even = subst⁻¹ Even children (known.requires.2, tt);
+    full = subst⁻¹ Full children (known.requires.3, (known.requires.4, tt));
+    coherent = subst⁻¹ AllCoherent children (known.requires.5, (known.requires.6, tt));
+  }
+
+pub numbers-new_root-returns {𝓁} : numbers-new_root-returns-goal {𝓁}
+numbers-new_root-returns _ known =
+  grind (known.push-3.ensures.value, known.push-2.ensures.value, known.new-children.ensures.value, append-nil)
+
+-- A branch that grows too full splits.
+
+-- split_branch
+
+pub numbers-split_branch-invariant_of-result {𝓁} : numbers-split_branch-invariant_of-result-goal {𝓁}
+numbers-split_branch-invariant_of-result _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  let fd = fenced-drop 0 S L h sep f found in
+  record {
+    fenced = subst⁻¹ (λ ss. Fenced 0 ss known.split_off-upper_children.result) upper_seps
+      (subst⁻¹ (Fenced 0 (drop (suc h) S)) upper_children (fenced-lower sep 0 (drop (suc h) S) (drop (suc h) L) fd omega));
+    even = subst⁻¹ Even upper_children
+      (level-even (top L) (drop (suc h) L) (level-drop (top L) (suc h) L (even-level L known.requires.2)));
+    full = subst⁻¹ Full upper_children
+      (allfull-full (drop (suc h) L)
+        (allfull-drop (suc h) L (full-allfull L known.requires.3 (grind (fenced-length 0 S L f, known.requires.0)))));
+    coherent = subst⁻¹ AllCoherent upper_children (allcoherent-drop (suc h) L known.requires.4);
+  }
+
+pub numbers-split_branch-returns-clause-fenced {𝓁} : numbers-split_branch-returns-clause-fenced-goal {𝓁}
+numbers-split_branch-returns-clause-fenced _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  let fd = fenced-drop 0 S L h sep f found in
+  subst⁻¹ (λ ss. Fenced 0 ss known.args.children.new) seps_new
+    (subst⁻¹ (Fenced 0 (take h S)) children_new (fenced-take 0 S L h f below))
+
+pub numbers-split_branch-returns-clause-parts {𝓁} : numbers-split_branch-returns-clause-parts-goal {𝓁}
+numbers-split_branch-returns-clause-parts _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  let fd = fenced-drop 0 S L h sep f found in
+  grind (children_new, upper_children, entries-take-drop (suc h) L)
+
+pub numbers-split_branch-returns-clause-narrower {𝓁} : numbers-split_branch-returns-clause-narrower-goal {𝓁}
+numbers-split_branch-returns-clause-narrower _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  let fd = fenced-drop 0 S L h sep f found in
+  let ns = known.args.seps.new in
+  let nc = known.args.children.new in
+  let us = known.split_off-upper_seps.result in
+  let uc = known.split_off-upper_children.result in
+  subst⁻¹ (λ a. Narrower (branch_node S L) (glue (branch_node a nc) sep (branch_node us uc))) seps_new
+    (subst⁻¹ (λ a. Narrower (branch_node S L) (glue (branch_node (take h S) a) sep (branch_node us uc))) children_new
+      (subst⁻¹ (λ a. Narrower (branch_node S L) (glue (branch_node (take h S) (take (suc h) L)) sep (branch_node a uc)))
+         upper_seps
+        (subst⁻¹ (λ a. Narrower (branch_node S L)
+             (glue (branch_node (take h S) (take (suc h) L)) sep (branch_node (drop (suc h) S) a))) upper_children
+          (branch-narrower S L h sep found))))
+
+pub numbers-split_branch-returns-clause-fence {𝓁} : numbers-split_branch-returns-clause-fence-goal {𝓁}
+numbers-split_branch-returns-clause-fence _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  let fd = fenced-drop 0 S L h sep f found in
+  let left = fenced-left 0 S L h sep f found in
+  (subst⁻¹ (λ a. Under sep (branch_node a known.args.children.new)) seps_new
+     (subst⁻¹ (λ a. Under sep (branch_node (take h S) a)) children_new
+       (branch-under sep (take h S) (take (suc h) L) left.0 left.1)),
+   subst⁻¹ (λ a. Over sep (branch_node a known.split_off-upper_children.result)) upper_seps
+     (subst⁻¹ (λ a. Over sep (branch_node (drop (suc h) S) a)) upper_children
+       (branch-over sep (drop (suc h) S) (drop (suc h) L) (fenced-seps sep (drop (suc h) S) (drop (suc h) L) fd)
+         (fenced-allover sep (drop (suc h) S) (drop (suc h) L) fd))))
+
+-- A branch's range starts at the child where `lo` goes, and stops at the first separator not below `hi`.
+pub numbers-split_branch-returns-clause-even {𝓁} : numbers-split_branch-returns-clause-even-goal {𝓁}
+numbers-split_branch-returns-clause-even _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  subst⁻¹ Even children_new
+    (level-even (top L) (take (suc h) L) (level-take (top L) (suc h) L (even-level L known.requires.2)))
+
+pub numbers-split_branch-returns-clause-tall {𝓁} : numbers-split_branch-returns-clause-tall-goal {𝓁}
+numbers-split_branch-returns-clause-tall _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  let upper : top (drop (suc h) L) ≡ top L =
+        top-level (top L) (drop (suc h) L) (level-drop (top L) (suc h) L (even-level L known.requires.2))
+          (grind (fenced-length 0 S L f, below)) in
+  (ap top children_new ∙ top-take h L,
+   grind (upper_children, upper))
+
+-- merge
+
+pub numbers-impl-Leaf-V-merge-invariant_of-self {𝓁} : numbers-impl-Leaf-V-merge-invariant_of-self-goal {𝓁}
+numbers-impl-Leaf-V-merge-invariant_of-self _ known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let below : Below sep it.keys =
+        subst (Below sep) (keys-zip it.keys it.values known.invariant_of-self.same_length)
+          (subst (λ l. Below sep (keys_of l)) it.is known.requires.0) in
+  let above : AtLeast sep rt.keys =
+        subst (AtLeast sep) (keys-zip rt.keys rt.values known.invariant_of-right.same_length)
+          (subst (λ l. AtLeast sep (keys_of l)) rt.is known.requires.1) in
+  record {
+    same_length = grind (lengths, known.append.ensures.elements, known.append-2.ensures.elements,
+      known.invariant_of-self.same_length, known.invariant_of-right.same_length);
+    ascending = subst⁻¹ Ascending known.append.ensures.elements
+      (ascending-append sep it.keys rt.keys known.invariant_of-self.ascending known.invariant_of-right.ascending
+        below above);
+  }
+
+pub numbers-impl-Leaf-V-merge-returns {𝓁} : numbers-impl-Leaf-V-merge-returns-goal {𝓁}
+numbers-impl-Leaf-V-merge-returns _ known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  grind (known.end-self, it.is, rt.is, known.append.ensures.elements, known.append-2.ensures.elements,
+    zip-append it.keys it.values rt.keys rt.values known.invariant_of-self.same_length)
+
+pub numbers-impl-Branch-V-merge-invariant_of-self {𝓁} : numbers-impl-Branch-V-merge-invariant_of-self-goal {𝓁}
+numbers-impl-Branch-V-merge-invariant_of-self _ known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  let u = under-branch sep it.seps it.children (subst (Under sep) it.is known.requires.0) in
+  let o = over-branch sep rt.seps rt.children (subst (Over sep) rt.is known.requires.1) in
+  let same : top rt.children ≡ top it.children = grind (known.requires.2, it.is, rt.is) in
+  record {
+    fenced = subst⁻¹ (λ ss. Fenced 0 ss known.borrow-append-4.new) seps
+      (subst⁻¹ (Fenced 0 (it.seps ++ sep ∷ rt.seps)) children
+        (fenced-join 0 sep it.seps it.children rt.seps rt.children known.invariant_of-self.fenced omega u.0 u.1
+          (fenced-raise 0 sep rt.seps rt.children known.invariant_of-right.fenced o.0 o.1)));
+    even = subst⁻¹ Even children
+      (even-append it.children rt.children known.invariant_of-self.even known.invariant_of-right.even same);
+    full = subst⁻¹ Full children
+      (allfull-full (it.children ++ rt.children)
+        (allfull-append it.children rt.children
+          (full-allfull it.children known.invariant_of-self.full
+            (near-two nat_laws counts-laws 0 it.seps it.children known.invariant_of-self.fenced
+              (subst Near it.is known.requires.3)))
+          (full-allfull rt.children known.invariant_of-right.full
+            (near-two nat_laws counts-laws 0 rt.seps rt.children known.invariant_of-right.fenced
+              (subst Near rt.is known.requires.4)))));
+    coherent = subst⁻¹ AllCoherent children
+      (allcoherent-append it.children rt.children known.invariant_of-self.coherent known.invariant_of-right.coherent);
+  }
+
+pub numbers-impl-Branch-V-merge-returns-clause-all {𝓁} : numbers-impl-Branch-V-merge-returns-clause-all-goal {𝓁}
+numbers-impl-Branch-V-merge-returns-clause-all _ known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  grind (known.end-self, children, entries-append it.children rt.children, it.is, rt.is)
+
+pub numbers-impl-Branch-V-merge-returns-clause-narrower {𝓁} : numbers-impl-Branch-V-merge-returns-clause-narrower-goal {𝓁}
+numbers-impl-Branch-V-merge-returns-clause-narrower _ known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  let new : known.args.self.new ≡ branch_node (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children) =
+        grind (known.end-self, seps, children) in
+  subst⁻¹ (λ o. Narrower (glue o sep known.args.right) known.args.self.new) it.is
+    (subst⁻¹ (λ r. Narrower (glue (branch_node it.seps it.children) sep r) known.args.self.new) rt.is
+      (subst⁻¹ (Narrower (glue (branch_node it.seps it.children) sep (branch_node rt.seps rt.children))) new
+        (merged-narrower sep it.seps it.children rt.seps rt.children)))
+
+-- merge_nodes
+
+pub numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits {𝓁} : numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits-goal {𝓁}
+numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits _ known =
+  let l = known.args.self.old in
+  let r = known.in-Leaf.field-0 in
+  let a = known.args.self.new in
+  let sp = known.split-s.result in
+  let parts : a ++ sp.1 ≡ l ++ r = known.split-s.ensures.parts ∙ known.merge.ensures.value in
+  let done : Fits (glue (leaf_node l) known.args.sep (leaf_node r)) (leaf_node a) (Some (sp.0, leaf_node sp.1)) =
+        (leaf-resplit known.args.sep sp.0 l r a sp.1 parts known.split-s.ensures.first,
+         (known.split-s.ensures.below, tt), (known.split-s.ensures.above, tt)) in
+  subst⁻¹ (λ y. Fits (glue (leaf_node l) known.args.sep y) (leaf_node a) (Some (sp.0, leaf_node sp.1))) known.in-Leaf.is done
+
+-- merge_children
+
+pub numbers-merge_children-merge_nodes-split-requires {𝓁} : numbers-merge_children-merge_nodes-split-requires-goal {𝓁}
+numbers-merge_children-merge_nodes-split-requires _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let L = even-level C known.requires.2 in
+  let pair = fenced-pair 0 sep P T Q D a b (sym ilen ∙ plen) ffull in
+  let pr = known.requires.3 in
+  (pair.0, pair.1, level-at (top C) C (suc i) b L fb ∙ sym (level-at (top C) C i a L fa),
+   omega only (pr.2, fill-at C i a fa), omega only (pr.3, fill-at C (suc i) b fb),
+   allcoherent-at C i a known.requires.4 fa, allcoherent-at C (suc i) b known.requires.4 fb)
+
+pub numbers-merge_children-returns-clause-fenced {𝓁} : numbers-merge_children-returns-clause-fenced-goal {𝓁}
+numbers-merge_children-returns-clause-fenced _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let after : Fenced 0 known.args.seps.new known.args.children.new × Even known.args.children.new
+      × (entries_of known.args.children.new ≡ entries_of C)
+      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+    elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let u = sp.1 in
+        let s = sp.0 in
+        let tall : Tall a m (Some sp) = subst (Tall a m) way.in-Some.is ens.tall in
+        let fits : Fits (glue a sep b) m (Some sp) = subst (Fits (glue a sep b) m) way.in-Some.is ens.fits in
+        let all : m.all ++ u.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-Some.is ens.all in
+        let k : i + 1 ≡ suc (length Q) = grind (ilen) in
+        let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
+              way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
+              ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next Q D m u in
+        let ss : known.args.seps.new ≡ P ++ s ∷ T =
+              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+              ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at P T s in
+        let ev = even-merge-split Q D a b m u efull tall.0 tall.1 in
+        let N0 = narrower-merge-split sep s P T Q D a b m u fits.0 in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ s ∷ T)) cs
+             (fenced-merge-split 0 sep s P T Q D a b m u lens ffull fits.0 fits.1 fits.2)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge-split Q D a b m u all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+    | inr way ↦
+        let tall : m.height ≡ a.height = subst (Tall a m) way.in-None.is ens.tall in
+        let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
+        let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
+        let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
+        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ev = even-merge Q D a b m efull tall in
+        let N0 = narrower-merge sep P T Q D a b m fits in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ T)) cs (fenced-merge 0 sep P T Q D a b m lens ffull fits)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge Q D a b m all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+  ] in
+  after.0
+
+pub numbers-merge_children-returns-clause-even {𝓁} : numbers-merge_children-returns-clause-even-goal {𝓁}
+numbers-merge_children-returns-clause-even _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let after : Fenced 0 known.args.seps.new known.args.children.new × Even known.args.children.new
+      × (entries_of known.args.children.new ≡ entries_of C)
+      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+    elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let u = sp.1 in
+        let s = sp.0 in
+        let tall : Tall a m (Some sp) = subst (Tall a m) way.in-Some.is ens.tall in
+        let fits : Fits (glue a sep b) m (Some sp) = subst (Fits (glue a sep b) m) way.in-Some.is ens.fits in
+        let all : m.all ++ u.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-Some.is ens.all in
+        let k : i + 1 ≡ suc (length Q) = grind (ilen) in
+        let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
+              way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
+              ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next Q D m u in
+        let ss : known.args.seps.new ≡ P ++ s ∷ T =
+              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+              ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at P T s in
+        let ev = even-merge-split Q D a b m u efull tall.0 tall.1 in
+        let N0 = narrower-merge-split sep s P T Q D a b m u fits.0 in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ s ∷ T)) cs
+             (fenced-merge-split 0 sep s P T Q D a b m u lens ffull fits.0 fits.1 fits.2)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge-split Q D a b m u all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+    | inr way ↦
+        let tall : m.height ≡ a.height = subst (Tall a m) way.in-None.is ens.tall in
+        let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
+        let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
+        let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
+        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ev = even-merge Q D a b m efull tall in
+        let N0 = narrower-merge sep P T Q D a b m fits in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ T)) cs (fenced-merge 0 sep P T Q D a b m lens ffull fits)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge Q D a b m all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+  ] in
+  after.1
+
+pub numbers-merge_children-returns-clause-all {𝓁} : numbers-merge_children-returns-clause-all-goal {𝓁}
+numbers-merge_children-returns-clause-all _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let after : Fenced 0 known.args.seps.new known.args.children.new × Even known.args.children.new
+      × (entries_of known.args.children.new ≡ entries_of C)
+      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+    elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let u = sp.1 in
+        let s = sp.0 in
+        let tall : Tall a m (Some sp) = subst (Tall a m) way.in-Some.is ens.tall in
+        let fits : Fits (glue a sep b) m (Some sp) = subst (Fits (glue a sep b) m) way.in-Some.is ens.fits in
+        let all : m.all ++ u.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-Some.is ens.all in
+        let k : i + 1 ≡ suc (length Q) = grind (ilen) in
+        let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
+              way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
+              ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next Q D m u in
+        let ss : known.args.seps.new ≡ P ++ s ∷ T =
+              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+              ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at P T s in
+        let ev = even-merge-split Q D a b m u efull tall.0 tall.1 in
+        let N0 = narrower-merge-split sep s P T Q D a b m u fits.0 in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ s ∷ T)) cs
+             (fenced-merge-split 0 sep s P T Q D a b m u lens ffull fits.0 fits.1 fits.2)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge-split Q D a b m u all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+    | inr way ↦
+        let tall : m.height ≡ a.height = subst (Tall a m) way.in-None.is ens.tall in
+        let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
+        let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
+        let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
+        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ev = even-merge Q D a b m efull tall in
+        let N0 = narrower-merge sep P T Q D a b m fits in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ T)) cs (fenced-merge 0 sep P T Q D a b m lens ffull fits)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge Q D a b m all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+  ] in
+  after.2
+
+pub numbers-merge_children-returns-clause-narrower {𝓁} : numbers-merge_children-returns-clause-narrower-goal {𝓁}
+numbers-merge_children-returns-clause-narrower _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let after : Fenced 0 known.args.seps.new known.args.children.new × Even known.args.children.new
+      × (entries_of known.args.children.new ≡ entries_of C)
+      × Narrower (branch_node S C) (branch_node known.args.seps.new known.args.children.new) =
+    elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let u = sp.1 in
+        let s = sp.0 in
+        let tall : Tall a m (Some sp) = subst (Tall a m) way.in-Some.is ens.tall in
+        let fits : Fits (glue a sep b) m (Some sp) = subst (Fits (glue a sep b) m) way.in-Some.is ens.fits in
+        let all : m.all ++ u.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-Some.is ens.all in
+        let k : i + 1 ≡ suc (length Q) = grind (ilen) in
+        let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
+              way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
+              ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next Q D m u in
+        let ss : known.args.seps.new ≡ P ++ s ∷ T =
+              way.insert-in-Some.ensures.value ∙ ap (λ l. take i l ++ s ∷ drop i l) S1
+              ∙ ap (λ n. take n (P ++ T) ++ s ∷ drop n (P ++ T)) plen ∙ insert-at P T s in
+        let ev = even-merge-split Q D a b m u efull tall.0 tall.1 in
+        let N0 = narrower-merge-split sep s P T Q D a b m u fits.0 in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ s ∷ T) (Q ++ m ∷ u ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ s ∷ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ s ∷ T)) cs
+             (fenced-merge-split 0 sep s P T Q D a b m u lens ffull fits.0 fits.1 fits.2)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge-split Q D a b m u all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+    | inr way ↦
+        let tall : m.height ≡ a.height = subst (Tall a m) way.in-None.is ens.tall in
+        let fits : Narrower (glue a sep b) m = subst (Fits (glue a sep b) m) way.in-None.is ens.fits in
+        let all : m.all ≡ a.all ++ b.all = subst (λ v. joined m v ≡ a.all ++ b.all) way.in-None.is ens.all in
+        let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
+        let ss : known.args.seps.new ≡ P ++ T = way.end-seps ∙ S1 in
+        let ev = even-merge Q D a b m efull tall in
+        let N0 = narrower-merge sep P T Q D a b m fits in
+        let N1 = subst⁻¹ (λ y. Narrower (branch_node (P ++ sep ∷ T) y) (branch_node (P ++ T) (Q ++ m ∷ D))) Cis N0 in
+        let N2 = subst⁻¹ (λ y. Narrower (branch_node y C) (branch_node (P ++ T) (Q ++ m ∷ D))) Sis N1 in
+        let N3 = subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node (P ++ T) y)) cs N2 in
+        (subst⁻¹ (λ x. Fenced 0 x known.args.children.new) ss
+           (subst⁻¹ (Fenced 0 (P ++ T)) cs (fenced-merge 0 sep P T Q D a b m lens ffull fits)),
+         subst⁻¹ Even cs ev.0,
+         ap entries_of cs ∙ entries-merge Q D a b m all ∙ ap entries_of (sym Cis),
+         subst⁻¹ (λ y. Narrower (branch_node S C) (branch_node y known.args.children.new)) ss N3)
+  ] in
+  after.3
+
+-- rebalance and lift
+
+pub numbers-lift-returns {𝓁} : numbers-lift-returns-goal {𝓁}
+numbers-lift-returns _ known = elim known.match-root.branch [
+  | inl way ↦ grind (way.value-is, way.in-Leaf.is)
+  | inr way ↦
+      let it = way.fields_of-root-field-0 in
+      elim way.if-len-eq0.branch [
+        | inl w ↦
+            let c = w.remove.result in
+            let one : length it.children ≡ 1 =
+                  grind (fenced-length 0 it.seps it.children way.invariant_of-root-field-0.fenced, w.if-len-eq0.is,
+                    way.len.ensures.value) in
+            grind (way.value-is, w.value-is, way.in-Branch.is, it.is,
+              entries-single it.children c one w.remove.ensures.value)
+        | inr w ↦ grind (way.value-is, w.value-is, way.in-Branch.is, it.is)
+      ]
+]
+
+-- sizes
+
+pub numbers-impl-Leaf-V-split-returns-clause-halves {𝓁} : numbers-impl-Leaf-V-split-returns-clause-halves-goal {𝓁}
+numbers-impl-Leaf-V-split-returns-clause-halves _ known =
+  let it = known.fields_of-self in
+  let h = known.half.result in
+  let lens : length (take h it.keys) ≡ length (take h it.values) =
+        grind (lengths, known.invariant_of-self.same_length) in
+  grind (known.end-self, it.is, known.split_off-keys.ensures.front, known.split_off-values.ensures.front,
+    zip-length (take h it.keys) (take h it.values) lens,
+    zip-length it.keys it.values known.invariant_of-self.same_length, known.half.is, known.len.ensures.value, lengths)
+
+pub numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-fills {𝓁} : numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-fills-goal {𝓁}
+numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-fills _ known =
+  let it = known.fields_of-self in
+  grind (known.end-self, known.split_branch-s.ensures.halves, known.if-len-gt64.is, known.len.ensures.value,
+    fenced-length 0 it.seps it.children known.invariant_of-self.fenced)
+
+pub numbers-split_branch-returns-clause-full {𝓁} : numbers-split_branch-returns-clause-full-goal {𝓁}
+numbers-split_branch-returns-clause-full _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let sep = known.element-value.value in
+  let f = known.requires.1 in
+  let below : h < length S = grind (known.half.is, known.len.ensures.value, known.requires.0) in
+  let found : get_elem? S h ≡ Some sep =
+        grind (known.deref-sep.ensures.value, known.element-value.is, known.split_off-upper_seps.ensures.front,
+          known.split_off-middle.ensures.rest, at_take (drop h S) 1 0 omega, at_drop S h) in
+  let next : h + 1 ≡ suc h = omega in
+  let seps_new : known.args.seps.new ≡ take h S = known.split_off-middle.ensures.front in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  let upper_seps : known.split_off-upper_seps.result ≡ drop (suc h) S =
+        known.split_off-upper_seps.ensures.rest ∙ ap (drop 1) known.split_off-middle.ensures.rest
+        ∙ drop-drop 1 h S ∙ ap (λ n. drop n S) next in
+  subst⁻¹ Full children_new
+    (allfull-full (take (suc h) L)
+      (allfull-take (suc h) L (full-allfull L known.requires.3 (grind (fenced-length 0 S L f, known.requires.0)))))
+
+pub numbers-merge_children-returns-clause-full {𝓁} : numbers-merge_children-returns-clause-full-goal {𝓁}
+numbers-merge_children-returns-clause-full _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let pr = known.requires.3 in
+  let both : 32 ≤ a.fill + b.fill = omega only (pr.4, fill-at C i a fa, fill-at C (suc i) b fb) in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let k : i + 1 ≡ suc (length Q) = grind (ilen) in
+        let cs : known.args.children.new ≡ Q ++ m ∷ sp.1 ∷ D =
+              way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ sp.1 ∷ drop (i + 1) l) C2
+              ∙ ap (λ n. take n (Q ++ m ∷ D) ++ sp.1 ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next Q D m sp.1 in
+        let mg : Merged a b m (Some sp) = subst (Merged a b m) way.in-Some.is ens.fills in
+        subst⁻¹ Full cs (full-merge-split Q D m sp.1 pr.0 pr.1 mg.0 mg.1)
+    | inr way ↦
+        let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
+        let mg : a.fill + b.fill ≤ m.fill = subst (Merged a b m) way.in-None.is ens.fills in
+        subst⁻¹ Full cs (full-merge Q D m pr.0 pr.1 (omega only (mg, both)))
+  ]
+
+-- A branch's remove: take the key out of the child where it goes, then rebalance that child.
+
+pub numbers-impl-Branch-V-remove-in_bounds-value {𝓁} : numbers-impl-Branch-V-remove-in_bounds-value-goal {𝓁}
+numbers-impl-Branch-V-remove-in_bounds-value _ known =
+  let it = known.fields_of-self in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-self.fenced,
+    known.deref_mut.ensures.before)
+
+pub numbers-impl-Branch-V-remove-rebalance-requires {𝓁} : numbers-impl-Branch-V-remove-rebalance-requires-goal {𝓁}
+numbers-impl-Branch-V-remove-rebalance-requires _ known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  (known.route-j.ensures.value.0,
+   subst⁻¹ (Fenced 0 it.seps) children1
+     (fenced-set 0 key it.seps it.children j c x known.invariant_of-self.fenced known.route-j.ensures.value omega
+       found known.remove-was.ensures.stays),
+   subst⁻¹ Even children1
+     (even-set it.children j c x known.invariant_of-self.even found known.remove-was.ensures.tall).0,
+   subst⁻¹ (Short j) children1
+     (short-of it.children j c x known.invariant_of-self.full found known.remove-was.ensures.fills),
+   subst⁻¹ AllCoherent children1
+     (allcoherent-set it.children j x known.invariant_of-self.coherent known.remove-was.ensures.coherent))
+
+pub numbers-impl-Branch-V-remove-returns-clause-was {𝓁} : numbers-impl-Branch-V-remove-returns-clause-was-goal {𝓁}
+numbers-impl-Branch-V-remove-returns-clause-was _ known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  grind (known.remove-was.ensures.was, it.is,
+    fenced-find 0 key it.seps it.children j c known.invariant_of-self.fenced known.route-j.ensures.value found)
+
+pub numbers-impl-Branch-V-remove-returns-clause-takes {𝓁} : numbers-impl-Branch-V-remove-returns-clause-takes-goal {𝓁}
+numbers-impl-Branch-V-remove-returns-clause-takes _ known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  grind (known.end-self, known.rebalance.ensures.all, children1, entries-set it.children j x (at_bound it.children j found),
+    known.remove-was.ensures.takes, it.is,
+    fenced-without 0 key it.seps it.children j c known.invariant_of-self.fenced known.route-j.ensures.value found)
+
+pub numbers-impl-Branch-V-remove-returns-clause-shrinks {𝓁} : numbers-impl-Branch-V-remove-returns-clause-shrinks-goal {𝓁}
+numbers-impl-Branch-V-remove-returns-clause-shrinks _ known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let size = shrunk-swap known.remove-was.result (length (entries_of (set it.children j x))) (length c.all)
+        (length (entries_of it.children)) (length x.all) (entries-set-length it.children j c x found)
+        known.remove-was.ensures.shrinks
+        (λ n some. find-some-length c.all key n (sym known.remove-was.ensures.was ∙ some)) in
+  grind (size, known.end-self, known.rebalance.ensures.all, children1, it.is)
+
+pub numbers-impl-Branch-V-remove-returns-clause-stays {𝓁} : numbers-impl-Branch-V-remove-returns-clause-stays-goal {𝓁}
+numbers-impl-Branch-V-remove-returns-clause-stays _ known =
+  let it = known.fields_of-self in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-remove.new in
+  let found : get_elem? it.children j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set it.children j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let st : Stays key (branch_node it.seps it.children) (branch_node it.seps (set it.children j x)) =
+        branch-stays-set key it.seps it.children j c x found known.remove-was.ensures.stays in
+  let nar : Narrower (branch_node it.seps (set it.children j x))
+        (branch_node known.borrow-rebalance.new known.borrow-rebalance-2.new) =
+        subst (λ cc. Narrower (branch_node it.seps cc) (branch_node known.borrow-rebalance.new known.borrow-rebalance-2.new))
+          children1 known.rebalance.ensures.narrower in
+  stays-at key it.is known.end-self
+    (stays-narrower key (branch_node it.seps it.children) (branch_node it.seps (set it.children j x))
+      (branch_node known.borrow-rebalance.new known.borrow-rebalance-2.new) st nar)
+
+pub numbers-rebalance-returns-clause-full {𝓁} : numbers-rebalance-returns-clause-full-goal {𝓁}
+numbers-rebalance-returns-clause-full _ known =
+  let C = known.args.children.old in
+  let j = known.args.j in
+  let c = known.element-value.value in
+  let found : get_elem? C j ≡ Some c = grind (known.deref.ensures.value, known.element-value.is) in
+  elim known.if-fill-lt32.branch [
+    | inl way ↦ elim way.if-j-len.branch [
+        | inl w ↦ w.merge_children.ensures.full
+        | inr w ↦ elim w.if-j-gt0.branch [
+            | inl v ↦ v.merge_children-then-j-gt0.ensures.full
+            | inr v ↦ subst⁻¹ Full v.end-children (full-one C (grind (fenced-length 0 known.args.seps.old C known.requires.1,
+                w.if-j-len.is, way.len.ensures.value, known.requires.0, v.if-j-gt0.is)))
+          ]
+      ]
+    | inr way ↦
+        subst⁻¹ Full way.end-children
+          (short-full C j known.requires.3 (omega only (way.if-fill-lt32.is, known.fill.ensures.value, fill-at C j c found)))
+  ]
+
+pub numbers-rebalance-in_bounds-value {𝓁} : numbers-rebalance-in_bounds-value-goal {𝓁}
+numbers-rebalance-in_bounds-value _ known =
+  grind (known.requires.0, fenced-length 0 known.args.seps.old known.args.children.old known.requires.1,
+    known.deref.ensures.value)
+
+pub numbers-rebalance-merge_children-requires {𝓁} : numbers-rebalance-merge_children-requires-goal {𝓁}
+numbers-rebalance-merge_children-requires _ known =
+  let C = known.args.children.old in
+  let j = known.args.j in
+  let lens = fenced-length 0 known.args.seps.old C known.requires.1 in
+  let lt : j < length known.args.seps.old = grind (known.if-j-len.is, known.len.ensures.value) in
+  (lt, known.requires.1, known.requires.2, pair-right C j known.requires.3 (omega only (lt, lens)), known.requires.4)
+
+pub numbers-rebalance-merge_children-then-j-gt0-requires {𝓁} : numbers-rebalance-merge_children-then-j-gt0-requires-goal {𝓁}
+numbers-rebalance-merge_children-then-j-gt0-requires _ known =
+  let C = known.args.children.old in
+  let j = known.args.j in
+  let lens = fenced-length 0 known.args.seps.old C known.requires.1 in
+  let back : j ≡ suc (j - 1) = omega only known.if-j-gt0.is in
+  let sh : Short (suc (j - 1)) C = subst (λ n. Short n C) back known.requires.3 in
+  (omega only (known.requires.0, known.if-j-gt0.is), known.requires.1, known.requires.2,
+   pair-left C (j - 1) sh (omega only (known.requires.0, lens, known.if-j-gt0.is)), known.requires.4)
+
+-- get counts where the key belongs, and route counts which child it goes to; both need the list not to go down.
+
+pub numbers-impl-Leaf-V-get-count_below-i-requires {𝓁} : numbers-impl-Leaf-V-get-count_below-i-requires-goal {𝓁}
+numbers-impl-Leaf-V-get-count_below-i-requires _ known =
+  ascending-rising known.fields_of-self.keys known.invariant_of-self.ascending
+
+pub numbers-impl-Leaf-V-get-returns-then-deref-key {𝓁} : numbers-impl-Leaf-V-get-returns-then-deref-key-goal {𝓁}
+numbers-impl-Leaf-V-get-returns-then-deref-key _ known =
+  let it = known.fields_of-self in
+  let i = known.count_below-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
+  let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
+        grind (known.deref-then-deref-key.ensures.value, known.element-value-2.is) in
+  let was = hit-was known.args.key known.element-value-2.value i it.keys it.values
+        known.invariant_of-self.same_length known.count_below-i.ensures.value.1 at_k at_v in
+  grind (was, find-zip it.keys it.values known.args.key, it.is)
+
+pub numbers-impl-Leaf-V-get-returns {𝓁} : numbers-impl-Leaf-V-get-returns-goal {𝓁}
+numbers-impl-Leaf-V-get-returns _ known =
+  let it = known.fields_of-self in
+  let i = known.count_below-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-deref-key.is
+        (grind (found, same, way.deref.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.count_below-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.count_below-i.ensures.value.1 above,
+    find-zip it.keys it.values key, it.is)
+
+pub numbers-impl-Node-V-get-route-j-requires {𝓁} : numbers-impl-Node-V-get-route-j-requires-goal {𝓁}
+numbers-impl-Node-V-get-route-j-requires _ known =
+  fenced-rising 0 known.fields_of-branch.seps known.fields_of-branch.children known.invariant_of-branch.fenced
+
+pub numbers-impl-Branch-V-remove-route-j-requires {𝓁} : numbers-impl-Branch-V-remove-route-j-requires-goal {𝓁}
+numbers-impl-Branch-V-remove-route-j-requires _ known =
+  fenced-rising 0 known.fields_of-self.seps known.fields_of-self.children known.invariant_of-self.fenced
+
+pub numbers-route-loop-i-preserved {𝓁} : numbers-route-loop-i-preserved-goal {𝓁}
+numbers-route-loop-i-preserved known =
+  let xs = known.args.seps.now in
+  let key = known.args.key in
+  let i0 = known.loop-i.i in
+  let x = known.element-value.value in
+  let inv = known.loop-i.invariant in
+  let at_x : get_elem? xs i0 ≡ Some x = grind (known.deref.ensures.value, known.element-value.is) in
+  let grown : atmost_count key (take (i0 + 1) xs) ≡ atmost_count key (take i0 xs) + cond (leb x key) 1 0 =
+        ap (atmost_count key) (take_next xs i0 at_x) ∙ atmost-count-snoc key x (take i0 xs) in
+  let step : known.i.result ≤ length xs = grind (known.i.is, known.loop-i-test.is, known.len.ensures.value) in
+  elim known.if-deref-key.branch [
+    | inl way ↦ (step, grind (known.i.is, way.n-is, way.n.is, inv.1),
+        grind (known.i.is, way.n-is, way.n.is, inv.2, grown, way.if-deref-key.is))
+    | inr way ↦ (step, grind (known.i.is, way.n-is, inv.1),
+        grind (known.i.is, way.n-is, inv.2, grown, way.if-deref-key.is))
+  ]
+
+pub numbers-route-returns {𝓁} : numbers-route-returns-goal {𝓁}
+numbers-route-returns known =
+  let seps = known.args.seps.now in
+  let le : length seps ≤ known.loop-i.i = grind (known.loop-i-test.is, known.len.ensures.value) in
+  let all : take known.loop-i.i seps ≡ seps =
+        grind (take-append-drop known.loop-i.i seps, drop_of_length-le seps {i = known.loop-i.i} le, append-nil) in
+  subst⁻¹ (λ n. RoutesTo known.args.key seps n) (known.loop-i.invariant.2 ∙ ap (atmost_count known.args.key) all)
+    (routes-count known.args.key seps known.requires)
+
+pub numbers-count_below-loop-i-preserved {𝓁} : numbers-count_below-loop-i-preserved-goal {𝓁}
+numbers-count_below-loop-i-preserved known =
+  let xs = known.args.keys.now in
+  let key = known.args.key in
+  let i0 = known.loop-i.i in
+  let x = known.element-value.value in
+  let inv = known.loop-i.invariant in
+  let at_x : get_elem? xs i0 ≡ Some x = grind (known.deref.ensures.value, known.element-value.is) in
+  let grown : below_count key (take (i0 + 1) xs) ≡ below_count key (take i0 xs) + cond (ltb x key) 1 0 =
+        ap (below_count key) (take_next xs i0 at_x) ∙ below-count-snoc key x (take i0 xs) in
+  let step : known.i.result ≤ length xs = grind (known.i.is, known.loop-i-test.is, known.len.ensures.value) in
+  elim known.if-deref-key.branch [
+    | inl way ↦ (step, grind (known.i.is, way.n-is, way.n.is, inv.1),
+        grind (known.i.is, way.n-is, way.n.is, inv.2, grown, way.if-deref-key.is))
+    | inr way ↦ (step, grind (known.i.is, way.n-is, inv.1),
+        grind (known.i.is, way.n-is, inv.2, grown, way.if-deref-key.is))
+  ]
+
+pub numbers-count_below-returns {𝓁} : numbers-count_below-returns-goal {𝓁}
+numbers-count_below-returns known =
+  let keys = known.args.keys.now in
+  let le : length keys ≤ known.loop-i.i = grind (known.loop-i-test.is, known.len.ensures.value) in
+  let all : take known.loop-i.i keys ≡ keys =
+        grind (take-append-drop known.loop-i.i keys, drop_of_length-le keys {i = known.loop-i.i} le, append-nil) in
+  subst⁻¹ (λ n. BelongsAt known.args.key keys n) (known.loop-i.invariant.2 ∙ ap (below_count known.args.key) all)
+    (belongs-count known.args.key keys known.requires)
+
+-- ---- The cursor
+
+pub numbers-impl-BPlusTreeMap-V-range-route-j-requires {𝓁} : numbers-impl-BPlusTreeMap-V-range-route-j-requires-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-route-j-requires _ known =
+  fenced-rising 0 known.fields_of-branch.seps known.fields_of-branch.children known.invariant_of-branch.fenced
+
+pub numbers-impl-BPlusTreeMap-V-range-in_bounds-value {𝓁} : numbers-impl-BPlusTreeMap-V-range-in_bounds-value-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-in_bounds-value _ known =
+  let it = known.fields_of-branch in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
+    known.deref-node.ensures.value)
+
+pub numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires {𝓁} : numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires _ known =
+  let it = known.fields_of-branch in
+  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
+    known.deref-in-Branch.ensures.value)
+
+pub numbers-impl-BPlusTreeMap-V-range-loop-node-preserved {𝓁} : numbers-impl-BPlusTreeMap-V-range-loop-node-preserved-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-loop-node-preserved g known =
+  let it = known.fields_of-branch in
+  let seps = it.seps in
+  let cs = it.children in
+  let f = known.invariant_of-branch.fenced in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
+  let c = known.element-value.value in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref-node.ensures.value, known.element-value.is) in
+  let inv = known.loop-node.invariant in
+  let S = known.loop-node.stack in
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let node_is : known.loop-node.node.now ≡ branch_node seps cs = grind (known.in-Branch.is) in
+  let pushed : List ℕ × List (Node g.V.Value) = (drop j seps, drop (suc j) cs) in
+  let stack_is : known.borrow-push.new ≡ S ++ pushed ∷ [] =
+        grind (known.push.ensures.value, known.index.ensures.value, known.index-in-Branch.ensures.value,
+          known.deref.ensures.value, known.deref-in-Branch.ensures.value) in
+  let around = around-child 0 lo seps cs j c f route found in
+  let cap = cap_of None S in
+  let under : UnderCap cap (branch_node seps cs) = subst (UnderCap cap) node_is inv.3 in
+  let trail_is = trail-snoc S pushed in
+  let before = between-below lo hi (entries_of (take j cs)) around.1 in
+  let same : between lo hi (entries_of cs ++ trail S) ≡ between lo hi (c.all ++ trail (S ++ pushed ∷ [])) =
+        grind (around.0, trail_is, before, between-append, append_assoc) in
+  let atleast : AtLeast lo (keys_of (trail (S ++ pushed ∷ []))) =
+        subst⁻¹ (λ r. AtLeast lo (keys_of r)) trail_is
+          (subst⁻¹ (AtLeast lo) (keys-append (entries_of (drop (suc j) cs)) (trail S))
+            (atleast-join lo (keys_of (entries_of (drop (suc j) cs))) (keys_of (trail S)) around.2 inv.1)) in
+  let capped = capped-snoc None S pushed inv.2 (cap-ok cap seps cs j under) (rung-drop 0 seps cs j f route.0) in
+  let child = cap-child cap 0 seps cs j c f route.0 found (cap-branch-child cap seps cs j c under found) in
+  let child_cap : UnderCap (cap_of None (S ++ pushed ∷ [])) c = subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S pushed) child in
+  subst⁻¹ (λ T. (between lo hi known.args.self.now ≡ between lo hi (c.all ++ trail T)) × AtLeast lo (keys_of (trail T))
+      × Capped None T × UnderCap (cap_of None T) c) stack_is
+    (inv.0 ∙ grind (node_is, same), atleast, capped, child_cap)
+
+pub numbers-impl-BPlusTreeMap-V-range-loop-node-init {𝓁} : numbers-impl-BPlusTreeMap-V-range-loop-node-init-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-loop-node-init _ known =
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let root = known.fields_of-self.root in
+  subst⁻¹ (λ T. (between lo hi known.args.self.now ≡ between lo hi (root.all ++ trail T)) × AtLeast lo (keys_of (trail T))
+      × Capped None T × UnderCap (cap_of None T) root) known.new-stack.ensures.value
+    (grind (append-nil root.all), tt, tt, tt)
+
+pub numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf {𝓁} : numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf _ known =
+  let lo = known.args.lo in
+  let hi = known.args.hi in
+  let inv = known.loop-node.invariant in
+  let S = known.loop-node.stack in
+  let it = known.fields_of-leaf in
+  let start = leaf-start lo hi known.search-i.result it.keys it.values (trail S)
+        known.invariant_of-leaf.same_length known.invariant_of-leaf.ascending known.search-i.ensures.value inv.1 in
+  sym (inv.0 ∙ grind (known.in-Leaf.is, start))
+
+-- ---- The cursor's next entry
+
+pub numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let it = known.fields_of-leaf in
+  let same = known.invariant_of-leaf.same_length in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let k = known.element-value.value in
+  let at_k : get_elem? it.keys i ≡ Some k = grind (known.element-value.is, known.deref-key.ensures.value) in
+  let le : hi ≤ k = grind (known.if-key-hi.is) in
+  let keys_is : keys_of known.loop-i.self-leaf.now ≡ it.keys = grind (known.fields_of-leaf.is, keys-zip it.keys it.values same) in
+  let bc = belowcap-at (cap_of None S) it.keys i k (subst (BelowCap (cap_of None S)) keys_is inv.3) at_k in
+  let above = stop-above (cap_of None S) k hi (keys_of (trail S)) bc le (trail-past None S inv.2) in
+  let stop = leaf-stop hi i k it.keys it.values (trail S) known.invariant_of-leaf.ascending at_k le above in
+  let done = leaf-done (length it.keys) it.keys it.values same (omega) in
+  let now_is : until hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (known.fields_of-leaf.is, stop) in
+  record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ now_is,
+    known.end-self ∙ grind (known.clear.ensures.empties, known.len-i.ensures.value, known.fields_of-leaf.is, done)) }
+
+pub numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len _ known =
+  let inv = known.loop-i.invariant in
+  let it = known.fields_of-leaf in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let k = known.element-value.value in
+  let v = known.element-value-2.value in
+  let step = leaf-next hi i k v it.keys it.values (trail known.loop-i.self-stack)
+        (grind (known.element-value.is, known.deref-key.ensures.value)) (grind (known.element-value-2.is, known.deref.ensures.value))
+        (grind (known.if-key-hi.is)) in
+  let leaf = known.loop-i.self-leaf.now in
+  let S = known.loop-i.self-stack in
+  let now_is : until hi (drop i leaf ++ trail S) ≡ (k, v) ∷ until hi (drop (i + 1) leaf ++ trail S) =
+        grind (known.fields_of-leaf.is, step) in
+  let after : known.args.self.new ≡ until hi (drop (i + 1) leaf ++ trail S) = grind (known.end-self) in
+  record { lower = known.fields_of-self.is ∙ sym inv.0 ∙ now_is ∙ ap (λ t. (k, v) ∷ t) (sym after) }
+
+pub numbers-impl-Iterator-for-Range-a-V-next-returns-in-None {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-returns-in-None-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-returns-in-None _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let it = known.fields_of-leaf in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let nothing : S ≡ [] = grind (known.pop.ensures.some, known.in-None.is) in
+  let done = leaf-done i it.keys it.values known.invariant_of-leaf.same_length (grind (known.if-i-len.is, known.len.ensures.value)) in
+  let empty_now : until hi (drop i known.loop-i.self-leaf.now ++ trail S) ≡ [] = grind (nothing, done, known.fields_of-leaf.is) in
+  record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ empty_now,
+    known.end-self ∙ grind (known.pop.ensures.rest, nothing, done, known.fields_of-leaf.is)) }
+
+pub numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let S2 = known.borrow-pop.new in
+  let r = known.in-Some.field-0 in
+  let split : S ≡ S2 ++ r ∷ [] =
+        pop-split S r (grind (known.pop.ensures.last, known.in-Some.is)) ∙ ap (λ t. t ++ r ∷ []) (sym known.pop.ensures.rest) in
+  let empty : r.1 ≡ [] = grind (known.fields_of-rung.is, known.len-2.ensures.value, known.if-len-eq0.is) in
+  let un = capped-unsnoc None S2 r (subst (Capped None) split inv.2) in
+  let no_seps : r.0 ≡ [] = rung-none r.0 r.1 empty un.2 in
+  let trail_same : trail S ≡ trail S2 = ap trail split ∙ trail-snoc S2 r ∙ ap (λ k. entries_of k ++ trail S2) empty in
+  let cap_same : cap_of None S ≡ cap_of None S2 = ap (cap_of None) split ∙ cap-snoc None S2 r ∙ ap (cap_after (cap_of None S2)) no_seps in
+  (grind (inv.0, trail_same), inv.1, un.0, subst (λ c. BelowCap c (keys_of known.loop-i.self-leaf.now)) cap_same inv.3)
+
+pub numbers-impl-Iterator-for-Range-a-V-next-index-requires {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-index-requires-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-index-requires _ known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let S2 = known.borrow-pop.new in
+  let r = known.in-Some.field-0 in
+  let split : S ≡ S2 ++ r ∷ [] =
+        pop-split S r (grind (known.pop.ensures.last, known.in-Some.is)) ∙ ap (λ t. t ++ r ∷ []) (sym known.pop.ensures.rest) in
+  let un = capped-unsnoc None S2 r (subst (Capped None) split inv.2) in
+  grind (rung-length r.0 r.1 un.2, known.fields_of-rung.is, known.len-2.ensures.value, known.if-len-eq0.is)
+
+pub numbers-impl-Iterator-for-Range-a-V-next-loop-node-init {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-loop-node-init-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-loop-node-init g known =
+  let inv = known.loop-i.invariant in
+  let S = known.loop-i.self-stack in
+  let S2 = known.borrow-pop.new in
+  let r = known.in-Some.field-0 in
+  let it = known.fields_of-leaf in
+  let i = known.loop-i.self-i in
+  let hi = known.fields_of-self.hi in
+  let split : S ≡ S2 ++ r ∷ [] =
+        pop-split S r (grind (known.pop.ensures.last, known.in-Some.is)) ∙ ap (λ t. t ++ r ∷ []) (sym known.pop.ensures.rest) in
+  let un = capped-unsnoc None S2 r (subst (Capped None) split inv.2) in
+  let c = known.element-rung-kids.value in
+  let found : get_elem? r.1 0 ≡ Some c = grind (known.element-rung-kids.is, known.fields_of-rung.is) in
+  let enter = enter-level (cap_of None S2) r.0 r.1 c un.2 un.1 found in
+  let pushed : List ℕ × List (Node g.V.Value) = (drop 1 r.0, drop 1 r.1) in
+  let stack_is : known.borrow-push.new ≡ S2 ++ pushed ∷ [] =
+        grind (known.push.ensures.value, known.index.ensures.value, known.index-2.ensures.value, known.fields_of-rung.is) in
+  let done = leaf-done i it.keys it.values known.invariant_of-leaf.same_length (grind (known.if-i-len.is, known.len.ensures.value)) in
+  let tr : c.all ++ trail (S2 ++ pushed ∷ []) ≡ drop i known.loop-i.self-leaf.now ++ trail S =
+        grind (trail-snoc S2 pushed, append_assoc, enter.3, trail-snoc S2 r, split, done, known.fields_of-leaf.is) in
+  subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
+      × (hi ≡ hi) × Capped None T × UnderCap (cap_of None T) c) stack_is
+    (ap (until hi) tr ∙ inv.0 ∙ sym known.fields_of-self.is, inv.1, capped-snoc None S2 pushed un.0 enter.0 enter.1,
+      subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S2 pushed) enter.2)
+
+pub numbers-impl-Iterator-for-Range-a-V-next-loop-node-preserved {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-loop-node-preserved-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-loop-node-preserved g known =
+  let it = known.fields_of-branch in
+  let seps = it.seps in
+  let cs = it.children in
+  let f = known.invariant_of-branch.fenced in
+  let c = known.element-value.value in
+  let found : get_elem? cs 0 ≡ Some c = grind (known.deref-node.ensures.value, known.element-value.is) in
+  let inv = known.loop-node.invariant in
+  let S = known.loop-node.self-stack in
+  let hi = known.fields_of-self.hi in
+  let node_is : known.loop-node.node.now ≡ branch_node seps cs = grind (known.in-Branch.is) in
+  let pushed : List ℕ × List (Node g.V.Value) = (seps, drop 1 cs) in
+  let stack_is : known.borrow-push-in-Branch.new ≡ S ++ pushed ∷ [] =
+        grind (known.push-in-Branch.ensures.value, known.index-in-Branch.ensures.value, known.index-in-Branch-2.ensures.value,
+          known.deref-in-Branch.ensures.value, known.deref-in-Branch-2.ensures.value) in
+  let cap = cap_of None S in
+  let under : UnderCap cap (branch_node seps cs) = subst (UnderCap cap) node_is inv.3 in
+  let tr : c.all ++ trail (S ++ pushed ∷ []) ≡ (branch_node seps cs).all ++ trail S =
+        grind (trail-snoc S pushed, append_assoc, entries-first cs c found) in
+  let child = cap-child cap 0 seps cs 0 c f (omega) found (cap-branch-child cap seps cs 0 c under found) in
+  subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
+      × (hi ≡ known.fields_of-self.hi) × Capped None T × UnderCap (cap_of None T) c) stack_is
+    (ap (until hi) tr ∙ grind (node_is, inv.0), inv.1,
+      capped-snoc None S pushed inv.2 (cap-ok cap seps cs 0 under) (rung-drop 0 seps cs 0 f (omega)),
+      subst⁻¹ (λ k. UnderCap k c) (cap-snoc None S pushed) child)
+
+pub numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 _ known =
+  let inv = known.loop-node.invariant in
+  let l = known.in-Leaf.field-0 in
+  let S = known.loop-node.self-stack in
+  let node_is : known.loop-node.node.now ≡ leaf_node l = grind (known.in-Leaf.is) in
+  (grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, inv.2,
+    belowcap-leaf (cap_of None S) l (subst (UnderCap (cap_of None S)) node_is inv.3))
+
+-- ---- Coherence: each node's walk lists the keys it holds.
+
+pub numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent {𝓁} : numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent-goal {𝓁}
+numbers-impl-Branch-V-absorb-returns-then-len-gt64-clause-coherent _ known =
+  let lower = coherent-branch nat_laws counts known.borrow-split_branch.new known.borrow-split_branch-then-len-gt64.new
+        known.split_branch-s.ensures.coherent.0 in
+  (subst⁻¹ Coherent known.end-self lower, known.split_branch-s.ensures.coherent.1)
+
+pub numbers-impl-Branch-V-merge-returns-clause-coherent {𝓁} : numbers-impl-Branch-V-merge-returns-clause-coherent-goal {𝓁}
+numbers-impl-Branch-V-merge-returns-clause-coherent _ known =
+  let it = known.fields_of-self in
+  let rt = known.fields_of-right in
+  let sep = known.args.sep in
+  let seps : known.borrow-append-2.new ≡ it.seps ++ sep ∷ rt.seps =
+        grind (known.append.ensures.elements, known.push.ensures.value, append_assoc) in
+  let children : known.borrow-append-4.new ≡ it.children ++ rt.children = known.append-2.ensures.elements in
+  let new : known.args.self.new ≡ branch_node (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children) =
+        grind (known.end-self, seps, children) in
+  subst⁻¹ Coherent new
+    (coherent-branch nat_laws counts (it.seps ++ sep ∷ rt.seps) (it.children ++ rt.children)
+      (allcoherent-append it.children rt.children known.invariant_of-self.coherent known.invariant_of-right.coherent))
+
+pub numbers-impl-Branch-V-remove-returns-clause-coherent {𝓁} : numbers-impl-Branch-V-remove-returns-clause-coherent-goal {𝓁}
+numbers-impl-Branch-V-remove-returns-clause-coherent _ known =
+  subst⁻¹ Coherent known.end-self
+    (coherent-branch nat_laws counts known.borrow-rebalance.new known.borrow-rebalance-2.new known.rebalance.ensures.coherent)
+
+pub numbers-split_branch-returns-clause-coherent {𝓁} : numbers-split_branch-returns-clause-coherent-goal {𝓁}
+numbers-split_branch-returns-clause-coherent _ known =
+  let S = known.args.seps.old in
+  let L = known.args.children.old in
+  let h = known.half.result in
+  let next : h + 1 ≡ suc h = omega in
+  let children_new : known.args.children.new ≡ take (suc h) L =
+        known.split_off-upper_children.ensures.front ∙ ap (λ n. take n L) next in
+  let upper_children : known.split_off-upper_children.result ≡ drop (suc h) L =
+        known.split_off-upper_children.ensures.rest ∙ ap (λ n. drop n L) next in
+  (subst⁻¹ AllCoherent children_new (allcoherent-take (suc h) L known.requires.4),
+   coherent-branch nat_laws counts known.split_off-upper_seps.result known.split_off-upper_children.result
+     (subst⁻¹ AllCoherent upper_children (allcoherent-drop (suc h) L known.requires.4)))
+
+pub numbers-merge_children-returns-clause-coherent {𝓁} : numbers-merge_children-returns-clause-coherent-goal {𝓁}
+numbers-merge_children-returns-clause-coherent _ known =
+  let S = known.args.seps.old in
+  let C = known.args.children.old in
+  let i = known.args.i in
+  let f = known.requires.1 in
+  let a = known.element-value.value in
+  let b = known.remove-right.result in
+  let sep = known.remove-sep.result in
+  let lt : i < length S = known.requires.0 in
+  let next : i + 1 ≡ suc i = omega in
+  let clen : length C ≡ suc (length S) = fenced-length 0 S C f in
+  let P = take i S in
+  let T = drop (suc i) S in
+  let Q = take i C in
+  let D = drop (suc (suc i)) C in
+  let fsep : get_elem? S i ≡ Some sep = known.remove-sep.ensures.value in
+  let fb : get_elem? C (suc i) ≡ Some b = subst (λ n. get_elem? C n ≡ Some b) next known.remove-right.ensures.value in
+  let C1a : known.borrow-remove.new ≡ take (suc i) C ++ D = grind (known.remove-right.ensures.rest, next) in
+  let below : i < length (take (suc i) C) = grind (lengths, clen, lt) in
+  let fa : get_elem? C i ≡ Some a =
+        grind (known.deref_mut.ensures.before, known.element-value.is, C1a,
+          at_front (take (suc i) C) D i below, at_take C (suc i) i omega) in
+  let Sis : S ≡ P ++ sep ∷ T = around S i sep fsep in
+  let Cis : C ≡ Q ++ a ∷ b ∷ D =
+        grind (around C i a fa, around (drop (suc i) C) 0 b (at_drop C (suc i) ∙ fb), drop-drop 1 (suc i) C) in
+  let ilen : i ≡ length Q = grind (lengths, clen, lt) in
+  let plen : i ≡ length P = grind (lengths, lt) in
+  let ffull : Fenced 0 (P ++ sep ∷ T) (Q ++ a ∷ b ∷ D) =
+        subst (Fenced 0 (P ++ sep ∷ T)) Cis (subst (λ ss. Fenced 0 ss C) Sis f) in
+  let efull : Even (Q ++ a ∷ b ∷ D) = subst Even Cis known.requires.2 in
+  let m = known.borrow-merge_nodes.new in
+  let ens = known.merge_nodes-split.ensures in
+  let C1 : known.borrow-remove.new ≡ Q ++ a ∷ D = grind (C1a, take_at C i fa, append_assoc) in
+  let C2a : known.borrow-deref_mut.new ≡ set known.borrow-remove.new i m =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let C2 : known.borrow-deref_mut.new ≡ Q ++ m ∷ D =
+        C2a ∙ ap (λ l. set l i m) C1 ∙ ap (λ k. set (Q ++ a ∷ D) k m) ilen ∙ set-middle Q D a m in
+  let S1 : known.borrow-remove-2.new ≡ P ++ T = grind (known.remove-sep.ensures.rest, next) in
+  let lens : length Q ≡ length P = sym ilen ∙ plen in
+  let parts = append-allcoherent Q (a ∷ b ∷ D) (subst AllCoherent Cis known.requires.4) in
+  let cD : AllCoherent D = parts.1.1.1 in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let u = sp.1 in
+        let k : i + 1 ≡ suc (length Q) = grind (ilen) in
+        let cs : known.args.children.new ≡ Q ++ m ∷ u ∷ D =
+              way.insert.ensures.value ∙ ap (λ l. take (i + 1) l ++ u ∷ drop (i + 1) l) C2
+              ∙ ap (λ n. take n (Q ++ m ∷ D) ++ u ∷ drop n (Q ++ m ∷ D)) k ∙ insert-next Q D m u in
+        subst⁻¹ AllCoherent cs
+          (allcoherent-append Q (m ∷ u ∷ D) parts.0
+            (ens.coherent.0, (splitcoherent-some sp way.in-Some.is ens.coherent.1, cD)))
+    | inr way ↦
+        let cs : known.args.children.new ≡ Q ++ m ∷ D = way.end-children ∙ C2 in
+        subst⁻¹ AllCoherent cs (allcoherent-append Q (m ∷ D) parts.0 (ens.coherent.0, cD))
+  ]
+
+pub numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-fills {𝓁} : numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-fills-goal {𝓁}
+numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-fills _ known =
+  grind (known.end-self, known.split_branch-sep.ensures.halves, known.if-len-gt64.is, known.len.ensures.value,
+    fenced-length 0 known.borrow-insert_below.new known.borrow-insert_below-2.new known.insert_below-was.ensures.fenced)
+
+pub numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-coherent {𝓁} : numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-coherent-goal {𝓁}
+numbers-impl-Branch-V-insert-returns-then-len-gt64-clause-coherent _ known =
+  let lower = coherent-branch nat_laws counts known.borrow-split_branch.new known.borrow-split_branch-then-len-gt64.new
+        known.split_branch-sep.ensures.coherent.0 in
+  (subst⁻¹ Coherent known.end-self lower, known.split_branch-sep.ensures.coherent.1)
+
+pub numbers-impl-Branch-V-insert-returns-clause-coherent {𝓁} : numbers-impl-Branch-V-insert-returns-clause-coherent-goal {𝓁}
+numbers-impl-Branch-V-insert-returns-clause-coherent _ known =
+  (subst⁻¹ Coherent known.end-self
+    (coherent-branch nat_laws counts known.borrow-insert_below.new known.borrow-insert_below-2.new
+      known.insert_below-was.ensures.coherent), tt)

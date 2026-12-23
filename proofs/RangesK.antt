@@ -1,12 +1,14 @@
 -- Facts about the entries in a range of keys, for any key order that keeps the laws.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, Some, [], cond, drop, length, refl, take, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, Some, [], drop, length, refl, take, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌
 from native.List use get_elem?, take-append-drop
 from std.Path use ap, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
-from Rattle.bplustree.specs.Keyed use Keys, Above, Ascending, AtLeast, Below, StartsAtLeast, between, keys_of, until
+from Rattle.bplustree.specs.Keyed use
+    Keys, Above, Ascending, AtLeast, Below, StartsAtLeast, between, keys_of, until, zip
 from Rattle.bplustree.crate.proofs.Keys use Laws, leb-of-le, leb-of-lt, ltb-of-le
+from Rattle.bplustree.crate.proofs.EntriesK use zip-append
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
   pub atleast-from-above : (k x : K) (xs : List K) → O.le k x → Above O x xs → AtLeast O k xs
@@ -21,6 +23,38 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
 
   mod _ {V : Type 0} where
 
+    -- Nothing is in range once the keys reach `hi`.
+    pub between-none-above : (lo hi : K) (xs : List K) (ws : List V) → AtLeast O hi xs
+        → between O lo hi (zip xs ws) ≡ []
+    between-none-above _ _ [] _ _ = refl
+    between-none-above _ _ (_ ∷ _) [] _ = refl
+    between-none-above lo hi (x ∷ xs) (w ∷ ws) at =
+      grind (between-none-above lo hi xs ws at.1, ltb-of-le L x hi at.0)
+
+    -- Keys below `lo` aren't in range.
+    pub between-past-below : (lo hi : K) (xs : List K) (us : List V) (rest : List (K × V)) → Below O lo xs
+        → length xs ≡ length us → between O lo hi (zip xs us ++ rest) ≡ between O lo hi rest
+    between-past-below _ _ [] [] _ _ _ = refl
+    between-past-below _ _ [] (_ ∷ _) _ _ lengths = absurd (omega only lengths)
+    between-past-below _ _ (_ ∷ _) [] _ _ lengths = absurd (omega only lengths)
+    between-past-below lo hi (x ∷ xs) (u ∷ us) rest below lengths =
+      grind (between-past-below lo hi xs us rest below.1 (omega only lengths), leb-of-lt L lo x below.0)
+
+    pub between-from : (lo hi : K) (s : ℕ) (ks : List K) (vs : List V) → Below O lo (take s ks)
+        → length (take s ks) ≡ length (take s vs)
+        → between O lo hi (zip ks vs) ≡ between O lo hi (zip (drop s ks) (drop s vs))
+    between-from lo hi s ks vs below lens =
+      ap (λ l. between O lo hi (zip l vs)) (sym (take-append-drop s ks))
+      ∙ ap (λ l. between O lo hi (zip (take s ks ++ drop s ks) l)) (sym (take-append-drop s vs))
+      ∙ ap (between O lo hi) (zip-append L (take s ks) (take s vs) (drop s ks) (drop s vs) lens)
+      ∙ between-past-below lo hi (take s ks) (take s vs) (zip (drop s ks) (drop s vs)) below lens
+
+    -- Nothing is below `hi` once the keys reach it.
+    pub until-none-above : (hi : K) (xs : List K) (ws : List V) → AtLeast O hi xs → until O hi (zip xs ws) ≡ []
+    until-none-above _ [] _ _ = refl
+    until-none-above _ (_ ∷ _) [] _ = refl
+    until-none-above hi (x ∷ xs) (w ∷ ws) at = grind (until-none-above hi xs ws at.1, ltb-of-le L x hi at.0)
+
     pub until-atleast : (hi : K) (l : List (K × V)) → AtLeast O hi (keys_of l) → until O hi l ≡ []
     until-atleast _ [] _ = refl
     until-atleast hi (e ∷ l) at = grind (until-atleast hi l at.1, ltb-of-le L e.0 hi at.0)
@@ -33,3 +67,21 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     pub between-until : (lo hi : K) (xs : List (K × V)) → AtLeast O lo (keys_of xs) → between O lo hi xs ≡ until O hi xs
     between-until _ _ [] _ = refl
     between-until lo hi (x ∷ xs) at = grind (between-until lo hi xs at.1, leb-of-le L lo x.0 at.0)
+
+mod _ {K V : Type 0} where
+  pub zip-nil-right : (xs : List K) → zip {V = V} xs [] ≡ []
+  zip-nil-right [] = refl
+  zip-nil-right (_ ∷ _) = refl
+
+  pub zip-drop-end : (i : ℕ) (ks : List K) (vs : List V) → length ks ≤ i → zip (drop i ks) (drop i vs) ≡ []
+  zip-drop-end zero [] _ _ = refl
+  zip-drop-end zero (_ ∷ _) _ le = absurd (omega only le)
+  zip-drop-end (suc _) [] _ _ = refl
+  zip-drop-end (suc i) (_ ∷ ks) [] _ = zip-nil-right (drop i ks)
+  zip-drop-end (suc i) (_ ∷ ks) (_ ∷ vs) le = zip-drop-end i ks vs (omega only le)
+
+  pub zip-drop-next : (i : ℕ) (k : K) (v : V) (ks : List K) (vs : List V) → get_elem? ks i ≡ Some k
+      → get_elem? vs i ≡ Some v → zip (drop i ks) (drop i vs) ≡ (k, v) ∷ zip (drop (i + 1) ks) (drop (i + 1) vs)
+  zip-drop-next i k v ks vs at_k at_v =
+    ap (λ l. zip l (drop i vs)) (drop_next ks i at_k)
+    ∙ ap (λ l. zip (k ∷ drop (i + 1) ks) l) (drop_next vs i at_v)

@@ -1,0 +1,52 @@
+-- Facts about the entries in a range of keys.
+
+from RattleGenerated.Prelude use List, Some, [], drop, length, take, ℕ, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from Rattle.bplustree.specs.Numbers use Above, Ascending, AtLeast, Below, StartsAtLeast, between, keys_of, until, zip
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+
+use Rattle.bplustree.crate.proofs.RangesK as G
+
+pub atleast-from-above : (k x : ℕ) (xs : List ℕ) → k ≤ x → Above x xs → AtLeast k xs
+atleast-from-above = G.atleast-from-above nat_laws
+
+-- In keys that ascend, a first key of at least `k` makes them all at least `k`.
+pub atleast-from : (k : ℕ) (xs : List ℕ) → Ascending xs → StartsAtLeast k xs → AtLeast k xs
+atleast-from = G.atleast-from nat_laws
+
+mod _ {V : Type 0} where
+
+  -- Nothing is in range once the keys reach `hi`.
+  pub between-none-above : (lo hi : ℕ) (xs : List ℕ) (ws : List V) → AtLeast hi xs → between lo hi (zip xs ws) ≡ []
+  between-none-above = G.between-none-above nat_laws
+
+  -- Keys below `lo` aren't in range.
+  pub between-past-below : (lo hi : ℕ) (xs : List ℕ) (us : List V) (rest : List (ℕ × V)) → Below lo xs → length xs ≡ length us
+      → between lo hi (zip xs us ++ rest) ≡ between lo hi rest
+  between-past-below = G.between-past-below nat_laws
+
+  pub between-from : (lo hi s : ℕ) (ks : List ℕ) (vs : List V) → Below lo (take s ks) → length (take s ks) ≡ length (take s vs)
+      → between lo hi (zip ks vs) ≡ between lo hi (zip (drop s ks) (drop s vs))
+  between-from = G.between-from nat_laws
+
+  pub zip-nil-right : (xs : List ℕ) → zip {V = V} xs [] ≡ []
+  zip-nil-right = G.zip-nil-right
+
+  pub zip-drop-end : (i : ℕ) (ks : List ℕ) (vs : List V) → length ks ≤ i → zip (drop i ks) (drop i vs) ≡ []
+  zip-drop-end = G.zip-drop-end
+
+  pub zip-drop-next : (i k : ℕ) (v : V) (ks : List ℕ) (vs : List V) → get_elem? ks i ≡ Some k → get_elem? vs i ≡ Some v
+      → zip (drop i ks) (drop i vs) ≡ (k, v) ∷ zip (drop (i + 1) ks) (drop (i + 1) vs)
+  zip-drop-next = G.zip-drop-next
+
+  pub until-none-above : (hi : ℕ) (xs : List ℕ) (ws : List V) → AtLeast hi xs → until hi (zip xs ws) ≡ []
+  until-none-above = G.until-none-above nat_laws
+
+  pub until-atleast : (hi : ℕ) (l : List (ℕ × V)) → AtLeast hi (keys_of l) → until hi l ≡ []
+  until-atleast = G.until-atleast nat_laws
+
+  pub until-append : (hi : ℕ) (a b : List (ℕ × V)) → until hi (a ++ b) ≡ until hi a ++ until hi b
+  until-append = G.until-append nat_laws
+
+  pub between-until : (lo hi : ℕ) (xs : List (ℕ × V)) → AtLeast lo (keys_of xs) → between lo hi xs ≡ until hi xs
+  between-until = G.between-until nat_laws

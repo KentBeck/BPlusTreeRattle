@@ -6,15 +6,16 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 
 - Small steps, test first. Each step leaves the build green: `bazel build //:bplustree` exits 0.
 - Never weaken a contract, add `proved = False`, `unproved` or axioms to get a pass. Say which goal is open instead.
-- The model is the list of entries, `List (List ℕ × List ℕ)` (byte strings), keys ascending. Every public operation states what it does to it.
+- There are two maps: byte strings to byte strings (`src/lib.rt`), and `u64` keys to any `V` (`src/numbers.rt`). The model of each is the list of entries, `List (List ℕ × List ℕ)` or `List (ℕ × V)`, keys ascending. Every public operation states what it does to it.
 
 ## Layout of the proofs
 
-- `specs/Keyed.antt`: every spec of the tree, for keys in any order `Keys K` and nodes weighed any way `Fill K V`: the model (`find`, `put`, `grown`, `without`, `shrunk`, `between`, `until`), the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and a node's model `Node` with `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`. `specs/Lib.antt` gives them their names at byte strings and `page_fill`; contracts use those.
+- `specs/Keyed.antt`: every spec of the tree, for keys in any order `Keys K` and nodes weighed any way `Fill K V`: the model (`find`, `put`, `grown`, `without`, `shrunk`, `between`, `until`), the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and a node's model `Node` with `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`. `specs/Lib.antt` gives them their names at byte strings and `page_fill`, and `specs/Numbers.antt` at `nat_keys` (ℕ's order) and `counts` (32 entries or children at least); contracts use those, as `specs.X` and `specs.numbers.X`.
 - `specs/Bytes.antt`, `Page.antt`, `Leaf.antt`, `Seps.antt`: byte-string order, a page's layout and weights, a leaf, a branch's separators.
-- `proofs/Invariants.antt`: loop invariants and measures.
+- `proofs/Invariants.antt`: loop invariants and measures; those of `numbers` are in `proofs/Invariants/Numbers.antt`, re-exported there. Goals of `src/numbers.rt` start with `numbers-`.
 - `proofs/SortedK.antt`, `EntriesK.antt`, `RangesK.antt`, `BranchK.antt`, `CursorK.antt`, `WalkK.antt`, `CoherenceK.antt`: lemmas over any order with its `Laws`, by induction. The goal answers pass `bytes_laws` (imported as `laws`), and `page_fill` where a lemma weighs nodes.
 - `proofs/BranchK.antt`: lemmas on fenced children. `fenced-find`, `fenced-put` and `fenced-without` say the child that `route` picks answers for the whole branch; `fenced-set` and `fenced-split` say changing or splitting that child keeps the fences; `branch-stays-set` and `branch-stays-split` say the branch then stays inside its own parent's fences.
+- `proofs/Numbers/`: the map from `u64` keys. `Lookups`, `Entries`, `Sorted`, `Leaf`, `Ranges`, `Branch` and `Cursor` are the `K` lemmas at `nat_laws`; `Insert` and `Goals` answer its goals; `Shapes` shows that its invariants don't depend on the values' type. `LookupsK` and `LeafK`, on leaves kept as two parallel lists, serve only this map, as do the lemmas named `zip-…` and `…-first`.
 - `proofs/Cells.antt`: what a leaf does to its list of entries.
 - Goal answers, by what they are about: `Nodes`, `Split` (`divide`), `Settle` (`settle` and a branch's `insert` and `remove`), `Merge` and `Scan` for `src/lib.rt`; `LeafPage` for `src/leaf.rt`; `Seps` for `src/seps.rt`; `Page` and `Page*` for `src/page.rt`. `proofs/Lib.antt` only lists the modules and the default tactic.
 - A node's model is a record, not a tree: its entries, the separators below it (`marks`), and how many nodes are below it (`size`, the measure for recursion). Fences bound separators as well as keys, so a separator that moves up from a split still fits between its new neighbors. Keys are strictly below the upper fence; separators may equal it, since the fences may repeat.
@@ -169,7 +170,9 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
   - Owning the children costs nothing at point operations, and about 1.7 times at long scans, which lose the links. Children in a `Vec` or in the branch: no difference. So nodes by index aren't worth a new kind of proof.
   - Over the old proved `u64` tree the gain is clear only at chained gets (1.8 times) and perhaps sums of 100 (1.4 times); the rest is within the noise. That run of it was quieter than the one in the table above.
   - Leaves of 31 entries were slower at everything, and branches of 84 separators no faster. All three kinds of fixed node take 23 bytes per entry.
-- Kent asked for both versions: a map with fixed-size nodes beside the one for byte strings.
+- Kent asked for both versions: a map with fixed-size nodes beside the one for byte strings. In two steps:
+  1. (done) The proved `u64` tree of `b1f1b78` is back as `bplustree::numbers::BPlusTreeMap<V>`, code unchanged but for names, with its 20 tests. Its proofs carried over once the lemmas cut since then were back. Refused mutations: `split` at a quarter, `route`, `count_below` and `search` off by one at an equal key, `rebalance` picking the wrong neighbour, `range` starting at the last child or lending `hi`, and counting replacements. It runs as fast as it did (medians of 7 interleaved runs at 1M keys, ns, back / old build): insert 148 / 167, get 121 / 130, chained get 254 / 233, sum of 100 478 / 428, sum of 10,000 19,414 / 17,777, remove 153 / 164.
+  2. (not started) Swap in the boxed fixed-size nodes, this tree being the one to beat; stop if the gain isn't worth the proofs. Flat rows of values may mean giving up values of any type: decide with Kent.
 
 ### Risks
 

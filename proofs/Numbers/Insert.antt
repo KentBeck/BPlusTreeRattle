@@ -1,0 +1,277 @@
+-- The goals of `insert_below`: a key goes into the child where it belongs, and then either the child's new half goes in
+-- after it, or the child is rebalanced.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Insert ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use Some, drop, inl, inr, length, take, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?, set
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.bplustree.specs.Numbers use
+    AllCoherent, Even, Fenced, Full, Grows, Narrower, Short, Splits, Stays, Tall, branch_node, entries_of, joined
+from Rattle.bplustree.crate.proofs.Numbers.Branch use
+    branch-stays-set, branch-stays-split, entries-set, entries-set-length, entries-split, entries-split-length,
+    even-set, even-split, fenced-find, fenced-length, fenced-put, fenced-rising, fenced-set, fenced-split, full-split,
+    grown-swap, short-of, stays-narrower
+from Rattle.bplustree.crate.proofs.CoherenceK use allcoherent-set, allcoherent-split, splitcoherent-some
+from Rattle.bplustree.crate.needs use
+    numbers-insert_below-route-j-requires-goal, numbers-insert_below-in_bounds-value-goal,
+    numbers-insert_below-rebalance-requires-goal, numbers-insert_below-returns-clause-fenced-goal,
+    numbers-insert_below-returns-clause-even-goal, numbers-insert_below-returns-clause-full-goal,
+    numbers-insert_below-returns-clause-was-goal, numbers-insert_below-returns-clause-puts-goal,
+    numbers-insert_below-returns-clause-grows-goal, numbers-insert_below-returns-clause-stays-goal,
+    numbers-insert_below-returns-clause-coherent-goal
+
+pub numbers-insert_below-route-j-requires {𝓁} : numbers-insert_below-route-j-requires-goal {𝓁}
+numbers-insert_below-route-j-requires _ known =
+  fenced-rising 0 known.args.seps.old known.args.children.old known.requires.0
+
+pub numbers-insert_below-in_bounds-value {𝓁} : numbers-insert_below-in_bounds-value-goal {𝓁}
+numbers-insert_below-in_bounds-value _ known =
+  grind (known.route-j.ensures.value.0, fenced-length 0 known.args.seps.old known.args.children.old known.requires.0,
+    known.deref_mut.ensures.before)
+
+pub numbers-insert_below-rebalance-requires {𝓁} : numbers-insert_below-rebalance-requires-goal {𝓁}
+numbers-insert_below-rebalance-requires _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let child : Stays key c x = subst (Splits key c x) known.in-None.is ens.stays in
+  let tall : x.height ≡ c.height = subst (Tall c x) known.in-None.is ens.tall in
+  (route.0, subst⁻¹ (Fenced 0 S) children1 (fenced-set 0 key S cs j c x q.0 route omega found child),
+   subst⁻¹ Even children1 (even-set cs j c x q.1 found tall).0,
+   subst⁻¹ (Short j) children1 (short-of cs j c x q.2 found (subst (Grows c x) known.in-None.is ens.fills)),
+   subst⁻¹ AllCoherent children1 (allcoherent-set cs j x q.3 ens.coherent.0))
+
+pub numbers-insert_below-returns-clause-fenced {𝓁} : numbers-insert_below-returns-clause-fenced-goal {𝓁}
+numbers-insert_below-returns-clause-fenced _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let next : j + 1 ≡ suc j = omega in
+        let children2 : known.args.children.new ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.insert.ensures.value, children1, next) in
+        let seps2 : known.args.seps.new ≡ take j S ++ sp.0 ∷ drop j S = way.insert-in-Some.ensures.value in
+        let child : Splits key c x (Some sp) = subst (Splits key c x) way.in-Some.is ens.stays in
+        subst⁻¹ (λ ss. Fenced 0 ss known.args.children.new) seps2
+          (subst⁻¹ (Fenced 0 (take j S ++ sp.0 ∷ drop j S)) children2
+            (fenced-split 0 key S cs j c x sp.1 sp.0 q.0 route omega found child.0 child.1 child.2))
+    | inr way ↦
+        way.rebalance.ensures.fenced
+  ]
+
+pub numbers-insert_below-returns-clause-even {𝓁} : numbers-insert_below-returns-clause-even-goal {𝓁}
+numbers-insert_below-returns-clause-even _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let next : j + 1 ≡ suc j = omega in
+        let children2 : known.args.children.new ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.insert.ensures.value, children1, next) in
+        let seps2 : known.args.seps.new ≡ take j S ++ sp.0 ∷ drop j S = way.insert-in-Some.ensures.value in
+        let tall : Tall c x (Some sp) = subst (Tall c x) way.in-Some.is ens.tall in
+        subst⁻¹ Even children2 (even-split cs j c x sp.1 q.1 found tall.0 tall.1).0
+    | inr way ↦
+        way.rebalance.ensures.even
+  ]
+
+pub numbers-insert_below-returns-clause-full {𝓁} : numbers-insert_below-returns-clause-full-goal {𝓁}
+numbers-insert_below-returns-clause-full _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let next : j + 1 ≡ suc j = omega in
+        let children2 : known.args.children.new ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.insert.ensures.value, children1, next) in
+        let seps2 : known.args.seps.new ≡ take j S ++ sp.0 ∷ drop j S = way.insert-in-Some.ensures.value in
+        let g : Grows c x (Some sp) = subst (Grows c x) way.in-Some.is ens.fills in
+        subst⁻¹ Full children2 (full-split cs j c x sp.1 q.2 found g.0 g.1)
+    | inr way ↦
+        way.rebalance.ensures.full
+  ]
+
+pub numbers-insert_below-returns-clause-was {𝓁} : numbers-insert_below-returns-clause-was-goal {𝓁}
+numbers-insert_below-returns-clause-was _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  ens.was ∙ sym (fenced-find 0 key S cs j c q.0 route found)
+
+pub numbers-insert_below-returns-clause-puts {𝓁} : numbers-insert_below-returns-clause-puts-goal {𝓁}
+numbers-insert_below-returns-clause-puts _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let A = entries_of (take j cs) in
+  let B = entries_of (drop (suc j) cs) in
+  let res = known.insert-was.result in
+  let after : entries_of known.args.children.new ≡ A ++ (joined x res.1 ++ B) =
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let next : j + 1 ≡ suc j = omega in
+        let children2 : known.args.children.new ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.insert.ensures.value, children1, next) in
+        let seps2 : known.args.seps.new ≡ take j S ++ sp.0 ∷ drop j S = way.insert-in-Some.ensures.value in
+        ap entries_of children2 ∙ entries-split cs j x sp.1 (at_bound cs j found)
+          ∙ ap (λ m. A ++ (m ++ B)) (sym (ap (joined x) way.in-Some.is))
+    | inr way ↦
+        way.rebalance.ensures.all ∙ ap entries_of children1 ∙ entries-set cs j x (at_bound cs j found)
+          ∙ ap (λ m. A ++ (m ++ B)) (sym (ap (joined x) way.in-None.is))
+  ] in
+  after ∙ grind (ens.puts, fenced-put 0 key known.args.value S cs j c q.0 route found)
+
+pub numbers-insert_below-returns-clause-grows {𝓁} : numbers-insert_below-returns-clause-grows-goal {𝓁}
+numbers-insert_below-returns-clause-grows _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let res = known.insert-was.result in
+  let after : length (entries_of known.args.children.new) + length c.all ≡ length (entries_of cs) + length (joined x res.1) =
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let next : j + 1 ≡ suc j = omega in
+        let children2 : known.args.children.new ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.insert.ensures.value, children1, next) in
+        let seps2 : known.args.seps.new ≡ take j S ++ sp.0 ∷ drop j S = way.insert-in-Some.ensures.value in
+        grind (entries-split-length cs j c x sp.1 found, children2, ap (joined x) way.in-Some.is)
+    | inr way ↦
+        grind (entries-set-length cs j c x found, way.rebalance.ensures.all, children1, ap (joined x) way.in-None.is)
+  ] in
+  grown-swap res.0 (length (entries_of known.args.children.new)) (length c.all) (length (entries_of cs))
+    (length (joined x res.1)) after ens.grows
+
+pub numbers-insert_below-returns-clause-stays {𝓁} : numbers-insert_below-returns-clause-stays-goal {𝓁}
+numbers-insert_below-returns-clause-stays _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let next : j + 1 ≡ suc j = omega in
+        let children2 : known.args.children.new ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.insert.ensures.value, children1, next) in
+        let seps2 : known.args.seps.new ≡ take j S ++ sp.0 ∷ drop j S = way.insert-in-Some.ensures.value in
+        let child : Splits key c x (Some sp) = subst (Splits key c x) way.in-Some.is ens.stays in
+        subst⁻¹ (λ ss. Stays key (branch_node S cs) (branch_node ss known.args.children.new)) seps2
+          (subst⁻¹ (λ cc. Stays key (branch_node S cs) (branch_node (take j S ++ sp.0 ∷ drop j S) cc)) children2
+            (branch-stays-split key S cs j c x sp.1 sp.0 found child.0))
+    | inr way ↦
+        let child : Stays key c x = subst (Splits key c x) way.in-None.is ens.stays in
+        let new = branch_node known.args.seps.new known.args.children.new in
+        stays-narrower key (branch_node S cs) (branch_node S (set cs j x)) new
+          (branch-stays-set key S cs j c x found child)
+          (subst (λ cc. Narrower (branch_node S cc) new) children1 way.rebalance.ensures.narrower)
+  ]
+
+pub numbers-insert_below-returns-clause-coherent {𝓁} : numbers-insert_below-returns-clause-coherent-goal {𝓁}
+numbers-insert_below-returns-clause-coherent _ known =
+  let S = known.args.seps.old in
+  let cs = known.args.children.old in
+  let key = known.args.key in
+  let j = known.route-j.result in
+  let c = known.element-value.value in
+  let x = known.borrow-insert.new in
+  let q = known.requires in
+  let route = known.route-j.ensures.value in
+  let ens = known.insert-was.ensures in
+  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
+        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  elim known.match-split.branch [
+    | inl way ↦
+        let sp = way.in-Some.field-0 in
+        let next : j + 1 ≡ suc j = omega in
+        let children2 : known.args.children.new ≡ take (suc j) (set cs j x) ++ sp.1 ∷ drop (suc j) (set cs j x) =
+              grind (way.insert.ensures.value, children1, next) in
+        let seps2 : known.args.seps.new ≡ take j S ++ sp.0 ∷ drop j S = way.insert-in-Some.ensures.value in
+        subst⁻¹ AllCoherent children2
+          (allcoherent-split cs j x sp.1 q.3 ens.coherent.0 (splitcoherent-some sp way.in-Some.is ens.coherent.1))
+    | inr way ↦
+        way.rebalance.ensures.coherent
+  ]

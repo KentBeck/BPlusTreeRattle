@@ -1,22 +1,125 @@
 -- Facts about keys in order, for any key order that keeps the laws.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, Some, [], drop, false, inl, inr, refl, take, ℕ, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use
+    List, Some, [], cond, drop, inl, inr, length, refl, take, ℕ, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, false
 from native.List use get_elem?
-from Rattle.bplustree.specs.Keyed use Keys, Above, Ascending, AtLeast, AtMost, Rising, StartsAtLeast
-from Rattle.bplustree.crate.proofs.Keys use Laws, lt-not-le
-from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
-from std.Path use subst, subst⁻¹
+from Rattle.bplustree.specs.Keyed use
+    Keys, Above, Ascending, AtLeast, AtMost, BelongsAt, Below, Rising, RoutesTo, StartsAtLeast, atmost_count,
+    below_count
+from Rattle.bplustree.crate.proofs.Keys use Laws, leb-of-le, leb-of-lt, ltb-of-le, ltb-of-lt, lt-not-le
+from std.Path use subst⁻¹, subst
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
   pub above-lower : (k x : K) (xs : List K) → O.lt k x → Above O x xs → Above O k xs
   above-lower _ _ [] _ _ = tt
   above-lower k x (y ∷ ys) lt above = (L.lt-trans k x y lt above.0, above-lower k x ys lt above.1)
 
+  pub above-put : (x key : K) (front back : List K) → O.lt x key → Above O x (front ++ back)
+      → Above O x (front ++ key ∷ back)
+  above-put x key [] back lt above = (lt, above)
+  above-put x key (a ∷ front) back lt above = (above.0, above-put x key front back lt above.1)
+
+  pub ascending-put : (key : K) (xs ys : List K)
+      → Ascending O (xs ++ ys) → Below O key xs → Above O key ys → Ascending O (xs ++ key ∷ ys)
+  ascending-put key [] ys asc below above = (above, asc)
+  ascending-put key (x ∷ xs) ys asc below above =
+    (above-put x key xs ys below.0 asc.0, ascending-put key xs ys asc.1 below.1 above)
+
   pub ascending-drop : (i : ℕ) (xs : List K) → Ascending O xs → Ascending O (drop i xs)
   ascending-drop zero xs asc = asc
   ascending-drop (suc i) [] asc = tt
   ascending-drop (suc i) (x ∷ xs) asc = ascending-drop i xs asc.1
+
+  pub below-snoc : (k x : K) (xs : List K) → Below O k xs → O.lt x k → Below O k (xs ++ [ x ])
+  below-snoc k x [] _ lt = (lt, tt)
+  below-snoc k x (y ∷ ys) below lt = (below.0, below-snoc k x ys below.1 lt)
+
+  pub starts-at-end : (k : K) (i : ℕ) (xs : List K) → length xs ≤ i → StartsAtLeast O k (drop i xs)
+  starts-at-end _ zero [] _ = tt
+  starts-at-end _ zero (_ ∷ _) le = absurd (omega only le)
+  starts-at-end _ (suc _) [] _ = tt
+  starts-at-end k (suc i) (_ ∷ xs) le = starts-at-end k i xs (omega only le)
+
+  pub starts-at : (k : K) (i : ℕ) (x : K) (xs : List K) → get_elem? xs i ≡ Some x → O.le k x
+      → StartsAtLeast O k (drop i xs)
+  starts-at _ _ _ [] found _ = absurd (grind only found)
+  starts-at k zero x (y ∷ _) found le = let e : y ≡ x = grind only found in subst⁻¹ (O.le k) e le
+  starts-at k (suc i) x (_ ∷ xs) found le = starts-at k i x xs found le
+
+  pub above-remove : (a x : K) (xs ys : List K) → Above O a (xs ++ x ∷ ys) → Above O a (xs ++ ys)
+  above-remove _ _ [] _ above = above.1
+  above-remove a x (y ∷ xs) ys above = (above.0, above-remove a x xs ys above.1)
+
+  pub ascending-remove : (x : K) (xs ys : List K) → Ascending O (xs ++ x ∷ ys) → Ascending O (xs ++ ys)
+  ascending-remove _ [] _ asc = asc.1
+  ascending-remove x (y ∷ xs) ys asc = (above-remove y x xs ys asc.0, ascending-remove x xs ys asc.1)
+
+  -- ---- Counting instead of stopping: in a list that doesn't go down, how many items are at most (or below) a key
+  -- is where the key goes.
+
+  pub above-atleast : (x : K) (xs : List K) → Above O x xs → AtLeast O x xs
+  above-atleast _ [] _ = tt
+  above-atleast x (y ∷ ys) above = (L.lt-le x y above.0, above-atleast x ys above.1)
+
+  pub ascending-rising : (xs : List K) → Ascending O xs → Rising O xs
+  ascending-rising [] _ = tt
+  ascending-rising (x ∷ xs) asc = (above-atleast x xs asc.0, ascending-rising xs asc.1)
+
+  pub atmost-count-zero : (k x : K) (xs : List K) → O.lt k x → AtLeast O x xs → atmost_count O k xs ≡ 0
+  atmost-count-zero _ _ [] _ _ = refl
+  atmost-count-zero k x (y ∷ ys) lt at =
+    grind (atmost-count-zero k x ys lt at.1, leb-of-lt L y k (L.lt-le-trans k x y lt at.0))
+
+  pub below-count-zero : (k x : K) (xs : List K) → O.le k x → AtLeast O x xs → below_count O k xs ≡ 0
+  below-count-zero _ _ [] _ _ = refl
+  below-count-zero k x (y ∷ ys) le at =
+    grind (below-count-zero k x ys le at.1, ltb-of-le L y k (L.le-trans k x y le at.0))
+
+  pub routes-count : (k : K) (xs : List K) → Rising O xs → RoutesTo O k xs (atmost_count O k xs)
+  routes-count k [] _ = (omega, tt, tt)
+  routes-count k (x ∷ xs) r =
+    elim (L.lt-or-le k x) [
+      | inl lt ↦
+          let c : atmost_count O k (x ∷ xs) ≡ 0 =
+            grind (leb-of-lt L x k lt, atmost-count-zero k x xs lt r.0) in
+          subst⁻¹ (RoutesTo O k (x ∷ xs)) c (omega, tt, lt)
+      | inr le ↦
+          let rest = routes-count k xs r.1 in
+          let c : atmost_count O k (x ∷ xs) ≡ suc (atmost_count O k xs) = grind (leb-of-le L x k le) in
+          subst⁻¹ (RoutesTo O k (x ∷ xs)) c (omega only rest.0, (le, rest.1), rest.2)
+    ]
+
+  pub belongs-count : (k : K) (xs : List K) → Rising O xs → BelongsAt O k xs (below_count O k xs)
+  belongs-count k [] _ = (omega, tt, tt)
+  belongs-count k (x ∷ xs) r =
+    elim (L.lt-or-le x k) [
+      | inl lt ↦
+          let rest = belongs-count k xs r.1 in
+          let c : below_count O k (x ∷ xs) ≡ suc (below_count O k xs) = grind (ltb-of-lt L x k lt) in
+          subst⁻¹ (BelongsAt O k (x ∷ xs)) c (omega only rest.0, (lt, rest.1), rest.2)
+      | inr le ↦
+          let c : below_count O k (x ∷ xs) ≡ 0 = grind (ltb-of-le L x k le, below-count-zero k x xs le r.0) in
+          subst⁻¹ (BelongsAt O k (x ∷ xs)) c (omega, tt, le)
+    ]
+
+  pub atmost-count-snoc : (k x : K) (xs : List K)
+      → atmost_count O k (xs ++ [ x ]) ≡ atmost_count O k xs + cond (O.leb x k) 1 0
+  atmost-count-snoc k x [] = grind
+  atmost-count-snoc k x (y ∷ ys) = grind (atmost-count-snoc k x ys)
+
+  pub below-count-snoc : (k x : K) (xs : List K)
+      → below_count O k (xs ++ [ x ]) ≡ below_count O k xs + cond (O.ltb x k) 1 0
+  below-count-snoc k x [] = grind
+  below-count-snoc k x (y ∷ ys) = grind (below-count-snoc k x ys)
+
+  pub atmost-count-length : (k : K) (xs : List K) → atmost_count O k xs ≤ length xs
+  atmost-count-length _ [] = omega
+  atmost-count-length k (x ∷ xs) = grind (atmost-count-length k xs)
+
+  pub below-count-length : (k : K) (xs : List K) → below_count O k xs ≤ length xs
+  below-count-length _ [] = omega
+  below-count-length k (x ∷ xs) = grind (below-count-length k xs)
 
   pub above-from : (key : K) (i : ℕ) (ks : List K) → Ascending O ks → StartsAtLeast O key (drop i ks)
       → ((x : K) → get_elem? ks i ≡ Some x → O.eqb x key ≡ false) → Above O key (drop i ks)
@@ -30,16 +133,6 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
     (lt, above-lower key y ys lt asc.0)
   above-from _ (suc _) [] _ _ _ = tt
   above-from key (suc i) (_ ∷ ys) asc starts differs = above-from key i ys asc.1 starts differs
-
-  -- ---- In a list that doesn't go down, one item places all those before or after it.
-
-  pub above-atleast : (x : K) (xs : List K) → Above O x xs → AtLeast O x xs
-  above-atleast _ [] _ = tt
-  above-atleast x (y ∷ ys) above = (L.lt-le x y above.0, above-atleast x ys above.1)
-
-  pub ascending-rising : (xs : List K) → Ascending O xs → Rising O xs
-  ascending-rising [] _ = tt
-  ascending-rising (x ∷ xs) asc = (above-atleast x xs asc.0, ascending-rising xs asc.1)
 
   pub rising-atmost-take : (xs : List K) (i : ℕ) (x key : K) → Rising O xs → get_elem? xs i ≡ Some x → O.le x key
       → AtMost O key (take (suc i) xs)

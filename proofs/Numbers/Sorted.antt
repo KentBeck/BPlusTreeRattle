@@ -1,0 +1,70 @@
+-- Facts about keys in order.
+
+from RattleGenerated.Prelude use List, Some, cond, drop, leb, length, ltb, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, [], ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from Rattle.bplustree.specs.Numbers use
+    Above, Ascending, AtLeast, BelongsAt, Below, Rising, RoutesTo, StartsAtLeast, atmost_count, below_count
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+
+use Rattle.bplustree.crate.proofs.SortedK as G
+
+pub above-lower : (k x : ℕ) (xs : List ℕ) → k < x → Above x xs → Above k xs
+above-lower = G.above-lower nat_laws
+
+pub above-put : (x key : ℕ) (front back : List ℕ) → x < key → Above x (front ++ back) → Above x (front ++ key ∷ back)
+above-put = G.above-put nat_laws
+
+pub ascending-put : (key : ℕ) (xs ys : List ℕ)
+    → Ascending (xs ++ ys) → Below key xs → Above key ys → Ascending (xs ++ key ∷ ys)
+ascending-put = G.ascending-put nat_laws
+
+pub ascending-drop : (i : ℕ) (xs : List ℕ) → Ascending xs → Ascending (drop i xs)
+ascending-drop = G.ascending-drop nat_laws
+
+pub below-snoc : (k x : ℕ) (xs : List ℕ) → Below k xs → x < k → Below k (xs ++ [ x ])
+below-snoc = G.below-snoc nat_laws
+
+pub starts-at-end : (k i : ℕ) (xs : List ℕ) → length xs ≤ i → StartsAtLeast k (drop i xs)
+starts-at-end = G.starts-at-end nat_laws
+
+pub starts-at : (k i x : ℕ) (xs : List ℕ) → get_elem? xs i ≡ Some x → k ≤ x → StartsAtLeast k (drop i xs)
+starts-at = G.starts-at nat_laws
+
+pub above-remove : (a x : ℕ) (xs ys : List ℕ) → Above a (xs ++ x ∷ ys) → Above a (xs ++ ys)
+above-remove = G.above-remove nat_laws
+
+pub ascending-remove : (x : ℕ) (xs ys : List ℕ) → Ascending (xs ++ x ∷ ys) → Ascending (xs ++ ys)
+ascending-remove = G.ascending-remove nat_laws
+
+-- ---- Counting instead of stopping: in a list that doesn't go down, how many items are at most (or below) a key
+-- is where the key goes.
+
+pub above-atleast : (x : ℕ) (xs : List ℕ) → Above x xs → AtLeast x xs
+above-atleast = G.above-atleast nat_laws
+
+pub ascending-rising : (xs : List ℕ) → Ascending xs → Rising xs
+ascending-rising = G.ascending-rising nat_laws
+
+pub atmost-count-zero : (k x : ℕ) (xs : List ℕ) → k < x → AtLeast x xs → atmost_count k xs ≡ 0
+atmost-count-zero = G.atmost-count-zero nat_laws
+
+pub below-count-zero : (k x : ℕ) (xs : List ℕ) → k ≤ x → AtLeast x xs → below_count k xs ≡ 0
+below-count-zero = G.below-count-zero nat_laws
+
+pub routes-count : (k : ℕ) (xs : List ℕ) → Rising xs → RoutesTo k xs (atmost_count k xs)
+routes-count = G.routes-count nat_laws
+
+pub belongs-count : (k : ℕ) (xs : List ℕ) → Rising xs → BelongsAt k xs (below_count k xs)
+belongs-count = G.belongs-count nat_laws
+
+pub atmost-count-snoc : (k x : ℕ) (xs : List ℕ) → atmost_count k (xs ++ [ x ]) ≡ atmost_count k xs + cond (leb x k) 1 0
+atmost-count-snoc = G.atmost-count-snoc nat_laws
+
+pub below-count-snoc : (k x : ℕ) (xs : List ℕ) → below_count k (xs ++ [ x ]) ≡ below_count k xs + cond (ltb x k) 1 0
+below-count-snoc = G.below-count-snoc nat_laws
+
+pub atmost-count-length : (k : ℕ) (xs : List ℕ) → atmost_count k xs ≤ length xs
+atmost-count-length = G.atmost-count-length nat_laws
+
+pub below-count-length : (k : ℕ) (xs : List ℕ) → below_count k xs ≤ length xs
+below-count-length = G.below-count-length nat_laws

@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc
 from RattleGenerated.Prelude use List, [], false, length, ltb, true, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
 from std.Path use subst
-from Rattle.bplustree.specs.Keyed use Fill, Keys, Node, Fenced, Near, branch_node
+from Rattle.bplustree.specs.Keyed use Fill, Keys, Node, Fenced, Near, branch_node, counts
 from Rattle.bplustree.specs.Page use page_fill
 from Rattle.bplustree.crate.proofs.BranchK use fenced-length
 from Rattle.bplustree.crate.proofs.Keys use Laws
@@ -11,6 +11,9 @@ from Rattle.bplustree.crate.proofs.Keys use Laws
 -- What the proofs need of a weight: a branch within the slack of enough has a separator, so at least two children.
 pub record FillLaws {K V : Type 0} (F : Fill K V) : Type 0 where
   pub parted : (seps : List K) → F.low ≤ F.branch seps (suc (length seps)) + F.slack → 1 ≤ length seps
+
+pub counts-laws : {K V : Type 0} → FillLaws (counts {K = K} {V = V})
+counts-laws = record { parted = λ seps near. omega only near; }
 
 page-parted : (seps : List (List ℕ)) → page_fill.low ≤ page_fill.branch seps (suc (length seps)) + page_fill.slack
     → 1 ≤ length seps

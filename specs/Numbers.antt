@@ -1,0 +1,294 @@
+-- What the contracts of the map from `u64` keys say: the specs in `Keyed`, for keys in the order of ℕ.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_elem?
+from RattleOwnership.References use RefValue
+from Rattle.bplustree.specs.Keyed use
+    nat_keys, Above as KAbove, Below as KBelow, AtLeast as KAtLeast, StartsAtLeast as KStartsAtLeast,
+    Ascending as KAscending, Rising as KRising, atmost_count as Katmost_count, below_count as Kbelow_count,
+    BelongsAt as KBelongsAt, AtMost as KAtMost, StartsAbove as KStartsAbove, RoutesTo as KRoutesTo,
+    BelowCap as KBelowCap, Past as KPast, Leads as KLeads, Node as KNode, zip as Kzip, find as Kfind, put as Kput,
+    without as Kwithout, shrunk as Kshrunk, between as Kbetween, until as Kuntil, grown as Kgrown, lookup as Klookup,
+    keys_of as Kkeys_of, leaf_node as Kleaf_node, entries_of as Kentries_of, marks_of as Kmarks_of,
+    Coherent as KCoherent, AllCoherent as KAllCoherent, SplitCoherent as KSplitCoherent, weave as Kweave, Tag,
+    keys_in, seps_in, sizes as Ksizes, top as Ktop, branch_node as Kbranch_node, Level as KLevel, Even as KEven,
+    Tall as KTall, Over as KOver, Under as KUnder, Fenced as KFenced, Stays as KStays, glue as Kglue,
+    joined as Kjoined, Narrower as KNarrower, Splits as KSplits, AllFull as KAllFull, Full as KFull,
+    fill_at as Kfill_at, Short as KShort, Pair as KPair, Grows as KGrows, Merged as KMerged, Enough as KEnough,
+    Near as KNear, Loses as KLoses, counts, Fits as KFits, Rung as KRung, trail as Ktrail, AllUnder as KAllUnder,
+    CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now as Kboth_now, UnderCap as KUnderCap,
+    cap_after as Kcap_after
+
+-- A map is the list of its entries, (key, value), whose keys ascend.
+
+-- Every item of the list is larger than `k`.
+abbrev pub Above : ℕ → List ℕ → Type 0
+Above = KAbove nat_keys
+
+-- Every item of the list is smaller than `k`.
+abbrev pub Below : ℕ → List ℕ → Type 0
+Below = KBelow nat_keys
+
+-- No item of the list is smaller than `k`.
+abbrev pub AtLeast : ℕ → List ℕ → Type 0
+AtLeast = KAtLeast nat_keys
+
+-- The list doesn't start with an item smaller than `k`.
+abbrev pub StartsAtLeast : ℕ → List ℕ → Type 0
+StartsAtLeast = KStartsAtLeast nat_keys
+
+-- Each key is smaller than every key after it.
+abbrev pub Ascending : List ℕ → Type 0
+Ascending = KAscending nat_keys
+
+-- No item is smaller than one before it.
+abbrev pub Rising : List ℕ → Type 0
+Rising = KRising nat_keys
+
+-- How many items are at most `k`.
+abbrev pub atmost_count : ℕ → List ℕ → ℕ
+atmost_count = Katmost_count nat_keys
+
+-- How many items are below `k`.
+abbrev pub below_count : ℕ → List ℕ → ℕ
+below_count = Kbelow_count nat_keys
+
+-- `i` is where `key` belongs in `keys`: the keys before it are smaller, and the one at it isn't.
+abbrev pub BelongsAt : ℕ → List ℕ → ℕ → Type 0
+BelongsAt = KBelongsAt nat_keys
+
+-- No item of the list is larger than `k`.
+abbrev pub AtMost : ℕ → List ℕ → Type 0
+AtMost = KAtMost nat_keys
+
+-- The list doesn't start with an item that is `k` or smaller.
+abbrev pub StartsAbove : ℕ → List ℕ → Type 0
+StartsAbove = KStartsAbove nat_keys
+
+-- Leaf `j` is where `key` goes: the separators before it are at most `key`, and the one after it is larger.
+abbrev pub RoutesTo : ℕ → List ℕ → ℕ → Type 0
+RoutesTo = KRoutesTo nat_keys
+
+-- The list starts with `k`.
+abbrev pub Leads : ℕ → List ℕ → Type 0
+Leads = KLeads
+
+-- The cap below a level whose separators are `seps`: its first separator, or the cap below it.
+abbrev pub cap_after : Option ℕ → List ℕ → Option ℕ
+cap_after = Kcap_after
+
+-- Every key is below the cap, if there is one.
+abbrev pub BelowCap : Option ℕ → List ℕ → Type 0
+BelowCap = KBelowCap nat_keys
+
+-- Every key is at least the cap; with no cap, there are none.
+abbrev pub Past : Option ℕ → List ℕ → Type 0
+Past = KPast nat_keys
+
+-- ---- Entries and nodes, whose values have any type `V`.
+
+-- A node of the tree, as contracts see it.
+abbrev pub Node : Type 0 → Type 0
+Node V = KNode ℕ V
+
+mod _ {V : Type 0} where
+
+  -- The entries of parallel lists of keys and values.
+  abbrev pub zip : List ℕ → List V → List (ℕ × V)
+  zip = Kzip
+
+  -- The value of `key`.
+  abbrev pub find : List (ℕ × V) → ℕ → Option V
+  find = Kfind nat_keys
+
+  -- The entries with `key` set to `v`: it replaces an entry with that key, or goes before the first larger key.
+  abbrev pub put : ℕ → V → List (ℕ × V) → List (ℕ × V)
+  put = Kput nat_keys
+
+  -- The entries without the one whose key is `key`, if there is one.
+  abbrev pub without : ℕ → List (ℕ × V) → List (ℕ × V)
+  without = Kwithout nat_keys
+
+  -- How long a map of length `n` is after removing a key whose value was `was`.
+  abbrev pub shrunk : Option V → ℕ → ℕ
+  shrunk = Kshrunk
+
+  -- The entries whose keys are at least `lo` and below `hi`, in order.
+  abbrev pub between : ℕ → ℕ → List (ℕ × V) → List (ℕ × V)
+  between = Kbetween nat_keys
+
+  -- The entries whose keys are below `hi`, in order.
+  abbrev pub until : ℕ → List (ℕ × V) → List (ℕ × V)
+  until = Kuntil nat_keys
+
+  -- How long a map of length `n` is after a put whose key had the value `was`.
+  abbrev pub grown : Option V → ℕ → ℕ
+  grown = Kgrown
+
+  -- The value of `key` in parallel lists of keys and values.
+  abbrev pub lookup : List ℕ → List V → ℕ → Option V
+  lookup = Klookup nat_keys
+
+  -- The keys of entries, in order.
+  abbrev pub keys_of : List (ℕ × V) → List ℕ
+  keys_of = Kkeys_of
+
+  abbrev pub leaf_node : List (ℕ × V) → (Node V)
+  leaf_node = Kleaf_node counts
+
+  -- The entries of the nodes, one node after another.
+  abbrev pub entries_of : List (Node V) → List (ℕ × V)
+  entries_of = Kentries_of
+
+  abbrev pub Coherent : Node V → Type 0
+  Coherent = KCoherent
+
+  abbrev pub AllCoherent : List (Node V) → Type 0
+  AllCoherent = KAllCoherent
+
+  abbrev pub SplitCoherent : Option (ℕ × Node V) → Type 0
+  SplitCoherent = KSplitCoherent
+
+  abbrev pub marks_of : List (Node V) → List ℕ
+  marks_of = Kmarks_of
+
+  abbrev pub weave : List ℕ → List (Node V) → List (Tag ℕ)
+  weave = Kweave
+
+  abbrev pub sizes : List (Node V) → ℕ
+  sizes = Ksizes
+
+  -- The height of the first node.
+  abbrev pub top : List (Node V) → ℕ
+  top = Ktop
+
+  abbrev pub branch_node : List ℕ → List (Node V) → (Node V)
+  branch_node = Kbranch_node counts
+
+  -- Every node has height `h`.
+  abbrev pub Level : ℕ → List (Node V) → Type 0
+  Level = KLevel
+
+  -- The nodes all have the same height, so every leaf below a branch is the same distance down.
+  abbrev pub Even : List (Node V) → Type 0
+  Even = KEven
+
+  -- Changing a node kept its height, and the node split off it, if any, has that height too.
+  abbrev pub Tall : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Tall = KTall
+
+  -- Every key and separator in the node is at least `b`.
+  abbrev pub Over : ℕ → (Node V) → Type 0
+  Over = KOver nat_keys
+
+  -- Every key in the node is below `s`, and no separator in it is above `s`.
+  abbrev pub Under : ℕ → (Node V) → Type 0
+  Under = KUnder nat_keys
+
+  -- Separators fence children. Each child's keys and separators are at least the fence before it (`lo` for the
+  -- first) and below the separator after it, and the fences don't go down. There is one more child than separators.
+  abbrev pub Fenced : ℕ → List ℕ → List (Node V) → Type 0
+  Fenced = KFenced nat_keys
+
+  -- `x`, in place of the node `old` where `key` goes, stays inside any fences that held `old` and `key`.
+  abbrev pub Stays : ℕ → (Node V) → (Node V) → Type 0
+  Stays = KStays nat_keys
+
+  -- Two nodes side by side, with a separator between them.
+  abbrev pub glue : (Node V) → ℕ → (Node V) → (Node V)
+  glue = Kglue
+
+  -- The entries of a node, and of the node split off it, if any.
+  abbrev pub joined : (Node V) → Option (ℕ × (Node V)) → List (ℕ × V)
+  joined = Kjoined
+
+  -- Any fence that holds `old` holds `x`.
+  abbrev pub Narrower : (Node V) → (Node V) → Type 0
+  Narrower = KNarrower nat_keys
+
+  -- What changing the node where `key` goes left: the node, and the node split off it with a separator, if any.
+  abbrev pub Splits : ℕ → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Splits = KSplits nat_keys
+
+  -- The node has at least 32 entries or children.
+  abbrev pub Enough : Node V → Type 0
+  Enough = KEnough counts
+
+  -- The node has at least 31 entries or children: enough, but for one removal.
+  abbrev pub Near : Node V → Type 0
+  Near = KNear counts
+
+  -- Removing took at most one entry or child from the node.
+  abbrev pub Loses : Node V → Node V → Type 0
+  Loses = KLoses counts
+
+  -- Each node has at least 32 entries or children.
+  abbrev pub AllFull : List (Node V) → Type 0
+  AllFull = KAllFull counts
+
+  -- Below a branch, each node has at least 32 entries or children, unless it is the only one.
+  abbrev pub Full : List (Node V) → Type 0
+  Full = KFull counts
+
+  -- The fill of node `j`, or 0 if there is none.
+  abbrev pub fill_at : List (Node V) → ℕ → ℕ
+  fill_at = Kfill_at
+
+  -- After a removal from node `j`: there is only one node, or every node but `j` has at least 32 entries or children
+  -- and `j` has at least 31.
+  abbrev pub Short : ℕ → List (Node V) → Type 0
+  Short = KShort counts
+
+  -- Nodes `i` and `i + 1` have at least 31 entries or children each and 32 together, and every other node at least 32.
+  abbrev pub Pair : ℕ → List (Node V) → Type 0
+  Pair = KPair counts
+
+  -- Inserting took at most one entry or child from the node, and if it split, both halves have at least 32 entries or children.
+  abbrev pub Grows : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Grows = KGrows counts
+
+  -- Merging `old` and `right` left one node with at least as many entries or children as both, or two halves with at
+  -- least 32 each.
+  abbrev pub Merged : (Node V) → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Merged = KMerged counts
+
+  -- What merging left in place of `old`, which may be two nodes glued: the node, and the node split off it, if any.
+  -- Any fence that held `old` holds them.
+  abbrev pub Fits : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
+  Fits = KFits nat_keys
+
+  -- What a level of a cursor's path has left: the children after the one the cursor is in, each with the separator
+  -- before it. The separators fence the children.
+  abbrev pub Rung : List ℕ → List (Node V) → Type 0
+  Rung = KRung nat_keys
+
+  -- The entries that the levels have left, the top level (the list's end) first.
+  abbrev pub trail : List (List ℕ × List (Node V)) → List (ℕ × V)
+  trail = Ktrail
+
+  -- Every node is under `c`.
+  abbrev pub AllUnder : ℕ → List (Node V) → Type 0
+  AllUnder = KAllUnder nat_keys
+
+  -- A level is under its cap, if it has one: the first separator of the nearest level below it that has one.
+  abbrev pub CapOK : Option ℕ → List ℕ × List (Node V) → Type 0
+  CapOK = KCapOK nat_keys
+
+  abbrev pub Capped : Option ℕ → List (List ℕ × List (Node V)) → Type 0
+  Capped = KCapped nat_keys
+
+  -- The cap of the node the cursor is in.
+  abbrev pub cap_of : Option ℕ → List (List ℕ × List (Node V)) → Option ℕ
+  cap_of = Kcap_of
+
+  -- A node is under the cap, if there is one.
+  -- What a cursor lends: a key and its value.
+  abbrev pub both_now : RefValue ℕ × RefValue V → ℕ × V
+  both_now = Kboth_now
+
+  abbrev pub UnderCap : Option ℕ → Node V → Type 0
+  UnderCap = KUnderCap nat_keys
