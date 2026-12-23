@@ -38,7 +38,7 @@ Invariants that hold after every operation:
 
 ## The map from `u64` keys
 
-A leaf is a `Vec` of keys beside a `Vec` of values, and a branch is a `Vec` of separators beside a `Vec` of children. A node splits when it has more than 64 entries or children, and below the root it merges with a neighbour when it has fewer than 32, so memory follows the count of entries and not their bytes. `get` takes a `u64` and lends the value, `insert` takes the value and returns the old one, and `range` lends `(&u64, &V)`. `insert` requires nothing. The invariants are those above, with counts in place of bytes.
+A leaf is a `Vec` of keys beside a `Vec` of values, and a branch is a `Vec` of separators beside a `Vec` of children. A leaf splits when it has more than 127 entries and a branch when it has more than 64 children, and below the root a node merges with a neighbour when it has fewer than 32 of either, so memory follows the count of entries and not their bytes. `get` takes a `u64` and lends the value, `insert` takes the value and returns the old one, and `range` lends `(&u64, &V)`. `insert` requires nothing. The invariants are those above, with counts in place of bytes.
 
 ## Speed
 
@@ -55,16 +55,16 @@ Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with one million random keys 
 
 The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. With 100,000 keys, `BTreeMap` is level or ahead except on short ranges of short keys. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
-With one million random `u64` keys and `u64` values, in nanoseconds (medians of seven interleaved runs; `bazel run //bench -- 1000000 fixed 0`):
+With random `u64` keys and `u64` values, in nanoseconds (medians of 13 interleaved runs, 15 for the smaller size; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 
-| | map from `u64` keys | `BTreeMap<u64, u64>` | map of byte strings |
-|---|---|---|---|
-| insert | 148 | 126 | 430 |
-| get | 121 | 99 | 377 |
-| get, each depending on the last | 254 | 217 | 381 |
-| sum of 100 in a row | 478 | 435 | 932 |
-| sum of 10,000 in a row | 19,414 | 13,267 | 45,021 |
-| remove | 153 | 133 | 450 |
+| | 1,000,000 keys: map from `u64` | `BTreeMap<u64, u64>` | 100,000 keys: map from `u64` | `BTreeMap<u64, u64>` |
+|---|---|---|---|---|
+| insert | 162 | 136 | 100 | 71 |
+| get | 119 | 115 | 62 | 31 |
+| get, each depending on the last | 175 | 272 | 78 | 70 |
+| sum of 100 in a row | 331 | 538 | 170 | 162 |
+| sum of 10,000 in a row | 14,088 | 17,808 | 8294 | 6253 |
+| remove | 147 | 156 | 87 | 61 |
 
 See `CLAUDE.md` for the plan.
 

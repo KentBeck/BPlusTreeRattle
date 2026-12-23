@@ -10,7 +10,7 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 
 ## Layout of the proofs
 
-- `specs/Keyed.antt`: every spec of the tree, for keys in any order `Keys K` and nodes weighed any way `Fill K V`: the model (`find`, `put`, `grown`, `without`, `shrunk`, `between`, `until`), the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and a node's model `Node` with `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`. `specs/Lib.antt` gives them their names at byte strings and `page_fill`, and `specs/Numbers.antt` at `nat_keys` (ℕ's order) and `counts` (32 entries or children at least); contracts use those, as `specs.X` and `specs.numbers.X`.
+- `specs/Keyed.antt`: every spec of the tree, for keys in any order `Keys K` and nodes weighed any way `Fill K V`: the model (`find`, `put`, `grown`, `without`, `shrunk`, `between`, `until`), the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and a node's model `Node` with `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`. `specs/Lib.antt` gives them their names at byte strings and `page_fill`, and `specs/Numbers.antt` at `nat_keys` (ℕ's order) and `counts` (32 entries or children at least; a leaf holds up to 127 and a branch up to 64); contracts use those, as `specs.X` and `specs.numbers.X`.
 - `specs/Bytes.antt`, `Page.antt`, `Leaf.antt`, `Seps.antt`: byte-string order, a page's layout and weights, a leaf, a branch's separators.
 - `proofs/Invariants.antt`: loop invariants and measures; those of `numbers` are in `proofs/Invariants/Numbers.antt`, re-exported there. Goals of `src/numbers.rt` start with `numbers-`.
 - `proofs/SortedK.antt`, `EntriesK.antt`, `RangesK.antt`, `BranchK.antt`, `CursorK.antt`, `WalkK.antt`, `CoherenceK.antt`: lemmas over any order with its `Laws`, by induction. The goal answers pass `bytes_laws` (imported as `laws`), and `page_fill` where a lemma weighs nodes.
@@ -172,7 +172,26 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
   - Leaves of 31 entries were slower at everything, and branches of 84 separators no faster. All three kinds of fixed node take 23 bytes per entry.
 - Kent asked for both versions: a map with fixed-size nodes beside the one for byte strings. In two steps:
   1. (done) The proved `u64` tree of `b1f1b78` is back as `bplustree::numbers::BPlusTreeMap<V>`, code unchanged but for names, with its 20 tests. Its proofs carried over once the lemmas cut since then were back. Refused mutations: `split` at a quarter, `route`, `count_below` and `search` off by one at an equal key, `rebalance` picking the wrong neighbour, `range` starting at the last child or lending `hi`, and counting replacements. It runs as fast as it did (medians of 7 interleaved runs at 1M keys, ns, back / old build): insert 148 / 167, get 121 / 130, chained get 254 / 233, sum of 100 478 / 428, sum of 10,000 19,414 / 17,777, remove 153 / 164.
-  2. (not started) Swap in the boxed fixed-size nodes, this tree being the one to beat; stop if the gain isn't worth the proofs. Flat rows of values may mean giving up values of any type: decide with Kent.
+  2. (stopped: sizes gave the gain, flat rows didn't.) Before proving flat nodes, `bench N flat` timed each part of them alone. `sizes-L-B` (`bench/src/plain.rt`) is the proved code without contracts and with other limits; `keys` (`bench/src/kept.rt`) has flat rows of keys and separators and a `Vec` of values, so values of any type; `all` is the boxed fixed node, with `u64` values only. Medians, each map in its own process, ns:
+
+     | 1M keys, 13 runs | insert | get | chained get | sum of 100 | sum of 10,000 | remove |
+     |---|---|---|---|---|---|---|
+     | 64 entries, 64 children (before) | 167 | 152 | 314 | 584 | 24,007 | 181 |
+     | proved map, 127 and 64 (now) | 162 | 119 | 175 | 331 | 14,088 | 147 |
+     | `all`: flat nodes | 165 | 124 | 174 | 365 | 13,106 | 162 |
+     | `BTreeMap<u64, u64>` | 136 | 115 | 272 | 538 | 17,808 | 156 |
+
+     | 100,000 keys, 15 runs | insert | get | chained get | sum of 100 | sum of 10,000 | remove |
+     |---|---|---|---|---|---|---|
+     | before | 94 | 60 | 80 | 192 | 10,274 | 109 |
+     | now | 100 | 62 | 78 | 170 | 8294 | 87 |
+     | `all` | 91 | 55 | 74 | 185 | 6678 | 82 |
+     | `BTreeMap<u64, u64>` | 71 | 31 | 70 | 162 | 6253 | 61 |
+
+     - So the proved map now has leaves of 127 entries, still with values of any type. It took one new constant and two renamed goals. Flat rows would add about 10% at some operations at 100,000 keys, 20% at sums of 10,000, and nothing clear at 1M.
+     - `keys` was slower at 1M than either: its leaf is a box with a `Vec` in it, so a value is one more jump away. Leaves of 255 entries, or branches of 43 or 127 children, were no better than 127 and 64.
+     - When a leaf merges was tried both ways, both proved. Merging under 32 entries removes 15 to 25% faster than merging under 64 (half full; a child then weighs 2 and an entry 1). Merging under 64 scans about 10% faster after 7 of every 8 entries have gone (`bench N thin`). Kept: 32.
+     - Time each map in its own process: one timed after the byte pages in the same process came out up to twice as slow.
 
 ### Risks
 

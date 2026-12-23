@@ -133,7 +133,7 @@ impl<V: Drop> Leaf<V> {
         match right {
             Node::Leaf(more) => {
                 self.merge(more, sep);
-                if self.len() > MOST {
+                if self.len() > MOST_ENTRIES {
                     let (s, upper) = self.split();
                     return Some((s, Node::Leaf(upper)));
                 }
@@ -144,8 +144,12 @@ impl<V: Drop> Leaf<V> {
     }
 }
 
-/// A leaf splits when it has more entries than this, and a branch when it has more children.
-const MOST: usize = 64;
+/// A leaf splits when it has more entries than this. At 127, lookups and scans of a large map miss the cache less than
+/// at 64.
+const MOST_ENTRIES: usize = 127;
+
+/// A branch splits when it has more children than this.
+const MOST_CHILDREN: usize = 64;
 
 /// A node below the root merges with a neighbour when it has fewer entries or children than this.
 const FEWEST: usize = 32;
@@ -212,7 +216,7 @@ impl<V: Drop> Node<V> {
         match self {
             Node::Leaf(leaf) => {
                 let was = leaf.insert(key, value);
-                if leaf.len() > MOST {
+                if leaf.len() > MOST_ENTRIES {
                     let (sep, right) = leaf.split();
                     return (was, Some((sep, Node::Leaf(right))));
                 }
@@ -286,7 +290,7 @@ impl<V: Drop> Branch<V> {
         match right {
             Node::Branch(more) => {
                 self.merge(sep, more);
-                if self.children.len() > MOST {
+                if self.children.len() > MOST_CHILDREN {
                     let (s, upper) = split_branch(&mut self.seps, &mut self.children);
                     return Some((s, Node::Branch(upper)));
                 }
@@ -313,7 +317,7 @@ impl<V: Drop> Branch<V> {
         ensures coherent { specs.numbers.Coherent self.new × specs.numbers.SplitCoherent result.1 }
     {
         let was = insert_below(&mut self.seps, &mut self.children, key, value);
-        if self.children.len() > MOST {
+        if self.children.len() > MOST_CHILDREN {
             let (sep, upper) = split_branch(&mut self.seps, &mut self.children);
             return (was, Some((sep, Node::Branch(upper))));
         }

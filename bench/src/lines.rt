@@ -3,6 +3,8 @@
 //! and remove; then the bytes per entry in nodes.
 
 use crate::boxed::BoxedMap;
+use crate::kept::KeptMap;
+use crate::plain;
 use crate::fixed::{BOTH, COUNT, FixedMap, HALVE};
 use crate::{Timed, check, next, number, shuffled};
 use bplustree::{BPlusTreeMap, numbers};
@@ -82,6 +84,60 @@ impl Summed for numbers::BPlusTreeMap<u64> {
     fn sum(&self, lo: u64, hi: u64) -> u64 {
         let mut sum: u64 = 0;
         for (_, v) in self.range(lo, hi) {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
+}
+
+impl<const C: usize, const S: usize, const HOW: usize> Timed for KeptMap<u64, C, S, HOW> {
+    fn make() -> Self { KeptMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        let mut it = self.cursor(lo, hi);
+        while let Some((k, v)) = it.next() {
+            found.push((*k, *v));
+        }
+        found
+    }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl<const C: usize, const S: usize, const HOW: usize> Summed for KeptMap<u64, C, S, HOW> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let mut it = self.cursor(lo, hi);
+        while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
+}
+
+impl<const L: usize, const B: usize> Timed for plain::BPlusTreeMap<u64, L, B> {
+    fn make() -> Self { plain::BPlusTreeMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        let mut it = self.range(lo, hi);
+        while let Some((k, v)) = it.next() {
+            found.push((*k, *v));
+        }
+        found
+    }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl<const L: usize, const B: usize> Summed for plain::BPlusTreeMap<u64, L, B> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let mut it = self.range(lo, hi);
+        while let Some((_, v)) = it.next() {
             sum = sum.wrapping_add(*v);
         }
         sum
@@ -252,4 +308,77 @@ pub fn boxed(n: u64, kind: &str) {
     if kind == "" || kind == "vec-31-42" {
         owned::<31, 42, 0>("vec-31-42", &keys, n);
     }
+}
+
+/// `bench N flat [KIND]`: what each part of the flat nodes is worth. `now` is the proved map. `sizes-L-B` is its code
+/// with at most L entries to a leaf and B children to a branch. `keys` has flat rows of keys and separators, and values
+/// of any type. `all` has flat rows of values too.
+#[unconfined]
+pub fn flat(n: u64, kind: &str) {
+    let keys = shuffled(n);
+    if n == 0 {
+        check::<plain::BPlusTreeMap<u64, 7, 5>>("sizes");
+        check::<plain::BPlusTreeMap<u64, 127, 43>>("sizes");
+        check::<KeptMap<u64, 7, 4, COUNT>>("keys");
+        check::<KeptMap<u64, 127, 42, COUNT>>("keys");
+        check::<KeptMap<u64, 127, 42, HALVE>>("keys");
+        println!("flat: all agree with BTreeMap");
+        return;
+    }
+    if kind == "" || kind == "btree" { time::<BTreeMap<u64, u64>>("btree", &keys, n); }
+    if kind == "" || kind == "now" { time::<numbers::BPlusTreeMap<u64>>("now", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "64-64" { time::<plain::BPlusTreeMap<u64, 64, 64>>("sizes-64-64", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "127-43" { time::<plain::BPlusTreeMap<u64, 127, 43>>("sizes-127-43", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "127-64" { time::<plain::BPlusTreeMap<u64, 127, 64>>("sizes-127-64", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "127-127" { time::<plain::BPlusTreeMap<u64, 127, 127>>("sizes-127-127", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "255-64" { time::<plain::BPlusTreeMap<u64, 255, 64>>("sizes-255-64", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "255-127" { time::<plain::BPlusTreeMap<u64, 255, 127>>("sizes-255-127", &keys, n); }
+    if kind == "" || kind == "keys" { time::<KeptMap<u64, 127, 42, COUNT>>("keys-127-42", &keys, n); }
+    if kind == "" || kind == "keys" { time::<KeptMap<u64, 63, 62, COUNT>>("keys-63-62", &keys, n); }
+    if kind == "" || kind == "all" { time::<BoxedMap<127, 42, 0, COUNT>>("all-127-42", &keys, n); }
+}
+
+/// Fills a map, takes out 7 of every 8 entries at random, and prints the time for each removal, for each entry in a
+/// scan of the rest, for each get of the rest, and for each entry put back.
+#[unconfined]
+fn thin<M: Summed>(name: &str, keys: &Vec<u64>, n: u64) {
+    let mut map = M::make();
+    for &k in keys.iter() {
+        map.put(k, k);
+    }
+    let gone = (n - n / 8) as usize;
+    let start = Instant::now();
+    for &k in keys[..gone].iter() {
+        map.take(k);
+    }
+    let remove = start.elapsed().as_nanos() as u64 / gone as u64;
+    let start = Instant::now();
+    let mut i = 0;
+    let mut sum: u64 = 0;
+    while i < 20 {
+        sum = sum.wrapping_add(map.sum(0, n));
+        i += 1;
+    }
+    let scan = start.elapsed().as_nanos() as u64 / (20 * map.size() as u64 / 100);
+    let start = Instant::now();
+    for &k in keys[gone..].iter() {
+        sum = sum.wrapping_add(map.find(k).unwrap());
+    }
+    let get = start.elapsed().as_nanos() as u64 / (n / 8);
+    assert!(sum > 0);
+    let start = Instant::now();
+    for &k in keys[..gone].iter() {
+        map.put(k, k);
+    }
+    let back = start.elapsed().as_nanos() as u64 / gone as u64;
+    println!("{name} {remove} {scan} {get} {back} 0 0");
+}
+
+/// `bench N thin`: the proved map from `u64` keys and `BTreeMap` after most of what was in them has gone. The second
+/// number, the scan, is for 100 entries.
+#[unconfined]
+pub fn thinned(n: u64) {
+    let keys = shuffled(n);
+    thin::<numbers::BPlusTreeMap<u64>>("numbers", &keys, n);
+    thin::<BTreeMap<u64, u64>>("btree", &keys, n);
 }

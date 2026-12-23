@@ -64,7 +64,7 @@ from Rattle.bplustree.crate.needs use
     numbers-impl-Leaf-V-split-returns-clause-parts-goal, numbers-impl-Leaf-V-split-returns-clause-below-goal,
     numbers-impl-Leaf-V-split-returns-clause-above-goal, numbers-impl-Node-V-get-in_bounds-value-goal,
     numbers-impl-Node-V-get-get-in-Branch-smaller-goal, numbers-impl-Node-V-get-returns-goal,
-    numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays-goal,
+    numbers-impl-Node-V-insert-returns-then-len-gt127-clause-stays-goal,
     numbers-impl-Node-V-insert-returns-clause-stays-goal, numbers-impl-Node-V-remove-returns-clause-stays-goal,
     numbers-new_root-invariant_of-result-goal, numbers-new_root-returns-goal,
     numbers-split_branch-invariant_of-result-goal, numbers-split_branch-returns-clause-fenced-goal,
@@ -73,7 +73,7 @@ from Rattle.bplustree.crate.needs use
     numbers-split_branch-returns-clause-tall-goal, numbers-impl-Leaf-V-merge-invariant_of-self-goal,
     numbers-impl-Leaf-V-merge-returns-goal, numbers-impl-Branch-V-merge-invariant_of-self-goal,
     numbers-impl-Branch-V-merge-returns-clause-all-goal, numbers-impl-Branch-V-merge-returns-clause-narrower-goal,
-    numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits-goal,
+    numbers-impl-Leaf-V-absorb-returns-then-len-gt127-clause-fits-goal,
     numbers-merge_children-merge_nodes-split-requires-goal, numbers-merge_children-returns-clause-fenced-goal,
     numbers-merge_children-returns-clause-even-goal, numbers-merge_children-returns-clause-all-goal,
     numbers-merge_children-returns-clause-narrower-goal, numbers-lift-returns-goal,
@@ -415,8 +415,8 @@ numbers-impl-Node-V-get-returns _ known = elim known.match-self.branch [
           way.invariant_of-branch.fenced way.route-j.ensures.value found)
 ]
 
-pub numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays {𝓁} : numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays-goal {𝓁}
-numbers-impl-Node-V-insert-returns-then-len-gt64-clause-stays _ known =
+pub numbers-impl-Node-V-insert-returns-then-len-gt127-clause-stays {𝓁} : numbers-impl-Node-V-insert-returns-then-len-gt127-clause-stays-goal {𝓁}
+numbers-impl-Node-V-insert-returns-then-len-gt127-clause-stays _ known =
   let key = known.args.key in
   let l = known.in-Leaf.field-0 in
   let m = known.borrow-insert.new in
@@ -769,8 +769,8 @@ numbers-impl-Branch-V-merge-returns-clause-narrower _ known =
 
 -- merge_nodes
 
-pub numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits {𝓁} : numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits-goal {𝓁}
-numbers-impl-Leaf-V-absorb-returns-then-len-gt64-clause-fits _ known =
+pub numbers-impl-Leaf-V-absorb-returns-then-len-gt127-clause-fits {𝓁} : numbers-impl-Leaf-V-absorb-returns-then-len-gt127-clause-fits-goal {𝓁}
+numbers-impl-Leaf-V-absorb-returns-then-len-gt127-clause-fits _ known =
   let l = known.args.self.old in
   let r = known.in-Leaf.field-0 in
   let a = known.args.self.new in
