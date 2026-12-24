@@ -59,12 +59,14 @@ With random `u64` keys and `u64` values, in nanoseconds (medians of 13 interleav
 
 | | 1,000,000 keys: map from `u64` | `BTreeMap<u64, u64>` | 100,000 keys: map from `u64` | `BTreeMap<u64, u64>` |
 |---|---|---|---|---|
-| insert | 162 | 136 | 100 | 71 |
-| get | 119 | 115 | 62 | 31 |
-| get, each depending on the last | 175 | 272 | 78 | 70 |
-| sum of 100 in a row | 331 | 538 | 170 | 162 |
-| sum of 10,000 in a row | 14,088 | 17,808 | 8294 | 6253 |
-| remove | 147 | 156 | 87 | 61 |
+| insert | 162 | 136 | 130 | 88 |
+| get | 119 | 115 | 56 | 43 |
+| get, each depending on the last | 175 | 272 | 95 | 78 |
+| sum of 100 in a row | 331 | 538 | 241 | 258 |
+| sum of 10,000 in a row | 14,088 | 17,808 | 12,021 | 13,575 |
+| remove | 147 | 156 | 117 | 76 |
+
+The two sizes were timed on different days, and the machine is noisy: compare within a size. Below 200,000 entries, `get` finds its way in each node by rounds of three probes that don't wait for each other, and above that by counting the keys below: probes are faster while the map is in the cache, and counting once it isn't. At 10,000 keys, the best runs of `get` took 17 ns, against 41 when it always counted and 14 for `BTreeMap`.
 
 See `CLAUDE.md` for the plan.
 

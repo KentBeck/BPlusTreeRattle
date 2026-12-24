@@ -1,18 +1,18 @@
 //! An unproved prototype, for measuring: the proved map of `src/numbers.rt`, without its contracts, and with the most
-//! entries to a leaf (`L`) and children to a branch (`B`) as parameters.
+//! entries to a leaf (`L`) and children to a branch (`B`), and how a node is searched (`W`), as parameters.
 
 
 /// A leaf: parallel lists of keys and values, whose keys ascend.
 #[derive(Drop)]
-struct Leaf<V, const L: usize, const B: usize> {
+struct Leaf<V, const L: usize, const B: usize, const W: usize> {
     keys: Vec<u64>,
     values: Vec<V>,
 }
 
 /// Contracts see a leaf as the list of its entries, (key, value).
 
-impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
-        fn new() -> Leaf<V, L, B>
+impl<V: Drop, const L: usize, const B: usize, const W: usize> Leaf<V, L, B, W> {
+        fn new() -> Leaf<V, L, B, W>
     {
         Leaf { keys: Vec::new(), values: Vec::new() }
     }
@@ -29,7 +29,7 @@ impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
 
         fn get(&self, key: u64) -> Option<&V>
     {
-        let i = count_below(&self.keys, key);
+        let i = count_below::<W>(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
             return Some(&self.values[i]);
         }
@@ -39,7 +39,7 @@ impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
     /// Returns the value that `key` had.
     fn insert(&mut self, key: u64, value: V) -> Option<V>
     {
-        let i = search(&self.keys, key);
+        let i = search::<W>(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
             let old = core::mem::replace(&mut self.values[i], value);
             return Some(old);
@@ -52,7 +52,7 @@ impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
     /// Returns the value that `key` had.
     fn remove(&mut self, key: u64) -> Option<V>
     {
-        let i = search(&self.keys, key);
+        let i = search::<W>(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
             self.keys.remove(i);
             return Some(self.values.remove(i));
@@ -61,7 +61,7 @@ impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
     }
 
     /// Keeps the smaller half of the entries, and returns the larger half with its first key.
-    fn split(&mut self) -> (u64, Leaf<V, L, B>)
+    fn split(&mut self) -> (u64, Leaf<V, L, B, W>)
     {
         let half = self.keys.len() / 2;
         let keys = self.keys.split_off(half);
@@ -71,7 +71,7 @@ impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
     }
 
     /// Takes every entry of `right`, whose keys are all at least `sep` while its own are below it.
-    fn merge(&mut self, right: Leaf<V, L, B>, sep: u64)
+    fn merge(&mut self, right: Leaf<V, L, B, W>, sep: u64)
     {
         let Leaf { mut keys, mut values } = right;
         self.keys.append(&mut keys);
@@ -79,7 +79,7 @@ impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
     }
 
     /// Takes `right`, a leaf whose keys are all at least `sep`, and splits the result again if it is too full.
-    fn absorb(&mut self, sep: u64, right: Node<V, L, B>) -> Option<(u64, Node<V, L, B>)>
+    fn absorb(&mut self, sep: u64, right: Node<V, L, B, W>) -> Option<(u64, Node<V, L, B, W>)>
     {
         match right {
             Node::Leaf(more) => {
@@ -99,9 +99,9 @@ impl<V: Drop, const L: usize, const B: usize> Leaf<V, L, B> {
 
 /// A node of the tree: a leaf, or a branch over other nodes.
 #[derive(Drop)]
-enum Node<V, const L: usize, const B: usize> {
-    Leaf(Leaf<V, L, B>),
-    Branch(Branch<V, L, B>),
+enum Node<V, const L: usize, const B: usize, const W: usize> {
+    Leaf(Leaf<V, L, B, W>),
+    Branch(Branch<V, L, B, W>),
 }
 
 /// Contracts see a node as its entries in order, the separators in it and below it, and its size.
@@ -109,26 +109,36 @@ enum Node<V, const L: usize, const B: usize> {
 /// Children and the separators between them. Separator `i` is above every key and separator in child `i`, and
 /// at most every key and separator in the children after it.
 #[derive(Drop)]
-struct Branch<V, const L: usize, const B: usize> {
+struct Branch<V, const L: usize, const B: usize, const W: usize> {
     seps: Vec<u64>,
-    children: Vec<Node<V, L, B>>,
+    children: Vec<Node<V, L, B, W>>,
 }
 
 
-impl<V: Drop, const L: usize, const B: usize> Node<V, L, B> {
+impl<V: Drop, const L: usize, const B: usize, const W: usize> Node<V, L, B, W> {
+    fn get_by<const P: usize>(&self, key: u64) -> Option<&V> {
+        match self {
+            Node::Leaf(leaf) => {
+                let i = rank::<false, P>(&leaf.keys, key);
+                if i < leaf.keys.len() && leaf.keys[i] == key { Some(&leaf.values[i]) } else { None }
+            }
+            Node::Branch(branch) => branch.children[rank::<true, P>(&branch.seps, key)].get_by::<P>(key),
+        }
+    }
+
         fn get(&self, key: u64) -> Option<&V>
     {
         match self {
             Node::Leaf(leaf) => leaf.get(key),
             Node::Branch(branch) => {
-                let j = route(&branch.seps, key);
+                let j = route::<W>(&branch.seps, key);
                 branch.children[j].get(key)
             }
         }
     }
 
     /// Returns the value that `key` had, and, if the node grew too full, a separator and the node split off it.
-    fn insert(&mut self, key: u64, value: V) -> (Option<V>, Option<(u64, Node<V, L, B>)>)
+    fn insert(&mut self, key: u64, value: V) -> (Option<V>, Option<(u64, Node<V, L, B, W>)>)
     {
         match self {
             Node::Leaf(leaf) => {
@@ -162,9 +172,9 @@ impl<V: Drop, const L: usize, const B: usize> Node<V, L, B> {
 
 }
 
-impl<V: Drop, const L: usize, const B: usize> Branch<V, L, B> {
+impl<V: Drop, const L: usize, const B: usize, const W: usize> Branch<V, L, B, W> {
     /// Takes `right`'s separators and children after its own, with `sep` between them.
-    fn merge(&mut self, sep: u64, right: Branch<V, L, B>)
+    fn merge(&mut self, sep: u64, right: Branch<V, L, B, W>)
     {
         let Branch { mut seps, mut children } = right;
         self.seps.push(sep);
@@ -173,7 +183,7 @@ impl<V: Drop, const L: usize, const B: usize> Branch<V, L, B> {
     }
 
     /// Takes `right`, a branch whose keys are all at least `sep`, and splits the result again if it is too full.
-    fn absorb(&mut self, sep: u64, right: Node<V, L, B>) -> Option<(u64, Node<V, L, B>)>
+    fn absorb(&mut self, sep: u64, right: Node<V, L, B, W>) -> Option<(u64, Node<V, L, B, W>)>
     {
         match right {
             Node::Branch(more) => {
@@ -193,7 +203,7 @@ impl<V: Drop, const L: usize, const B: usize> Branch<V, L, B> {
     }
 
     /// Returns the value that `key` had, and, if the branch grew too full, a separator and the branch split off it.
-    fn insert(&mut self, key: u64, value: V) -> (Option<V>, Option<(u64, Node<V, L, B>)>)
+    fn insert(&mut self, key: u64, value: V) -> (Option<V>, Option<(u64, Node<V, L, B, W>)>)
     {
         let was = insert_below(&mut self.seps, &mut self.children, key, value);
         if self.children.len() > B {
@@ -206,7 +216,7 @@ impl<V: Drop, const L: usize, const B: usize> Branch<V, L, B> {
     /// Returns the value that `key` had, and merges the child it came from with a neighbour if it got too small.
     fn remove(&mut self, key: u64) -> Option<V>
     {
-        let j = route(&self.seps, key);
+        let j = route::<W>(&self.seps, key);
         let was = self.children[j].remove(key);
         rebalance(&mut self.seps, &mut self.children, j);
         was
@@ -217,32 +227,69 @@ impl<V: Drop, const L: usize, const B: usize> Branch<V, L, B> {
 /// What a level of a cursor's path has left: the children after the one the cursor is in, and the separator before
 /// each.
 #[derive(Drop)]
-struct Rung<'a, V, const L: usize, const B: usize> {
+struct Rung<'a, V, const L: usize, const B: usize, const W: usize> {
     seps: &'a [u64],
-    kids: &'a [Node<V, L, B>],
+    kids: &'a [Node<V, L, B, W>],
 }
 
 
 /// A cursor over the entries whose keys are in a range, in key order. It keeps the path from the root to its leaf.
 #[derive(Drop)]
-pub struct Range<'a, V, const L: usize, const B: usize> {
-    stack: Vec<Rung<'a, V, L, B>>,
-    leaf: &'a Leaf<V, L, B>,
+pub struct Range<'a, V, const L: usize, const B: usize, const W: usize> {
+    stack: Vec<Rung<'a, V, L, B, W>>,
+    leaf: &'a Leaf<V, L, B, W>,
     i: usize,
+    end: usize,
     hi: u64,
 }
 
 /// Contracts see a cursor as the entries it has left.
 
-impl<'a, V: Drop, const L: usize, const B: usize> Iterator for Range<'a, V, L, B> {
+impl<'a, V: Drop, const L: usize, const B: usize, const W: usize> Iterator for Range<'a, V, L, B, W> {
     type Item = (&'a u64, &'a V);
 
 
     /// The next entry in the leaf, or, once the leaf is done, the first entry of the next leaf. Stops at the first key
     /// not below `hi`: every key after it, here or on the stack, is larger.
     fn next(&mut self) -> Option<(&'a u64, &'a V)> {
+        if W >= 20 {
+            let leaf: &'a Leaf<V, L, B, W> = self.leaf;
+            let i = self.i;
+            if W == 20 {
+                if i < leaf.keys.len() {
+                    let key: &'a u64 = &leaf.keys[i];
+                    if *key < self.hi {
+                        self.i = i + 1;
+                        return Some((key, &leaf.values[i]));
+                    }
+                }
+            } else if i < self.end {
+                self.i = i + 1;
+                return Some((&leaf.keys[i], &leaf.values[i]));
+            }
+            return self.onward();
+        }
+        self.slow()
+    }
+}
+
+impl<'a, V: Drop, const L: usize, const B: usize, const W: usize> Range<'a, V, L, B, W> {
+    /// The end of what `hi` lets through of the leaf.
+    fn stop(leaf: &Leaf<V, L, B, W>, hi: u64) -> usize {
+        let len = leaf.keys.len();
+        if W < 21 || len == 0 || leaf.keys[len - 1] < hi { len } else { rank::<false, 1>(&leaf.keys, hi) }
+    }
+
+    #[inline(never)]
+    fn onward(&mut self) -> Option<(&'a u64, &'a V)> {
+        let it = self.slow();
+        self.end = Self::stop(self.leaf, self.hi);
+        it
+    }
+
+    fn slow(&mut self) -> Option<(&'a u64, &'a V)> {
         loop {
-            let leaf: &'a Leaf<V, L, B> = self.leaf;
+            let leaf: &'a Leaf<V, L, B, W> = self.leaf;
             let i = self.i;
             if i < leaf.keys.len() {
                 let key: &'a u64 = &leaf.keys[i];
@@ -262,7 +309,7 @@ impl<'a, V: Drop, const L: usize, const B: usize> Iterator for Range<'a, V, L, B
                 continue;
             }
             self.stack.push(Rung { seps: &rung.seps[1..], kids: &rung.kids[1..] });
-            let mut node: &'a Node<V, L, B> = &rung.kids[0];
+            let mut node: &'a Node<V, L, B, W> = &rung.kids[0];
             loop {
                 match node {
                     Node::Leaf(next) => {
@@ -282,15 +329,15 @@ impl<'a, V: Drop, const L: usize, const B: usize> Iterator for Range<'a, V, L, B
 
 /// A map from `u64` keys to values of any type, kept in key order.
 #[derive(Drop)]
-pub struct BPlusTreeMap<V, const L: usize, const B: usize> {
-    root: Node<V, L, B>,
+pub struct BPlusTreeMap<V, const L: usize, const B: usize, const W: usize> {
+    root: Node<V, L, B, W>,
     count: usize,
 }
 
 /// Contracts see a map as the list of its entries, (key, value), whose keys ascend.
 
-impl<V: Drop, const L: usize, const B: usize> BPlusTreeMap<V, L, B> {
-        pub fn new() -> BPlusTreeMap<V, L, B>
+impl<V: Drop, const L: usize, const B: usize, const W: usize> BPlusTreeMap<V, L, B, W> {
+        pub fn new() -> BPlusTreeMap<V, L, B, W>
     {
         BPlusTreeMap { root: Node::Leaf(Leaf::new()), count: 0 }
     }
@@ -307,6 +354,10 @@ impl<V: Drop, const L: usize, const B: usize> BPlusTreeMap<V, L, B> {
 
         pub fn get(&self, key: u64) -> Option<&V>
     {
+        // From `W` 20 the size of the map picks the search: probes while it fits the cache, else counting.
+        if W >= 20 {
+            return if self.count < 300_000 { self.root.get_by::<7>(key) } else { self.root.get_by::<1>(key) };
+        }
         self.root.get(key)
     }
 
@@ -334,25 +385,32 @@ impl<V: Drop, const L: usize, const B: usize> BPlusTreeMap<V, L, B> {
         if was.is_some() {
             self.count -= 1;
         }
-        let root = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
-        self.root = lift(root);
+        // With `W` at least 10, the root only moves when it has to go.
+        let has_to = match &self.root {
+            Node::Leaf(_) => false,
+            Node::Branch(branch) => branch.seps.len() == 0,
+        };
+        if W < 10 || has_to {
+            let root = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
+            self.root = lift(root);
+        }
         was
     }
 
     /// The entries whose keys are at least `lo` and below `hi`, in key order, lent one at a time. It goes down to
     /// the leaf where `lo` belongs, keeping what is right of its path as a stack.
-    pub fn range(&self, lo: u64, hi: u64) -> Range<'_, V, L, B>
+    pub fn range(&self, lo: u64, hi: u64) -> Range<'_, V, L, B, W>
     {
-        let mut stack: Vec<Rung<'_, V, L, B>> = Vec::new();
-        let mut node: &Node<V, L, B> = &self.root;
+        let mut stack: Vec<Rung<'_, V, L, B, W>> = Vec::new();
+        let mut node: &Node<V, L, B, W> = &self.root;
         loop {
             match node {
                 Node::Leaf(leaf) => {
-                    let i = search(&leaf.keys, lo);
-                    return Range { stack, leaf, i, hi };
+                    let i = search::<W>(&leaf.keys, lo);
+                    return Range { stack, leaf, i, end: Range::<V, L, B, W>::stop(leaf, hi), hi };
                 }
                 Node::Branch(branch) => {
-                    let j = route(&branch.seps, lo);
+                    let j = route::<W>(&branch.seps, lo);
                     stack.push(Rung { seps: &branch.seps[j..], kids: &branch.children[j + 1..] });
                     node = &branch.children[j];
                 }
@@ -363,7 +421,7 @@ impl<V: Drop, const L: usize, const B: usize> BPlusTreeMap<V, L, B> {
 }
 
 /// A root branch with one child gives way to that child.
-fn lift<V: Drop, const L: usize, const B: usize>(root: Node<V, L, B>) -> Node<V, L, B>
+fn lift<V: Drop, const L: usize, const B: usize, const W: usize>(root: Node<V, L, B, W>) -> Node<V, L, B, W>
 {
     match root {
         Node::Leaf(leaf) => Node::Leaf(leaf),
@@ -378,7 +436,7 @@ fn lift<V: Drop, const L: usize, const B: usize>(root: Node<V, L, B>) -> Node<V,
 }
 
 /// Keeps the lower children and separators, and returns the middle separator and a branch of the upper ones.
-fn split_branch<V: Drop, const L: usize, const B: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B>>) -> (u64, Branch<V, L, B>)
+fn split_branch<V: Drop, const L: usize, const B: usize, const W: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B, W>>) -> (u64, Branch<V, L, B, W>)
 {
     let half = seps.len() / 2;
     let mut middle = seps.split_off(half);
@@ -391,22 +449,23 @@ fn split_branch<V: Drop, const L: usize, const B: usize>(seps: &mut Vec<u64>, ch
 /// Puts `key` in the child where it goes. If that child splits, its new half goes after it, and otherwise the child
 /// merges with a neighbour if it got too light: a new value can weigh less than the one it replaced. Returns the value
 /// that `key` had.
-fn insert_below<V: Drop, const L: usize, const B: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B>>, key: u64, value: V) -> Option<V>
+fn insert_below<V: Drop, const L: usize, const B: usize, const W: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B, W>>, key: u64, value: V) -> Option<V>
 {
-    let j = route(seps, key);
+    let j = route::<W>(seps, key);
     let (was, split) = children[j].insert(key, value);
     match split {
         Some((sep, right)) => {
             children.insert(j + 1, right);
             seps.insert(j, sep);
         }
-        None => rebalance(seps, children, j),
+        // With `W` at least 10 there is no such check: no insert makes a node smaller.
+        None => if W < 10 { rebalance(seps, children, j) },
     }
     was
 }
 
 /// Merges child `j` of a branch with a neighbour, if it has too few entries or children.
-fn rebalance<V: Drop, const L: usize, const B: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B>>, j: usize)
+fn rebalance<V: Drop, const L: usize, const B: usize, const W: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B, W>>, j: usize)
 {
     if children[j].is_short() {
         if j < seps.len() {
@@ -419,7 +478,7 @@ fn rebalance<V: Drop, const L: usize, const B: usize>(seps: &mut Vec<u64>, child
 
 /// Merges child `i` with the child after it, dropping the separator between them, and puts back the node split
 /// off the result if it was too full.
-fn merge_children<V: Drop, const L: usize, const B: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B>>, i: usize)
+fn merge_children<V: Drop, const L: usize, const B: usize, const W: usize>(seps: &mut Vec<u64>, children: &mut Vec<Node<V, L, B, W>>, i: usize)
 {
     let right = children.remove(i + 1);
     let sep = seps.remove(i);
@@ -435,7 +494,7 @@ fn merge_children<V: Drop, const L: usize, const B: usize>(seps: &mut Vec<u64>, 
 
 /// Puts `right`, whose keys are all at least `sep`, after `left`, and splits the result again if it is too full.
 /// The two have the same height, so they are both leaves or both branches.
-fn merge_nodes<V: Drop, const L: usize, const B: usize>(left: &mut Node<V, L, B>, sep: u64, right: Node<V, L, B>) -> Option<(u64, Node<V, L, B>)>
+fn merge_nodes<V: Drop, const L: usize, const B: usize, const W: usize>(left: &mut Node<V, L, B, W>, sep: u64, right: Node<V, L, B, W>) -> Option<(u64, Node<V, L, B, W>)>
 {
     match left {
         Node::Leaf(leaf) => leaf.absorb(sep, right),
@@ -444,7 +503,7 @@ fn merge_nodes<V: Drop, const L: usize, const B: usize>(left: &mut Node<V, L, B>
 }
 
 /// A root over the two halves of the old one.
-fn new_root<V: Drop, const L: usize, const B: usize>(left: Node<V, L, B>, sep: u64, right: Node<V, L, B>) -> Branch<V, L, B>
+fn new_root<V: Drop, const L: usize, const B: usize, const W: usize>(left: Node<V, L, B, W>, sep: u64, right: Node<V, L, B, W>) -> Branch<V, L, B, W>
 {
     let mut seps = Vec::new();
     seps.push(sep);
@@ -463,43 +522,161 @@ fn one_more(count: usize) -> usize
     count + 1
 }
 
+/// How many of the row are below `key`, or, if `UPTO`, at most `key`. `W` says how it searches.
+#[inline(always)]
+fn rank<const UPTO: bool, const W: usize>(row: &[u64], key: u64) -> usize {
+    if W >= 10 {
+        return match W % 10 {
+            0 => rank::<UPTO, 1>(row, key),
+            1 => rank::<UPTO, 1>(row, key),
+            2 => rank::<UPTO, 2>(row, key),
+            5 => rank::<UPTO, 5>(row, key),
+            7 => rank::<UPTO, 7>(row, key),
+            _ => rank::<UPTO, 6>(row, key),
+        };
+    }
+    if W == 5 && row.len() >= 8 {
+        return blocks::<UPTO>(row, key);
+    }
+    if W == 7 && row.len() >= 16 {
+        return probes::<UPTO>(row, key);
+    }
+    if W == 6 && row.len() >= 32 {
+        return window::<UPTO>(row, key);
+    }
+    if W <= 1 {
+        return count::<UPTO>(row, key);
+    }
+    let mut low = 0;
+    let mut size = row.len();
+    if W == 3 {
+        while size > 16 {
+            // Three probes that don't wait for each other.
+            let step = size / 4;
+            let mut next = low;
+            if before::<UPTO>(row[low + step - 1], key) { next = low + step; }
+            if before::<UPTO>(row[low + 2 * step - 1], key) { next = low + 2 * step; }
+            if before::<UPTO>(row[low + 3 * step - 1], key) { next = low + 3 * step; }
+            low = next;
+            size -= 3 * step;
+        }
+    }
+    if W == 4 {
+        while size > 16 {
+            let half = size / 2;
+            if before::<UPTO>(row[low + half - 1], key) { low += half; }
+            size -= half;
+        }
+        return low + count::<UPTO>(&row[low..low + size], key);
+    }
+    while size > 0 {
+        let half = size - size / 2;
+        if before::<UPTO>(row[low + half - 1], key) { low += half; }
+        size /= 2;
+    }
+    low
+}
+
+#[inline(always)]
+fn before<const UPTO: bool>(k: u64, key: u64) -> bool {
+    if UPTO { k <= key } else { k < key }
+}
+
+/// Counts in whole blocks of 8, and then the last 8, which may overlap them. Only one loop's length varies.
+#[inline(always)]
+fn blocks<const UPTO: bool>(row: &[u64], key: u64) -> usize {
+    let len = row.len();
+    let mut n = 0;
+    let mut i = 0;
+    while i + 8 <= len {
+        n += eight::<UPTO>(row, i, key);
+        i += 8;
+    }
+    let last = eight::<UPTO>(row, len - 8, key);
+    core::hint::select_unpredictable(last > 0, len - 8 + last, n)
+}
+
+/// Rounds of three probes that don't wait for each other: three rounds for up to 64, and four for up to 256.
+#[inline(always)]
+fn probes<const UPTO: bool>(row: &[u64], key: u64) -> usize {
+    let len = row.len();
+    let mut low;
+    if len <= 64 {
+        low = core::cmp::min(quarter::<UPTO>(row, 0, (len + 3) / 4, key), len - 16);
+    } else {
+        low = core::cmp::min(quarter::<UPTO>(row, 0, (len + 3) / 4, key), len - 64);
+        low = quarter::<UPTO>(row, low, 16, key);
+    }
+    low = quarter::<UPTO>(row, low, 4, key);
+    low = quarter::<UPTO>(row, low, 1, key);
+    low + before::<UPTO>(row[low], key) as usize
+}
+
+#[inline(always)]
+fn quarter<const UPTO: bool>(row: &[u64], low: usize, step: usize, key: u64) -> usize {
+    let mut next = low;
+    if before::<UPTO>(row[low + step], key) { next = low + step; }
+    if before::<UPTO>(row[low + 2 * step], key) { next = low + 2 * step; }
+    if before::<UPTO>(row[low + 3 * step], key) { next = low + 3 * step; }
+    next
+}
+
+#[inline(always)]
+fn eight<const UPTO: bool>(row: &[u64], at: usize, key: u64) -> usize {
+    let part = &row[at..at + 8];
+    let mut n = 0;
+    let mut i = 0;
+    while i < 8 {
+        n += before::<UPTO>(part[i], key) as usize;
+        i += 1;
+    }
+    n
+}
+
+/// Finds the 32 that the place is in with three probes that don't wait for each other, and counts those. Nothing in
+/// it varies but the row's length, up to 128.
+#[inline(always)]
+fn window<const UPTO: bool>(row: &[u64], key: u64) -> usize {
+    let len = row.len();
+    let last = len - 1;
+    let a = before::<UPTO>(row[31], key) as usize;
+    let b = before::<UPTO>(row[core::cmp::min(63, last)], key) as usize;
+    let c = before::<UPTO>(row[core::cmp::min(95, last)], key) as usize;
+    let low = core::cmp::min((a + b + c) * 32, len - 32);
+    low + eight::<UPTO>(row, low, key) + eight::<UPTO>(row, low + 8, key) + eight::<UPTO>(row, low + 16, key)
+        + eight::<UPTO>(row, low + 24, key)
+}
+
+#[inline(always)]
+fn count<const UPTO: bool>(row: &[u64], key: u64) -> usize {
+    let mut n = 0;
+    let mut i = 0;
+    while i < row.len() {
+        if before::<UPTO>(row[i], key) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
 /// The leaf where `key` goes.
-fn route(seps: &Vec<u64>, key: u64) -> usize
-{
-    // Counting, with no early exit, has no branch to mispredict, and the compiler can do it in vector registers.
-    let mut n = 0;
-    let mut i = 0;
-    while i < seps.len() {
-        if seps[i] <= key {
-            n += 1;
-        }
-        i += 1;
-    }
-    n
+fn route<const W: usize>(seps: &Vec<u64>, key: u64) -> usize {
+    rank::<true, W>(&seps[..], key)
 }
 
-/// Where `key` belongs in `keys`, counted as in `route`. Only `get` uses it: for `insert`, `remove` and `range`,
-/// `search`'s early exit measured faster.
-fn count_below(keys: &Vec<u64>, key: u64) -> usize
-{
-    let mut n = 0;
-    let mut i = 0;
-    while i < keys.len() {
-        if keys[i] < key {
-            n += 1;
-        }
-        i += 1;
-    }
-    n
+fn count_below<const W: usize>(keys: &Vec<u64>, key: u64) -> usize {
+    rank::<false, W>(&keys[..], key)
 }
 
-/// Where `key` belongs in `keys`.
-fn search(keys: &Vec<u64>, key: u64) -> usize
-{
+/// `W = 0` is as in the proved map: counting, but for `insert`, `remove` and `range` in a leaf, which go key by key.
+fn search<const W: usize>(keys: &Vec<u64>, key: u64) -> usize {
+    if W != 0 {
+        return rank::<false, W>(&keys[..], key);
+    }
     let mut i = 0;
     while i < keys.len() && keys[i] < key {
         i += 1;
     }
     i
 }
-

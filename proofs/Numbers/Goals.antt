@@ -77,9 +77,9 @@ from Rattle.bplustree.crate.needs use
     numbers-merge_children-merge_nodes-split-requires-goal, numbers-merge_children-returns-clause-fenced-goal,
     numbers-merge_children-returns-clause-even-goal, numbers-merge_children-returns-clause-all-goal,
     numbers-merge_children-returns-clause-narrower-goal, numbers-lift-returns-goal,
-    numbers-impl-Leaf-V-split-returns-clause-halves-goal, numbers-impl-Leaf-V-get-count_below-i-requires-goal,
+    numbers-impl-Leaf-V-split-returns-clause-halves-goal, numbers-impl-Leaf-V-get-place-i-requires-goal,
     numbers-impl-Leaf-V-get-returns-then-deref-key-goal, numbers-impl-Leaf-V-get-returns-goal,
-    numbers-impl-Node-V-get-route-j-requires-goal, numbers-impl-Branch-V-remove-route-j-requires-goal,
+    numbers-impl-Node-V-get-look-j-requires-goal, numbers-impl-Branch-V-remove-route-j-requires-goal,
     numbers-route-loop-i-preserved-goal, numbers-route-returns-goal, numbers-count_below-loop-i-preserved-goal,
     numbers-count_below-returns-goal, numbers-split_branch-returns-clause-full-goal,
     numbers-merge_children-returns-clause-full-goal, numbers-impl-Branch-V-remove-in_bounds-value-goal,
@@ -393,26 +393,26 @@ numbers-impl-Leaf-V-split-returns-clause-above _ known =
 pub numbers-impl-Node-V-get-in_bounds-value {𝓁} : numbers-impl-Node-V-get-in_bounds-value-goal {𝓁}
 numbers-impl-Node-V-get-in_bounds-value _ known =
   let it = known.fields_of-branch in
-  grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
+  grind (known.look-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
     known.deref.ensures.value)
 
 pub numbers-impl-Node-V-get-get-in-Branch-smaller {𝓁} : numbers-impl-Node-V-get-get-in-Branch-smaller-goal {𝓁}
 numbers-impl-Node-V-get-get-in-Branch-smaller _ known = λ _.
   let it = known.fields_of-branch in
-  let found : get_elem? it.children known.route-j.result ≡ Some known.element-value.value =
+  let found : get_elem? it.children known.look-j.result ≡ Some known.element-value.value =
         grind (known.deref.ensures.value, known.element-value.is) in
-  grind (size-at it.children known.route-j.result known.element-value.value found, known.in-Branch.is, it.is)
+  grind (size-at it.children known.look-j.result known.element-value.value found, known.in-Branch.is, it.is)
 
 pub numbers-impl-Node-V-get-returns {𝓁} : numbers-impl-Node-V-get-returns-goal {𝓁}
 numbers-impl-Node-V-get-returns _ known = elim known.match-self.branch [
   | inl way ↦ grind (way.get.ensures.value, way.value-is, way.in-Leaf.is)
   | inr way ↦
       let it = way.fields_of-branch in
-      let found : get_elem? it.children way.route-j.result ≡ Some way.element-value.value =
+      let found : get_elem? it.children way.look-j.result ≡ Some way.element-value.value =
             grind (way.deref.ensures.value, way.element-value.is) in
       grind (way.get-in-Branch.ensures.value, way.value-is, way.in-Branch.is, it.is,
-        fenced-find 0 known.args.key it.seps it.children way.route-j.result way.element-value.value
-          way.invariant_of-branch.fenced way.route-j.ensures.value found)
+        fenced-find 0 known.args.key it.seps it.children way.look-j.result way.element-value.value
+          way.invariant_of-branch.fenced way.look-j.ensures.value found)
 ]
 
 pub numbers-impl-Node-V-insert-returns-then-len-gt127-clause-stays {𝓁} : numbers-impl-Node-V-insert-returns-then-len-gt127-clause-stays-goal {𝓁}
@@ -1434,40 +1434,40 @@ numbers-rebalance-merge_children-then-j-gt0-requires _ known =
   (omega only (known.requires.0, known.if-j-gt0.is), known.requires.1, known.requires.2,
    pair-left C (j - 1) sh (omega only (known.requires.0, lens, known.if-j-gt0.is)), known.requires.4)
 
--- get counts where the key belongs, and route counts which child it goes to; both need the list not to go down.
+-- get finds where the key belongs, and route which child it goes to; both need the list not to go down.
 
-pub numbers-impl-Leaf-V-get-count_below-i-requires {𝓁} : numbers-impl-Leaf-V-get-count_below-i-requires-goal {𝓁}
-numbers-impl-Leaf-V-get-count_below-i-requires _ known =
+pub numbers-impl-Leaf-V-get-place-i-requires {𝓁} : numbers-impl-Leaf-V-get-place-i-requires-goal {𝓁}
+numbers-impl-Leaf-V-get-place-i-requires _ known =
   ascending-rising known.fields_of-self.keys known.invariant_of-self.ascending
 
 pub numbers-impl-Leaf-V-get-returns-then-deref-key {𝓁} : numbers-impl-Leaf-V-get-returns-then-deref-key-goal {𝓁}
 numbers-impl-Leaf-V-get-returns-then-deref-key _ known =
   let it = known.fields_of-self in
-  let i = known.count_below-i.result in
+  let i = known.place-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
         grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
   let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
         grind (known.deref-then-deref-key.ensures.value, known.element-value-2.is) in
   let was = hit-was known.args.key known.element-value-2.value i it.keys it.values
-        known.invariant_of-self.same_length known.count_below-i.ensures.value.1 at_k at_v in
+        known.invariant_of-self.same_length known.place-i.ensures.value.1 at_k at_v in
   grind (was, find-zip it.keys it.values known.args.key, it.is)
 
 pub numbers-impl-Leaf-V-get-returns {𝓁} : numbers-impl-Leaf-V-get-returns-goal {𝓁}
 numbers-impl-Leaf-V-get-returns _ known =
   let it = known.fields_of-self in
-  let i = known.count_below-i.result in
+  let i = known.place-i.result in
   let key = known.args.key in
   let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
     | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
     | inr way ↦ λ same. way.if-deref-key.is
         (grind (found, same, way.deref.ensures.value, way.element-value.is))
   ] in
-  let above = above-from key i it.keys known.invariant_of-self.ascending known.count_below-i.ensures.value.2 differs in
-  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.count_below-i.ensures.value.1 above,
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.place-i.ensures.value.1 above,
     find-zip it.keys it.values key, it.is)
 
-pub numbers-impl-Node-V-get-route-j-requires {𝓁} : numbers-impl-Node-V-get-route-j-requires-goal {𝓁}
-numbers-impl-Node-V-get-route-j-requires _ known =
+pub numbers-impl-Node-V-get-look-j-requires {𝓁} : numbers-impl-Node-V-get-look-j-requires-goal {𝓁}
+numbers-impl-Node-V-get-look-j-requires _ known =
   fenced-rising 0 known.fields_of-branch.seps known.fields_of-branch.children known.invariant_of-branch.fenced
 
 pub numbers-impl-Branch-V-remove-route-j-requires {𝓁} : numbers-impl-Branch-V-remove-route-j-requires-goal {𝓁}

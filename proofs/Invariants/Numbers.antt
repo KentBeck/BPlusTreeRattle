@@ -144,8 +144,8 @@ mod _ {𝓁} (D : Declarations) (V W : Type 0) (π ρ : Ends) (rv : Model → V)
       base (suc (suc _)) = refl
 
 -- Each call goes to a smaller node.
-abbrev pub numbers-impl-Node-V-get-size {𝓁} : (V : Type 0) → ops-Drop-Members {𝓁, 𝓁} V → RefValue (numbers-Node-Value V) → ℕ → ℕ
-numbers-impl-Node-V-get-size _ _ self _ = self.now.size
+abbrev pub numbers-impl-Node-V-get-size {𝓁} : (V : Type 0) → ops-Drop-Members {𝓁, 𝓁} V → ℕ → RefValue (numbers-Node-Value V) → ℕ → ℕ
+numbers-impl-Node-V-get-size _ _ _ self _ = self.now.size
 
 pub numbers-impl-Node-V-get-size-settled {𝓁} : numbers-impl-Node-V-get-size-settled-goal {𝓁} numbers-impl-Node-V-get-size
 numbers-impl-Node-V-get-size-settled g π m =

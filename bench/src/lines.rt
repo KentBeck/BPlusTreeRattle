@@ -4,6 +4,7 @@
 
 use crate::boxed::BoxedMap;
 use crate::kept::KeptMap;
+use crate::padded::PaddedMap;
 use crate::plain;
 use crate::fixed::{BOTH, COUNT, FixedMap, HALVE};
 use crate::{Timed, check, next, number, shuffled};
@@ -117,7 +118,34 @@ impl<const C: usize, const S: usize, const HOW: usize> Summed for KeptMap<u64, C
     }
 }
 
-impl<const L: usize, const B: usize> Timed for plain::BPlusTreeMap<u64, L, B> {
+impl<const C: usize, const S: usize, const HOW: usize> Timed for PaddedMap<u64, C, S, HOW> {
+    fn make() -> Self { PaddedMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        let mut it = self.cursor(lo, hi);
+        while let Some((k, v)) = it.next() {
+            found.push((*k, *v));
+        }
+        found
+    }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl<const C: usize, const S: usize, const HOW: usize> Summed for PaddedMap<u64, C, S, HOW> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let mut it = self.cursor(lo, hi);
+        while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
+}
+
+impl<const L: usize, const B: usize, const W: usize> Timed for plain::BPlusTreeMap<u64, L, B, W> {
     fn make() -> Self { plain::BPlusTreeMap::new() }
     fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
     fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
@@ -133,7 +161,7 @@ impl<const L: usize, const B: usize> Timed for plain::BPlusTreeMap<u64, L, B> {
     fn size(&self) -> usize { self.len() }
 }
 
-impl<const L: usize, const B: usize> Summed for plain::BPlusTreeMap<u64, L, B> {
+impl<const L: usize, const B: usize, const W: usize> Summed for plain::BPlusTreeMap<u64, L, B, W> {
     fn sum(&self, lo: u64, hi: u64) -> u64 {
         let mut sum: u64 = 0;
         let mut it = self.range(lo, hi);
@@ -317,8 +345,34 @@ pub fn boxed(n: u64, kind: &str) {
 pub fn flat(n: u64, kind: &str) {
     let keys = shuffled(n);
     if n == 0 {
-        check::<plain::BPlusTreeMap<u64, 7, 5>>("sizes");
-        check::<plain::BPlusTreeMap<u64, 127, 43>>("sizes");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 0>>("sizes");
+        check::<plain::BPlusTreeMap<u64, 127, 43, 0>>("sizes");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 2>>("search-2");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 2>>("search-2");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 5>>("search-5");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 5>>("search-5");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 6>>("search-6");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 6>>("search-6");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 11>>("search-11");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 11>>("search-11");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 12>>("search-12");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 12>>("search-12");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 15>>("search-15");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 15>>("search-15");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 16>>("search-16");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 16>>("search-16");
+        check::<PaddedMap<u64, 7, 4, COUNT>>("padded");
+        check::<PaddedMap<u64, 127, 63, COUNT>>("padded");
+        check::<PaddedMap<u64, 63, 63, HALVE>>("padded");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 7>>("search-7");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 17>>("search-17");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 20>>("search-20");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 20>>("search-20");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 21>>("search-21");
+        check::<plain::BPlusTreeMap<u64, 7, 5, 21>>("search-21");
+        check::<plain::BPlusTreeMap<u64, 64, 64, 20>>("small-64-20");
+        check::<plain::BPlusTreeMap<u64, 64, 64, 17>>("small-64-17");
+        check::<plain::BPlusTreeMap<u64, 96, 64, 20>>("small-96-20");
         check::<KeptMap<u64, 7, 4, COUNT>>("keys");
         check::<KeptMap<u64, 127, 42, COUNT>>("keys");
         check::<KeptMap<u64, 127, 42, HALVE>>("keys");
@@ -327,12 +381,36 @@ pub fn flat(n: u64, kind: &str) {
     }
     if kind == "" || kind == "btree" { time::<BTreeMap<u64, u64>>("btree", &keys, n); }
     if kind == "" || kind == "now" { time::<numbers::BPlusTreeMap<u64>>("now", &keys, n); }
-    if kind == "" || kind == "sizes" || kind == "64-64" { time::<plain::BPlusTreeMap<u64, 64, 64>>("sizes-64-64", &keys, n); }
-    if kind == "" || kind == "sizes" || kind == "127-43" { time::<plain::BPlusTreeMap<u64, 127, 43>>("sizes-127-43", &keys, n); }
-    if kind == "" || kind == "sizes" || kind == "127-64" { time::<plain::BPlusTreeMap<u64, 127, 64>>("sizes-127-64", &keys, n); }
-    if kind == "" || kind == "sizes" || kind == "127-127" { time::<plain::BPlusTreeMap<u64, 127, 127>>("sizes-127-127", &keys, n); }
-    if kind == "" || kind == "sizes" || kind == "255-64" { time::<plain::BPlusTreeMap<u64, 255, 64>>("sizes-255-64", &keys, n); }
-    if kind == "" || kind == "sizes" || kind == "255-127" { time::<plain::BPlusTreeMap<u64, 255, 127>>("sizes-255-127", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "64-64" { time::<plain::BPlusTreeMap<u64, 64, 64, 0>>("sizes-64-64", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "127-43" { time::<plain::BPlusTreeMap<u64, 127, 43, 0>>("sizes-127-43", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "127-64" { time::<plain::BPlusTreeMap<u64, 127, 64, 0>>("sizes-127-64", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "127-127" { time::<plain::BPlusTreeMap<u64, 127, 127, 0>>("sizes-127-127", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "255-64" { time::<plain::BPlusTreeMap<u64, 255, 64, 0>>("sizes-255-64", &keys, n); }
+    if kind == "" || kind == "sizes" || kind == "255-127" { time::<plain::BPlusTreeMap<u64, 255, 127, 0>>("sizes-255-127", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-0" { time::<plain::BPlusTreeMap<u64, 127, 64, 0>>("search-0", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-2" { time::<plain::BPlusTreeMap<u64, 127, 64, 2>>("search-2", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-5" { time::<plain::BPlusTreeMap<u64, 127, 64, 5>>("search-5", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-6" { time::<plain::BPlusTreeMap<u64, 127, 64, 6>>("search-6", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-11" { time::<plain::BPlusTreeMap<u64, 127, 64, 11>>("search-11", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-12" { time::<plain::BPlusTreeMap<u64, 127, 64, 12>>("search-12", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-15" { time::<plain::BPlusTreeMap<u64, 127, 64, 15>>("search-15", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-16" { time::<plain::BPlusTreeMap<u64, 127, 64, 16>>("search-16", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-127-63-c" { time::<PaddedMap<u64, 127, 63, COUNT>>("padded-127-63-c", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-127-63-h" { time::<PaddedMap<u64, 127, 63, HALVE>>("padded-127-63-h", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-127-63-b" { time::<PaddedMap<u64, 127, 63, BOTH>>("padded-127-63-b", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-63-63-c" { time::<PaddedMap<u64, 63, 63, COUNT>>("padded-63-63-c", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-63-63-h" { time::<PaddedMap<u64, 63, 63, HALVE>>("padded-63-63-h", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-63-63-b" { time::<PaddedMap<u64, 63, 63, BOTH>>("padded-63-63-b", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-127-127-c" { time::<PaddedMap<u64, 127, 127, COUNT>>("padded-127-127-c", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-127-127-h" { time::<PaddedMap<u64, 127, 127, HALVE>>("padded-127-127-h", &keys, n); }
+    if kind == "" || kind == "padded" || kind == "padded-127-127-b" { time::<PaddedMap<u64, 127, 127, BOTH>>("padded-127-127-b", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-7" { time::<plain::BPlusTreeMap<u64, 127, 64, 7>>("search-7", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-17" { time::<plain::BPlusTreeMap<u64, 127, 64, 17>>("search-17", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-20" { time::<plain::BPlusTreeMap<u64, 127, 64, 20>>("search-20", &keys, n); }
+    if kind == "" || kind == "search" || kind == "search-21" { time::<plain::BPlusTreeMap<u64, 127, 64, 21>>("search-21", &keys, n); }
+    if kind == "" || kind == "small-64-20" { time::<plain::BPlusTreeMap<u64, 64, 64, 20>>("small-64-20", &keys, n); }
+    if kind == "" || kind == "small-64-17" { time::<plain::BPlusTreeMap<u64, 64, 64, 17>>("small-64-17", &keys, n); }
+    if kind == "" || kind == "small-96-20" { time::<plain::BPlusTreeMap<u64, 96, 64, 20>>("small-96-20", &keys, n); }
     if kind == "" || kind == "keys" { time::<KeptMap<u64, 127, 42, COUNT>>("keys-127-42", &keys, n); }
     if kind == "" || kind == "keys" { time::<KeptMap<u64, 63, 62, COUNT>>("keys-63-62", &keys, n); }
     if kind == "" || kind == "all" { time::<BoxedMap<127, 42, 0, COUNT>>("all-127-42", &keys, n); }
@@ -381,4 +459,48 @@ pub fn thinned(n: u64) {
     let keys = shuffled(n);
     thin::<numbers::BPlusTreeMap<u64>>("numbers", &keys, n);
     thin::<BTreeMap<u64, u64>>("btree", &keys, n);
+}
+
+/// `bench N again KIND PHASE`: does one phase over and over for about 40 million operations, for a profiler.
+#[unconfined]
+fn over<M: Summed>(name: &str, n: u64, phase: &str) {
+    let keys = shuffled(n);
+    let mut spent: u64 = 0;
+    let mut ops: u64 = 0;
+    let mut sum: u64 = 0;
+    while ops < 40_000_000 {
+        let mut map = M::make();
+        let start = Instant::now();
+        for &k in keys.iter() {
+            map.put(k, k);
+        }
+        if phase == "insert" { spent += start.elapsed().as_nanos() as u64; }
+        ops += n;
+        if phase == "get" {
+            let start = Instant::now();
+            let mut i = 0;
+            while i < 20 {
+                for &k in keys.iter() {
+                    sum = sum.wrapping_add(map.find(k).unwrap());
+                }
+                i += 1;
+            }
+            spent += start.elapsed().as_nanos() as u64;
+            ops += 19 * n;
+        }
+        if phase == "remove" {
+            let start = Instant::now();
+            for &k in keys.iter() {
+                map.take(k);
+            }
+            spent += start.elapsed().as_nanos() as u64;
+        }
+    }
+    assert!(phase != "get" || sum > 0);
+    println!("{name} {phase} {}", spent * 10 / ops);
+}
+
+#[unconfined]
+pub fn again(n: u64, kind: &str, phase: &str) {
+    if kind == "btree" { over::<BTreeMap<u64, u64>>(kind, n, phase); } else { over::<numbers::BPlusTreeMap<u64>>(kind, n, phase); }
 }

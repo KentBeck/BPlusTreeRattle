@@ -42,10 +42,11 @@ impl<V: Drop> Leaf<V> {
     }
 
     #[total]
-    fn get(&self, key: u64) -> Option<&V>
+    #[inline(always)]
+    fn get<const SMALL: bool>(&self, key: u64) -> Option<&V>
         ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.numbers.find self.now key }
     {
-        let i = count_below(&self.keys, key);
+        let i = place::<SMALL>(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
             return Some(&self.values[i]);
         }
@@ -154,6 +155,11 @@ const MOST_CHILDREN: usize = 64;
 /// A node below the root merges with a neighbour when it has fewer entries or children than this.
 const FEWEST: usize = 32;
 
+/// `get` finds its way by probing in a map with fewer entries than this. A larger map is mostly out of the cache, and
+/// there counting is faster: it reads the keys in order, so the processor fetches them ahead. Where each key depends on
+/// the last answer, counting wins sooner, from about 100,000 entries.
+const PROBED: usize = 200_000;
+
 /// A node of the tree: a leaf, or a branch over other nodes.
 #[derive(Drop)]
 enum Node<V> {
@@ -189,14 +195,14 @@ impl<V> Model for Branch<V> {
 
 impl<V: Drop> Node<V> {
     #[total]
-    fn get(&self, key: u64) -> Option<&V>
+    fn get<const SMALL: bool>(&self, key: u64) -> Option<&V>
         ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.numbers.find self.now.all key }
     {
         match self {
-            Node::Leaf(leaf) => leaf.get(key),
+            Node::Leaf(leaf) => leaf.get::<SMALL>(key),
             Node::Branch(branch) => {
-                let j = route(&branch.seps, key);
-                branch.children[j].get(key)
+                let j = look::<SMALL>(&branch.seps, key);
+                branch.children[j].get::<SMALL>(key)
             }
         }
     }
@@ -460,7 +466,11 @@ impl<V: Drop> BPlusTreeMap<V> {
     pub fn get(&self, key: u64) -> Option<&V>
         ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.numbers.find self.now key }
     {
-        self.root.get(key)
+        if self.count < PROBED {
+            self.root.get::<true>(key)
+        } else {
+            self.root.get::<false>(key)
+        }
     }
 
     /// Returns the value that `key` had.
@@ -738,8 +748,34 @@ fn route(seps: &Vec<u64>, key: u64) -> usize
     n
 }
 
-/// Where `key` belongs in `keys`, counted as in `route`. Only `get` uses it: for `insert`, `remove` and `range`,
-/// `search`'s early exit measured faster.
+/// The leaf where `key` goes, as `route` finds it, but in a small map by probing. Only `get` uses it: `insert` and
+/// `remove` measured no faster with probes.
+#[total]
+#[inline(always)]
+fn look<const SMALL: bool>(seps: &Vec<u64>, key: u64) -> usize
+    requires { specs.numbers.Rising seps.now }
+    ensures { specs.numbers.RoutesTo key seps.now result }
+{
+    if SMALL && seps.len() >= 16 && seps.len() <= 256 {
+        return probe(seps, key);
+    }
+    route(seps, key)
+}
+
+/// Where `key` belongs in `keys`. In a small map, that is just after the last one that is at most `key - 1`.
+#[total]
+#[inline(always)]
+fn place<const SMALL: bool>(keys: &Vec<u64>, key: u64) -> usize
+    requires { specs.numbers.Rising keys.now }
+    ensures { specs.numbers.BelongsAt key keys.now result }
+{
+    if SMALL && key > 0 {
+        return look::<SMALL>(keys, key - 1);
+    }
+    count_below(keys, key)
+}
+
+/// Where `key` belongs in `keys`, counted as in `route`.
 #[total]
 fn count_below(keys: &Vec<u64>, key: u64) -> usize
     requires { specs.numbers.Rising keys.now }
@@ -756,6 +792,60 @@ fn count_below(keys: &Vec<u64>, key: u64) -> usize
     n
 }
 
+/// Finds the place in rounds of three probes that don't wait for each other: three rounds for up to 64 separators,
+/// and four for up to 256. No branch depends on the key.
+#[total]
+#[inline(always)]
+fn probe(seps: &Vec<u64>, key: u64) -> usize
+    requires { specs.numbers.Rising seps.now × (16 ≤ length seps.now) × (length seps.now ≤ 256) }
+    ensures { specs.numbers.RoutesTo key seps.now result }
+{
+    let len = seps.len();
+    let first = quarter(seps, 0, (len + 3) / 4, key);
+    let wide = if len <= 64 {
+        first
+    } else {
+        quarter(seps, core::cmp::min(first, len - 64), 16, key)
+    };
+    let near = quarter(seps, core::cmp::min(wide, len - 16), 4, key);
+    let low = quarter(seps, near, 1, key);
+    if seps[low] <= key {
+        low + 1
+    } else {
+        low
+    }
+}
+
+/// Given that `key` goes no more than `4 * step` places after `low`, a place that it goes no more than `step` after.
+#[total]
+#[inline(always)]
+fn quarter(seps: &Vec<u64>, low: usize, step: usize, key: u64) -> usize
+    requires {
+        specs.numbers.Rising seps.now × (low + 3 * step < length seps.now)
+            × (low ≤ specs.numbers.atmost_count key seps.now)
+            × (specs.numbers.atmost_count key seps.now ≤ low + 4 * step)
+    }
+    ensures {
+        (result ≤ low + 3 * step) × (result ≤ specs.numbers.atmost_count key seps.now)
+            × (specs.numbers.atmost_count key seps.now ≤ result + step)
+    }
+{
+    let one = low + step;
+    let two = one + step;
+    let three = two + step;
+    let mut next = low;
+    if seps[one] <= key {
+        next = one;
+    }
+    if seps[two] <= key {
+        next = two;
+    }
+    if seps[three] <= key {
+        next = three;
+    }
+    next
+}
+
 /// Where `key` belongs in `keys`.
 #[total]
 fn search(keys: &Vec<u64>, key: u64) -> usize
@@ -770,7 +860,7 @@ fn search(keys: &Vec<u64>, key: u64) -> usize
 
 #[cfg(test)]
 mod tests {
-    use super::BPlusTreeMap;
+    use super::{BPlusTreeMap, PROBED};
 
     #[test]
     fn empty_has_nothing() {
@@ -1093,5 +1183,59 @@ mod tests {
         assert!(rest.len() == 10);
         assert!(rest[0] == (2990, 5980));
         assert!(rest[9] == (2999, 5998));
+    }
+
+    #[test]
+    fn get_finds_every_key_at_every_size() {
+        // The leaves take every width up to the most on the way.
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
+        let mut n = 0;
+        while n < 400 {
+            map.insert(2 * n, n);
+            n += 1;
+            let mut k = 0;
+            while k < n {
+                assert!(map.get(2 * k).copied() == Some(k));
+                assert!(map.get(2 * k + 1).is_none());
+                k += 1;
+            }
+        }
+        assert!(map.get(u64::MAX).is_none());
+    }
+
+    #[test]
+    fn get_agrees_on_both_sides_of_probed() {
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
+        let most = PROBED as u64 + 2000;
+        let mut n = 0;
+        while n < most {
+            map.insert(n.wrapping_mul(7919) % most * 3 + 1, n);
+            n += 1;
+        }
+        assert!(map.len() as u64 == most);
+        assert!(map.len() >= PROBED);
+        let mut round = 0;
+        while round < 2 {
+            let mut k = 0;
+            while k < most {
+                let there = round == 0 || k % 2 == 0 || k >= 8000;
+                assert!(map.get(3 * k + 1).is_some() == there);
+                assert!(map.get(3 * k).is_none());
+                k += 1;
+            }
+            if round == 0 {
+                k = 1;
+                while k < 8000 {
+                    assert!(map.remove(3 * k + 1).is_some());
+                    k += 2;
+                }
+                assert!(map.len() < PROBED);
+            }
+            round += 1;
+        }
+        map.insert(0, 5);
+        map.insert(u64::MAX, 6);
+        assert!(map.get(0).copied() == Some(5));
+        assert!(map.get(u64::MAX).copied() == Some(6));
     }
 }

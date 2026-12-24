@@ -1,0 +1,396 @@
+//! An unproved prototype, for measuring: the nodes of `kept.rt`, but a node holds the pointer to its row of keys, and
+//! its parent holds the node. So a search takes as many jumps as in the proved map, and always the same number of steps.
+
+use crate::fixed::{below, close_keys, open, upto};
+
+/// Moves the first `m` of `from` after `into`'s own.
+fn front<T: Drop>(into: &mut Vec<T>, from: &mut Vec<T>, m: usize) {
+    let mut rest = from.split_off(m);
+    into.append(from);
+    from.append(&mut rest);
+}
+
+/// Moves the last `m` of `from` before `into`'s own.
+fn back<T: Drop>(into: &mut Vec<T>, from: &mut Vec<T>, m: usize) {
+    let mut moved = from.split_off(from.len() - m);
+    moved.append(into);
+    into.append(&mut moved);
+}
+
+fn pair<T: Drop>(items: &mut Vec<T>, i: usize) -> (&mut T, &mut T) {
+    let (a, b) = items.split_at_mut(i + 1);
+    (&mut a[i], &mut b[0])
+}
+
+#[derive(Drop)]
+struct Leaf<V, const C: usize> {
+    len: usize,
+    keys: Box<[u64; C]>,
+    values: Vec<V>,
+}
+
+#[derive(Drop)]
+struct Branch<V, const C: usize, const S: usize> {
+    /// How many separators; one less than the children.
+    len: usize,
+    seps: Box<[u64; S]>,
+    kids: Vec<Node<V, C, S>>,
+}
+
+#[derive(Drop)]
+enum Node<V, const C: usize, const S: usize> {
+    Leaf(Leaf<V, C>),
+    Branch(Branch<V, C, S>),
+}
+
+#[derive(Drop)]
+pub struct PaddedMap<V, const C: usize, const S: usize, const HOW: usize> {
+    root: Node<V, C, S>,
+    count: usize,
+}
+
+fn new_leaf<V: Drop, const C: usize>() -> Leaf<V, C> {
+    Leaf { len: 0, keys: Box::new([u64::MAX; C]), values: Vec::with_capacity(C) }
+}
+
+fn new_branch<V: Drop, const C: usize, const S: usize>() -> Branch<V, C, S> {
+    Branch { len: 0, seps: Box::new([u64::MAX; S]), kids: Vec::with_capacity(S + 1) }
+}
+
+impl<V: Drop, const C: usize> Leaf<V, C> {
+    /// Puts in an entry whose place is `i`. If the leaf was full, its upper half goes to a new one.
+    #[inline(always)]
+    fn put(&mut self, i: usize, key: u64, value: V) -> Option<Leaf<V, C>> {
+        let n = self.len;
+        if n < C {
+            open(&mut self.keys[..], n, i, key);
+            self.values.insert(i, value);
+            self.len = n + 1;
+            return None;
+        }
+        let lower = (C + 1) / 2;
+        let kept = if i < lower { lower - 1 } else { lower };
+        let mut upper = new_leaf::<V, C>();
+        upper.keys[..C - kept].copy_from_slice(&self.keys[kept..]);
+        upper.values.append(&mut self.values.split_off(kept));
+        self.keys[kept..].fill(u64::MAX);
+        self.len = kept;
+        upper.len = C - kept;
+        let (into, i) = if i < lower { (&mut *self, i) } else { (&mut upper, i - lower) };
+        let m = into.len;
+        open(&mut into.keys[..], m, i, key);
+        into.values.insert(i, value);
+        into.len = m + 1;
+        Some(upper)
+    }
+
+    /// Makes one leaf of the two (`None`) or evens them out, and gives the separator between them.
+    fn level(&mut self, right: &mut Leaf<V, C>) -> Option<u64> {
+        let (a, b) = (self.len, right.len);
+        if a + b <= C {
+            self.keys[a..a + b].copy_from_slice(&right.keys[..b]);
+            self.values.append(&mut right.values);
+            self.len = a + b;
+            return None;
+        }
+        if a < b {
+            let m = (b - a) / 2;
+            self.keys[a..a + m].copy_from_slice(&right.keys[..m]);
+            front(&mut self.values, &mut right.values, m);
+            close_keys(&mut right.keys[..], b, 0, m);
+            self.len = a + m;
+            right.len = b - m;
+        } else {
+            let m = (a - b) / 2;
+            right.keys.copy_within(0..b, m);
+            right.keys[..m].copy_from_slice(&self.keys[a - m..a]);
+            back(&mut right.values, &mut self.values, m);
+            self.keys[a - m..a].fill(u64::MAX);
+            self.len = a - m;
+            right.len = b + m;
+        }
+        Some(right.keys[0])
+    }
+}
+
+impl<V: Drop, const C: usize, const S: usize> Branch<V, C, S> {
+    /// Puts `right` after child `j`, with `sep` between them. If the branch was full, its upper half goes to a new one.
+    fn put(&mut self, j: usize, sep: u64, right: Node<V, C, S>) -> Option<(u64, Branch<V, C, S>)> {
+        let n = self.len;
+        if n < S {
+            open(&mut self.seps[..], n, j, sep);
+            self.kids.insert(j + 1, right);
+            self.len = n + 1;
+            return None;
+        }
+        let lower = (S + 1) / 2;
+        let mut upper = new_branch::<V, C, S>();
+        let up;
+        if j < lower {
+            up = self.seps[lower - 1];
+            upper.seps[..S - lower].copy_from_slice(&self.seps[lower..]);
+            upper.kids.append(&mut self.kids.split_off(lower));
+            self.seps[lower - 1..].fill(u64::MAX);
+            open(&mut self.seps[..], lower - 1, j, sep);
+            self.kids.insert(j + 1, right);
+        } else if j == lower {
+            up = sep;
+            upper.seps[..S - lower].copy_from_slice(&self.seps[lower..]);
+            upper.kids.append(&mut self.kids.split_off(lower + 1));
+            self.seps[lower..].fill(u64::MAX);
+            upper.kids.insert(0, right);
+        } else {
+            up = self.seps[lower];
+            upper.seps[..S - lower - 1].copy_from_slice(&self.seps[lower + 1..]);
+            upper.kids.append(&mut self.kids.split_off(lower + 1));
+            self.seps[lower..].fill(u64::MAX);
+            open(&mut upper.seps[..], S - lower - 1, j - lower - 1, sep);
+            upper.kids.insert(j - lower, right);
+        }
+        self.len = lower;
+        upper.len = S - lower;
+        Some((up, upper))
+    }
+
+    /// The same as for leaves; `sep` is the separator between the two.
+    fn level(&mut self, sep: u64, right: &mut Branch<V, C, S>) -> Option<u64> {
+        let (a, b) = (self.len, right.len);
+        if a + b + 1 <= S {
+            self.seps[a] = sep;
+            self.seps[a + 1..a + 1 + b].copy_from_slice(&right.seps[..b]);
+            self.kids.append(&mut right.kids);
+            self.len = a + b + 1;
+            return None;
+        }
+        if a < b {
+            let m = (b - a) / 2;
+            let up = right.seps[m - 1];
+            self.seps[a] = sep;
+            self.seps[a + 1..a + m].copy_from_slice(&right.seps[..m - 1]);
+            front(&mut self.kids, &mut right.kids, m);
+            close_keys(&mut right.seps[..], b, 0, m);
+            self.len = a + m;
+            right.len = b - m;
+            return Some(up);
+        }
+        let m = (a - b) / 2;
+        right.seps.copy_within(0..b, m);
+        right.seps[m - 1] = sep;
+        right.seps[..m - 1].copy_from_slice(&self.seps[a - m + 1..a]);
+        back(&mut right.kids, &mut self.kids, m);
+        let up = self.seps[a - m];
+        self.seps[a - m..a].fill(u64::MAX);
+        self.len = a - m;
+        right.len = b + m;
+        Some(up)
+    }
+
+    /// Child `j` is short: makes one of it and a neighbour, or evens them out.
+    fn mend(&mut self, j: usize) {
+        let i = if j > 0 { j - 1 } else { 0 };
+        let sep = self.seps[i];
+        let still = match pair(&mut self.kids, i) {
+            (Node::Leaf(a), Node::Leaf(b)) => a.level(b),
+            (Node::Branch(a), Node::Branch(b)) => a.level(sep, b),
+            _ => panic!("children of two heights"),
+        };
+        match still {
+            Some(up) => self.seps[i] = up,
+            None => {
+                let n = self.len;
+                close_keys(&mut self.seps[..], n, i, 1);
+                self.kids.remove(i + 1);
+                self.len = n - 1;
+            }
+        }
+    }
+}
+
+impl<V: Drop, const C: usize, const S: usize> Node<V, C, S> {
+    fn insert<const HOW: usize>(&mut self, key: u64, value: V) -> (Option<V>, Option<(u64, Node<V, C, S>)>) {
+        match self {
+            Node::Leaf(leaf) => {
+                let i = below::<HOW>(&leaf.keys[..], key);
+                if i < leaf.len && leaf.keys[i] == key {
+                    let was = core::mem::replace(&mut leaf.values[i], value);
+                    return (Some(was), None);
+                }
+                match leaf.put(i, key, value) {
+                    Some(upper) => (None, Some((upper.keys[0], Node::Leaf(upper)))),
+                    None => (None, None),
+                }
+            }
+            Node::Branch(branch) => {
+                let j = upto::<HOW>(&branch.seps[..], branch.len, key);
+                let (was, split) = branch.kids[j].insert::<HOW>(key, value);
+                match split {
+                    Some((sep, right)) => match branch.put(j, sep, right) {
+                        Some((up, upper)) => (was, Some((up, Node::Branch(upper)))),
+                        None => (was, None),
+                    },
+                    None => (was, None),
+                }
+            }
+        }
+    }
+
+    fn remove<const HOW: usize>(&mut self, key: u64) -> Option<V> {
+        match self {
+            Node::Leaf(leaf) => {
+                let n = leaf.len;
+                let i = below::<HOW>(&leaf.keys[..], key);
+                if i >= n || leaf.keys[i] != key {
+                    return None;
+                }
+                let was = leaf.values.remove(i);
+                close_keys(&mut leaf.keys[..], n, i, 1);
+                leaf.len = n - 1;
+                Some(was)
+            }
+            Node::Branch(branch) => {
+                let j = upto::<HOW>(&branch.seps[..], branch.len, key);
+                let child = &mut branch.kids[j];
+                let was = child.remove::<HOW>(key);
+                let short = match child {
+                    Node::Leaf(leaf) => leaf.len < C / 2,
+                    Node::Branch(below) => below.len < S / 2,
+                };
+                if short {
+                    branch.mend(j);
+                }
+                was
+            }
+        }
+    }
+}
+
+/// The entries in a range, one at a time, with the way down kept as a stack: each branch, and its next child.
+#[derive(Drop)]
+pub struct Cursor<'a, V, const C: usize, const S: usize, const HOW: usize> {
+    stack: Vec<(&'a Branch<V, C, S>, usize)>,
+    leaf: &'a Leaf<V, C>,
+    i: usize,
+    end: usize,
+    hi: u64,
+}
+
+impl<'a, V: Drop, const C: usize, const S: usize, const HOW: usize> Cursor<'a, V, C, S, HOW> {
+    #[inline(always)]
+    pub fn next(&mut self) -> Option<(&'a u64, &'a V)> {
+        while self.i >= self.end {
+            // A leaf that the range stops in is the last.
+            if self.end < self.leaf.len || !self.advance() {
+                return None;
+            }
+        }
+        let leaf: &'a Leaf<V, C> = self.leaf;
+        let i = self.i;
+        self.i = i + 1;
+        Some((&leaf.keys[i], &leaf.values[i]))
+    }
+
+    /// Goes to the next leaf, if there is one.
+    #[inline(never)]
+    fn advance(&mut self) -> bool {
+        loop {
+            match self.stack.pop() {
+                None => return false,
+                Some((branch, j)) => {
+                    if j > branch.len {
+                        continue;
+                    }
+                    self.stack.push((branch, j + 1));
+                    let mut node: &'a Node<V, C, S> = &branch.kids[j];
+                    loop {
+                        match node {
+                            Node::Leaf(leaf) => {
+                                self.leaf = leaf;
+                                self.i = 0;
+                                self.end = stop::<V, C, HOW>(self.leaf, self.hi);
+                                return true;
+                            }
+                            Node::Branch(branch) => {
+                                self.stack.push((branch, 1));
+                                node = &branch.kids[0];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How many entries of the leaf are below `hi`. Only the leaf that the range ends in needs a search.
+#[inline(always)]
+fn stop<V, const C: usize, const HOW: usize>(leaf: &Leaf<V, C>, hi: u64) -> usize {
+    if leaf.len > 0 && leaf.keys[leaf.len - 1] >= hi { below::<HOW>(&leaf.keys[..], hi) } else { leaf.len }
+}
+
+impl<V: Drop, const C: usize, const S: usize, const HOW: usize> PaddedMap<V, C, S, HOW> {
+    pub fn new() -> Self { PaddedMap { root: Node::Leaf(new_leaf::<V, C>()), count: 0 } }
+
+    pub fn len(&self) -> usize { self.count }
+
+    pub fn get(&self, key: u64) -> Option<&V> {
+        let mut node = &self.root;
+        loop {
+            match node {
+                Node::Leaf(leaf) => {
+                    let i = below::<HOW>(&leaf.keys[..], key);
+                    return if i < leaf.len && leaf.keys[i] == key { Some(&leaf.values[i]) } else { None };
+                }
+                Node::Branch(branch) => node = &branch.kids[upto::<HOW>(&branch.seps[..], branch.len, key)],
+            }
+        }
+    }
+
+    pub fn insert(&mut self, key: u64, value: V) -> Option<V> {
+        let (was, split) = self.root.insert::<HOW>(key, value);
+        if let Some((sep, right)) = split {
+            let mut top = new_branch::<V, C, S>();
+            top.seps[0] = sep;
+            top.len = 1;
+            let left = core::mem::replace(&mut self.root, Node::Leaf(new_leaf::<V, C>()));
+            top.kids.push(left);
+            top.kids.push(right);
+            self.root = Node::Branch(top);
+        }
+        if was.is_none() {
+            self.count += 1;
+        }
+        was
+    }
+
+    pub fn remove(&mut self, key: u64) -> Option<V> {
+        let was = self.root.remove::<HOW>(key);
+        if was.is_some() {
+            self.count -= 1;
+        }
+        let only = match &mut self.root {
+            Node::Branch(branch) if branch.len == 0 => Some(branch.kids.remove(0)),
+            _ => None,
+        };
+        if let Some(node) = only {
+            self.root = node;
+        }
+        was
+    }
+
+    pub fn cursor(&self, lo: u64, hi: u64) -> Cursor<'_, V, C, S, HOW> {
+        let mut stack = Vec::with_capacity(8);
+        let mut node = &self.root;
+        loop {
+            match node {
+                Node::Leaf(leaf) => {
+                                    return Cursor { stack, leaf, i: below::<HOW>(&leaf.keys[..], lo), end: stop::<V, C, HOW>(leaf, hi), hi };
+                }
+                Node::Branch(branch) => {
+                    let j = upto::<HOW>(&branch.seps[..], branch.len, lo);
+                    stack.push((branch, j + 1));
+                    node = &branch.kids[j];
+                }
+            }
+        }
+    }
+}

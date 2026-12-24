@@ -1,9 +1,10 @@
 -- Facts about keys in order.
 
-from RattleGenerated.Prelude use List, Some, cond, drop, leb, length, ltb, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, [], ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, Some, cond, drop, leb, length, ltb, take, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, [], ◌≡◌, ◌≤◌
+from Prim.Native.Nat use suc, zero
 from native.List use get_elem?
 from Rattle.bplustree.specs.Numbers use
-    Above, Ascending, AtLeast, BelongsAt, Below, Rising, RoutesTo, StartsAtLeast, atmost_count, below_count
+    Above, Ascending, AtLeast, AtMost, BelongsAt, Below, Rising, RoutesTo, StartsAbove, StartsAtLeast, atmost_count, below_count
 from Rattle.bplustree.crate.proofs.Keys use nat_laws
 
 use Rattle.bplustree.crate.proofs.SortedK as G
@@ -68,3 +69,39 @@ atmost-count-length = G.atmost-count-length nat_laws
 
 pub below-count-length : (k : ℕ) (xs : List ℕ) → below_count k xs ≤ length xs
 below-count-length = G.below-count-length nat_laws
+
+-- ---- One probe tells on which side of it a key goes.
+
+atleast-at : (y i x : ℕ) (ys : List ℕ) → AtLeast y ys → get_elem? ys i ≡ Some x → y ≤ x
+atleast-at _ _ _ [] _ found = absurd (grind (found))
+atleast-at y zero x (z ∷ zs) at found = grind (at.0, found)
+atleast-at y (suc i) x (z ∷ zs) at found = atleast-at y i x zs at.1 (grind (found))
+
+pub probe-low : (k i x : ℕ) (xs : List ℕ) → Rising xs → get_elem? xs i ≡ Some x → x ≤ k → i < atmost_count k xs
+probe-low _ _ _ [] _ found _ = absurd (grind (found))
+probe-low k zero x (y ∷ ys) _ found le = grind (found, le)
+probe-low k (suc i) x (y ∷ ys) rising found le =
+  let at : get_elem? ys i ≡ Some x = grind (found) in
+  grind (probe-low k i x ys rising.1 at le, atleast-at y i x ys rising.0 at, le)
+
+pub probe-high : (k i x : ℕ) (xs : List ℕ) → Rising xs → get_elem? xs i ≡ Some x → k < x → atmost_count k xs ≤ i
+probe-high _ _ _ [] _ found _ = absurd (grind (found))
+probe-high k zero x (y ∷ ys) rising found lt =
+  let same : y ≡ x = grind (found) in
+  let over : k < y = omega only (same, lt) in
+  grind (atmost-count-zero k y ys over rising.0, over)
+probe-high k (suc i) x (y ∷ ys) rising found lt =
+  grind (probe-high k i x ys rising.1 (grind (found)) lt)
+
+-- ---- The keys below `k + 1` are those that are at most `k`.
+
+below-atmost : (k : ℕ) (xs : List ℕ) → AtMost k xs → Below (k + 1) xs
+below-atmost _ [] _ = tt
+below-atmost k (x ∷ xs) at = (omega only at.0, below-atmost k xs at.1)
+
+starts-over : (k : ℕ) (xs : List ℕ) → StartsAbove k xs → StartsAtLeast (k + 1) xs
+starts-over _ [] _ = tt
+starts-over k (x ∷ xs) above = omega only above
+
+pub belongs-over : (k i : ℕ) (xs : List ℕ) → RoutesTo k xs i → BelongsAt (k + 1) xs i
+belongs-over k i xs route = (route.0, below-atmost k (take i xs) route.1, starts-over k (drop i xs) route.2)

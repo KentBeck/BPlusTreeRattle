@@ -1,0 +1,107 @@
+-- How `get` finds its way in a small map: each round of probes keeps the number of keys that are at most `key`
+-- between two bounds, and leaves a quarter of the distance between them.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Probe ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Some, inl, inr, length, ℕ, ◌+◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use ◌-◌
+from native.List use elements, get_elem?, lengths
+from std.Path use subst⁻¹
+from Rattle.bplustree.specs.Numbers use BelongsAt, RoutesTo, atmost_count
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use
+    atmost-count-length, belongs-over, probe-high, probe-low, routes-count
+from Rattle.bplustree.crate.needs use
+    numbers-place-returns-then-key-gt0-goal, numbers-probe-quarter-first-requires-goal,
+    numbers-probe-quarter-wide-requires-goal, numbers-probe-quarter-near-requires-goal, numbers-probe-returns-goal,
+    numbers-quarter-returns-goal
+
+pub numbers-place-returns-then-key-gt0 {𝓁} : numbers-place-returns-then-key-gt0-goal {𝓁}
+numbers-place-returns-then-key-gt0 _ known =
+  let key = known.args.key in
+  let back : key ≡ (key - 1) + 1 = omega only known.if-key-gt0.is in
+  subst⁻¹ (λ k. BelongsAt k known.args.keys.now known.look.result) back
+    (belongs-over (key - 1) known.look.result known.args.keys.now known.look.ensures.value)
+
+pub numbers-quarter-returns {𝓁} : numbers-quarter-returns-goal {𝓁}
+numbers-quarter-returns known =
+  let xs = known.args.seps.now in
+  let key = known.args.key in
+  let c = atmost_count key xs in
+  let rising = known.requires.0 in
+  let at_1 : get_elem? xs known.one.result ≡ Some known.element-value.value =
+        grind (known.deref.ensures.value, known.element-value.is) in
+  let at_2 : get_elem? xs known.two.result ≡ Some known.element-value-2.value =
+        grind (known.deref-2.ensures.value, known.element-value-2.is) in
+  let at_3 : get_elem? xs known.three.result ≡ Some known.element-value-3.value =
+        grind (known.deref-3.ensures.value, known.element-value-3.is) in
+  let low = probe-low key in
+  let high = probe-high key in
+  elim known.if-deref-key-3.branch [
+    | inl w3 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+        w3.next-is, low known.three.result _ xs rising at_3 w3.if-deref-key-3.is)
+    | inr w3 ↦
+        let up_3 = high known.three.result _ xs rising at_3 w3.if-deref-key-3.is in
+        elim known.if-deref-key-2.branch [
+          | inl w2 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+              w3.next-is, w2.next-is, up_3, low known.two.result _ xs rising at_2 w2.if-deref-key-2.is)
+          | inr w2 ↦
+              let up_2 = high known.two.result _ xs rising at_2 w2.if-deref-key-2.is in
+              elim known.if-deref-key.branch [
+                | inl w1 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+                    w3.next-is, w2.next-is, w1.next-is, up_2, low known.one.result _ xs rising at_1 w1.if-deref-key.is)
+                | inr w1 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+                    w3.next-is, w2.next-is, w1.next-is, high known.one.result _ xs rising at_1 w1.if-deref-key.is)
+              ]
+        ]
+  ]
+
+pub numbers-probe-quarter-first-requires {𝓁} : numbers-probe-quarter-first-requires-goal {𝓁}
+numbers-probe-quarter-first-requires known =
+  let c = atmost-count-length known.args.key known.args.seps.now in
+  (known.requires.0, omega only (known.requires, known.len-len.ensures.value), omega,
+    omega only (c, known.len-len.ensures.value))
+
+pub numbers-probe-quarter-wide-requires {𝓁} : numbers-probe-quarter-wide-requires-goal {𝓁}
+numbers-probe-quarter-wide-requires known =
+  let all = atmost-count-length known.args.key known.args.seps.now in
+  let first = known.quarter-first.ensures.value in
+  let least : (known.min.result ≤ known.quarter-first.result) × (known.min.result ≤ known.len-len.result - 64)
+          × ((known.min.result ≡ known.quarter-first.result) ⊎ (known.min.result ≡ known.len-len.result - 64)) =
+        grind (known.min.ensures.value) in
+  (known.requires.0,
+    omega only (known.requires, known.len-len.ensures.value, known.if-len-le64.is, all, first, least),
+    omega only (known.requires, known.len-len.ensures.value, known.if-len-le64.is, all, first, least),
+    omega only (known.requires, known.len-len.ensures.value, known.if-len-le64.is, all, first, least))
+
+pub numbers-probe-quarter-near-requires {𝓁} : numbers-probe-quarter-near-requires-goal {𝓁}
+numbers-probe-quarter-near-requires known =
+  let key = known.args.key in
+  let xs = known.args.seps.now in
+  let all = atmost-count-length key xs in
+  let len = known.len-len.ensures.value in
+  let wide : (known.if-len-le64.wide ≤ atmost_count key xs) × (atmost_count key xs ≤ known.if-len-le64.wide + 16) =
+        elim known.if-len-le64.branch [
+          | inl way ↦ omega only (way.if-len-le64.is, way.wide-is, known.quarter-first.ensures.value)
+          | inr way ↦ omega only (way.wide-is, way.quarter-wide.ensures.value)
+        ] in
+  let least : (known.min-2.result ≤ known.if-len-le64.wide) × (known.min-2.result ≤ known.len-len.result - 16)
+          × ((known.min-2.result ≡ known.if-len-le64.wide) ⊎ (known.min-2.result ≡ known.len-len.result - 16)) =
+        grind (known.min-2.ensures.value) in
+  (known.requires.0, omega only (known.requires, len, all, wide, least),
+    omega only (known.requires, len, all, wide, least),
+    omega only (known.requires, len, all, wide, least))
+
+pub numbers-probe-returns {𝓁} : numbers-probe-returns-goal {𝓁}
+numbers-probe-returns known =
+  let key = known.args.key in
+  let xs = known.args.seps.now in
+  let i = known.quarter-low.result in
+  let near = known.quarter-low.ensures.value in
+  let at : get_elem? xs i ≡ Some known.element-value.value =
+        grind (known.deref.ensures.value, known.element-value.is) in
+  let same : known.if-deref-key.value ≡ atmost_count key xs = elim known.if-deref-key.branch [
+    | inl way ↦ omega only (near, way.value-is, probe-low key i _ xs known.requires.0 at way.if-deref-key.is)
+    | inr way ↦ omega only (near, way.value-is, probe-high key i _ xs known.requires.0 at way.if-deref-key.is)
+  ] in
+  subst⁻¹ (RoutesTo key xs) same (routes-count key xs known.requires.0)

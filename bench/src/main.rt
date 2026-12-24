@@ -9,6 +9,7 @@ mod fixed;
 mod kept;
 mod lines;
 mod ordtree;
+mod padded;
 mod pages;
 mod plain;
 mod strings;
@@ -362,6 +363,11 @@ fn main() {
     }
     if env::args().nth(2).is_some_and(|mode| mode == "thin") {
         lines::thinned(n);
+        return;
+    }
+    if env::args().nth(2).is_some_and(|mode| mode == "again") {
+        let kind = env::args().nth(3).unwrap_or(String::new());
+        lines::again(n, kind.as_str(), env::args().nth(4).unwrap_or(String::new()).as_str());
         return;
     }
     if env::args().nth(2).is_some_and(|mode| mode == "flat") {
