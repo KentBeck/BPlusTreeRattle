@@ -55,18 +55,18 @@ Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with one million random keys 
 
 The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. With 100,000 keys, `BTreeMap` is level or ahead except on short ranges of short keys. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
-With random `u64` keys and `u64` values, in nanoseconds (medians of 13 interleaved runs, 15 for the smaller size; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
+With random `u64` keys and `u64` values, in nanoseconds (medians of 13 interleaved runs, 15 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 
 | | 1,000,000 keys: map from `u64` | `BTreeMap<u64, u64>` | 100,000 keys: map from `u64` | `BTreeMap<u64, u64>` |
 |---|---|---|---|---|
-| insert | 162 | 136 | 130 | 88 |
-| get | 119 | 115 | 56 | 43 |
-| get, each depending on the last | 175 | 272 | 95 | 78 |
-| sum of 100 in a row | 331 | 538 | 241 | 258 |
-| sum of 10,000 in a row | 14,088 | 17,808 | 12,021 | 13,575 |
-| remove | 147 | 156 | 117 | 76 |
+| insert | 164 | 137 | 96 | 76 |
+| get | 120 | 106 | 44 | 43 |
+| get, each depending on the last | 167 | 230 | 95 | 79 |
+| sum of 100 in a row | 303 | 476 | 215 | 261 |
+| sum of 10,000 in a row | 12,561 | 17,736 | 11,197 | 12,841 |
+| remove | 143 | 145 | 87 | 68 |
 
-The two sizes were timed on different days, and the machine is noisy: compare within a size. Below 200,000 entries, `get` finds its way in each node by rounds of three probes that don't wait for each other, and above that by counting the keys below: probes are faster while the map is in the cache, and counting once it isn't. At 10,000 keys, the best runs of `get` took 17 ns, against 41 when it always counted and 14 for `BTreeMap`.
+The machine is noisy: read these as rough. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. Below 200,000 entries, `get` finds its way in each node by rounds of three probes that don't wait for each other, and above that by counting the keys below: probes are faster while the map is in the cache, and counting once it isn't. At 10,000 keys, the best runs of `get` took 17 ns, against 41 when it always counted and 14 for `BTreeMap`.
 
 See `CLAUDE.md` for the plan.
 

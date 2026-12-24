@@ -54,12 +54,12 @@ impl<V: Drop> Leaf<V> {
     }
 
     /// Returns the value that `key` had.
-    fn insert(&mut self, key: u64, value: V) -> Option<V>
+    fn insert<const SMALL: bool>(&mut self, key: u64, value: V) -> Option<V>
         ensures was { result ≡ specs.numbers.find self.old key }
         ensures puts { self.new ≡ specs.numbers.put key value self.old }
         ensures grows { length self.new ≡ specs.numbers.grown result (length self.old) }
     {
-        let i = search(&self.keys, key);
+        let i = place::<SMALL>(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
             let old = core::mem::replace(&mut self.values[i], value);
             return Some(old);
@@ -70,12 +70,12 @@ impl<V: Drop> Leaf<V> {
     }
 
     /// Returns the value that `key` had.
-    fn remove(&mut self, key: u64) -> Option<V>
+    fn remove<const SMALL: bool>(&mut self, key: u64) -> Option<V>
         ensures was { result ≡ specs.numbers.find self.old key }
         ensures takes { self.new ≡ specs.numbers.without key self.old }
         ensures shrinks { length self.new ≡ specs.numbers.shrunk result (length self.old) }
     {
-        let i = search(&self.keys, key);
+        let i = place::<SMALL>(&self.keys, key);
         if i < self.keys.len() && self.keys[i] == key {
             self.keys.remove(i);
             return Some(self.values.remove(i));
@@ -221,7 +221,7 @@ impl<V: Drop> Node<V> {
     {
         match self {
             Node::Leaf(leaf) => {
-                let was = leaf.insert(key, value);
+                let was = leaf.insert::<false>(key, value);
                 if leaf.len() > MOST_ENTRIES {
                     let (sep, right) = leaf.split();
                     return (was, Some((sep, Node::Leaf(right))));
@@ -243,8 +243,59 @@ impl<V: Drop> Node<V> {
         ensures coherent { specs.numbers.Coherent self.new }
     {
         match self {
-            Node::Leaf(leaf) => leaf.remove(key),
+            Node::Leaf(leaf) => leaf.remove::<false>(key),
             Node::Branch(branch) => branch.remove(key),
+        }
+    }
+
+    /// As `insert`, but it only goes down: it gives the value back if the leaf is full, as that might have to split.
+    fn quick_insert<const SMALL: bool>(&mut self, key: u64, value: V) -> Result<Option<V>, V>
+        ensures done {
+            elim result [
+                Ok was ↦ (was ≡ specs.numbers.find self.old.all key) × (self.new.all ≡ specs.numbers.put key value self.old.all)
+                    × (length self.new.all ≡ specs.numbers.grown was (length self.old.all))
+                | Err back ↦ (back ≡ value) × (self.new.all ≡ self.old.all)
+            ]
+        }
+        ensures stays { specs.numbers.Stays key self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
+        ensures fills { specs.numbers.Stout self.old self.new }
+        ensures room { (self.new.fill ≤ 127) ⊎ (self.new.fill ≤ self.old.fill) }
+        ensures coherent { specs.numbers.Coherent self.new }
+    {
+        match self {
+            Node::Leaf(leaf) => {
+                if leaf.len() >= MOST_ENTRIES {
+                    return Err(value);
+                }
+                Ok(leaf.insert::<SMALL>(key, value))
+            }
+            Node::Branch(branch) => branch.quick_insert::<SMALL>(key, value),
+        }
+    }
+
+    /// As `remove`, but it only goes down: it does nothing if the leaf has few entries, as that might have to merge.
+    fn quick_remove<const SMALL: bool>(&mut self, key: u64) -> Result<Option<V>, ()>
+        ensures done {
+            elim result [
+                Ok was ↦ (was ≡ specs.numbers.find self.old.all key) × (self.new.all ≡ specs.numbers.without key self.old.all)
+                    × (length self.new.all ≡ specs.numbers.shrunk was (length self.old.all))
+                | Err _ ↦ (self.new.all ≡ self.old.all)
+            ]
+        }
+        ensures stays { specs.numbers.Stays key self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
+        ensures fills { specs.numbers.Stout self.old self.new }
+        ensures coherent { specs.numbers.Coherent self.new }
+    {
+        match self {
+            Node::Leaf(leaf) => {
+                if leaf.len() <= FEWEST {
+                    return Err(());
+                }
+                Ok(leaf.remove::<SMALL>(key))
+            }
+            Node::Branch(branch) => branch.quick_remove::<SMALL>(key),
         }
     }
 
@@ -344,6 +395,43 @@ impl<V: Drop> Branch<V> {
         let was = self.children[j].remove(key);
         rebalance(&mut self.seps, &mut self.children, j);
         was
+    }
+
+    #[inline(always)]
+    fn quick_insert<const SMALL: bool>(&mut self, key: u64, value: V) -> Result<Option<V>, V>
+        ensures done {
+            elim result [
+                Ok was ↦ (was ≡ specs.numbers.find self.old.all key) × (self.new.all ≡ specs.numbers.put key value self.old.all)
+                    × (length self.new.all ≡ specs.numbers.grown was (length self.old.all))
+                | Err back ↦ (back ≡ value) × (self.new.all ≡ self.old.all)
+            ]
+        }
+        ensures stays { specs.numbers.Stays key self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
+        ensures fills { specs.numbers.Stout self.old self.new }
+        ensures room { (self.new.fill ≤ 127) ⊎ (self.new.fill ≤ self.old.fill) }
+        ensures coherent { specs.numbers.Coherent self.new }
+    {
+        let j = look::<SMALL>(&self.seps, key);
+        self.children[j].quick_insert::<SMALL>(key, value)
+    }
+
+    #[inline(always)]
+    fn quick_remove<const SMALL: bool>(&mut self, key: u64) -> Result<Option<V>, ()>
+        ensures done {
+            elim result [
+                Ok was ↦ (was ≡ specs.numbers.find self.old.all key) × (self.new.all ≡ specs.numbers.without key self.old.all)
+                    × (length self.new.all ≡ specs.numbers.shrunk was (length self.old.all))
+                | Err _ ↦ (self.new.all ≡ self.old.all)
+            ]
+        }
+        ensures stays { specs.numbers.Stays key self.old self.new }
+        ensures tall { self.new.height ≡ self.old.height }
+        ensures fills { specs.numbers.Stout self.old self.new }
+        ensures coherent { specs.numbers.Coherent self.new }
+    {
+        let j = look::<SMALL>(&self.seps, key);
+        self.children[j].quick_remove::<SMALL>(key)
     }
 
 }
@@ -479,6 +567,51 @@ impl<V: Drop> BPlusTreeMap<V> {
         ensures puts { self.new ≡ specs.numbers.put key value self.old }
         ensures grows { length self.new ≡ specs.numbers.grown result (length self.old) }
     {
+        let quick = if self.count < PROBED {
+            self.root.quick_insert::<true>(key, value)
+        } else {
+            self.root.quick_insert::<false>(key, value)
+        };
+        match quick {
+            Ok(was) => {
+                if was.is_none() {
+                    self.count = one_more(self.count);
+                }
+                was
+            }
+            Err(back) => self.insert_splitting(key, back),
+        }
+    }
+
+    /// Returns the value that `key` had.
+    pub fn remove(&mut self, key: u64) -> Option<V>
+        ensures was { result ≡ specs.numbers.find self.old key }
+        ensures takes { self.new ≡ specs.numbers.without key self.old }
+        ensures shrinks { length self.new ≡ specs.numbers.shrunk result (length self.old) }
+    {
+        let quick = if self.count < PROBED {
+            self.root.quick_remove::<true>(key)
+        } else {
+            self.root.quick_remove::<false>(key)
+        };
+        match quick {
+            Ok(was) => {
+                if was.is_some() {
+                    self.count -= 1;
+                }
+                was
+            }
+            Err(_) => self.remove_merging(key),
+        }
+    }
+
+    /// `insert` into a leaf that may have to split, or make a branch above it split.
+    #[inline(never)]
+    fn insert_splitting(&mut self, key: u64, value: V) -> Option<V>
+        ensures was { result ≡ specs.numbers.find self.old key }
+        ensures puts { self.new ≡ specs.numbers.put key value self.old }
+        ensures grows { length self.new ≡ specs.numbers.grown result (length self.old) }
+    {
         let (was, split) = self.root.insert(key, value);
         match split {
             Some((sep, right)) => {
@@ -493,8 +626,9 @@ impl<V: Drop> BPlusTreeMap<V> {
         was
     }
 
-    /// Returns the value that `key` had.
-    pub fn remove(&mut self, key: u64) -> Option<V>
+    /// `remove` from a leaf that may have to merge, or make a branch above it merge.
+    #[inline(never)]
+    fn remove_merging(&mut self, key: u64) -> Option<V>
         ensures was { result ≡ specs.numbers.find self.old key }
         ensures takes { self.new ≡ specs.numbers.without key self.old }
         ensures shrinks { length self.new ≡ specs.numbers.shrunk result (length self.old) }
@@ -860,7 +994,7 @@ fn search(keys: &Vec<u64>, key: u64) -> usize
 
 #[cfg(test)]
 mod tests {
-    use super::{BPlusTreeMap, PROBED};
+    use super::{BPlusTreeMap, MOST_ENTRIES, PROBED};
 
     #[test]
     fn empty_has_nothing() {
@@ -1237,5 +1371,42 @@ mod tests {
         map.insert(u64::MAX, 6);
         assert!(map.get(0).copied() == Some(5));
         assert!(map.get(u64::MAX).copied() == Some(6));
+    }
+
+    #[test]
+    fn a_full_leaf_replaces_without_growing() {
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
+        let most = MOST_ENTRIES as u64;
+        let mut n = 0;
+        while n < most {
+            assert!(map.insert(n, n).is_none());
+            n += 1;
+        }
+        assert!(map.insert(5, 50) == Some(5));
+        assert!(map.len() as u64 == most);
+        assert!(map.insert(most, 0).is_none());
+        assert!(map.insert(5, 51) == Some(50));
+        assert!(map.len() as u64 == most + 1);
+        assert!(map.get(5).copied() == Some(51));
+    }
+
+    #[test]
+    fn removes_down_to_nothing_and_misses_nothing() {
+        let mut map: BPlusTreeMap<u64> = BPlusTreeMap::new();
+        let mut n = 0;
+        while n < 5000 {
+            map.insert(n * 1237 % 5000 * 2, n);
+            n += 1;
+        }
+        n = 0;
+        while n < 5000 {
+            let key = n * 2741 % 5000 * 2;
+            assert!(map.remove(key + 1).is_none());
+            assert!(map.remove(key).is_some());
+            assert!(map.remove(key).is_none());
+            assert!(map.len() as u64 == 4999 - n);
+            n += 1;
+        }
+        assert!(map.is_empty());
     }
 }

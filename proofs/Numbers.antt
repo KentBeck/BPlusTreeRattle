@@ -9,4 +9,5 @@ pub mod Cursor
 pub mod Shapes
 pub mod Insert
 pub mod Probe
+pub mod Quick
 pub mod Goals

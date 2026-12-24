@@ -226,6 +226,10 @@ mod _ {V : Type 0} where
   abbrev pub Loses : Node V → Node V → Type 0
   Loses = KLoses counts
 
+  -- The node changed, but not so that it is too light now and wasn't before.
+  abbrev pub Stout : Node V → Node V → Type 0
+  Stout old new = (32 ≤ new.fill) ⊎ (old.fill ≤ new.fill)
+
   -- Each node has at least 32 entries or children.
   abbrev pub AllFull : List (Node V) → Type 0
   AllFull = KAllFull counts

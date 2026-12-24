@@ -77,7 +77,8 @@ from Rattle.bplustree.crate.needs use
     numbers-merge_children-merge_nodes-split-requires-goal, numbers-merge_children-returns-clause-fenced-goal,
     numbers-merge_children-returns-clause-even-goal, numbers-merge_children-returns-clause-all-goal,
     numbers-merge_children-returns-clause-narrower-goal, numbers-lift-returns-goal,
-    numbers-impl-Leaf-V-split-returns-clause-halves-goal, numbers-impl-Leaf-V-get-place-i-requires-goal,
+    numbers-impl-Leaf-V-split-returns-clause-halves-goal, numbers-impl-Leaf-V-insert-place-i-requires-goal, numbers-impl-Leaf-V-remove-place-i-requires-goal,
+    numbers-impl-Leaf-V-get-place-i-requires-goal,
     numbers-impl-Leaf-V-get-returns-then-deref-key-goal, numbers-impl-Leaf-V-get-returns-goal,
     numbers-impl-Node-V-get-look-j-requires-goal, numbers-impl-Branch-V-remove-route-j-requires-goal,
     numbers-route-loop-i-preserved-goal, numbers-route-returns-goal, numbers-count_below-loop-i-preserved-goal,
@@ -136,48 +137,48 @@ numbers-search-returns known =
 pub numbers-impl-Leaf-V-insert-invariant_of-self-2 {𝓁} : numbers-impl-Leaf-V-insert-invariant_of-self-2-goal {𝓁}
 numbers-impl-Leaf-V-insert-invariant_of-self-2 _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let key = known.args.key in
   let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
     | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
     | inr way ↦ λ same. way.if-deref-key.is
         (grind (found, same, way.deref.ensures.value, way.element-value.is))
   ] in
-  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
   record {
     same_length = grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value,
         known.invariant_of-self.same_length);
     ascending = subst⁻¹ Ascending known.insert.ensures.value
-        (miss-ascending key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.1 above);
+        (miss-ascending key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.1 above);
   }
 
 pub numbers-impl-Leaf-V-insert-returns-clause-was {𝓁} : numbers-impl-Leaf-V-insert-returns-clause-was-goal {𝓁}
 numbers-impl-Leaf-V-insert-returns-clause-was _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let key = known.args.key in
   let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
     | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
     | inr way ↦ λ same. way.if-deref-key.is
         (grind (found, same, way.deref.ensures.value, way.element-value.is))
   ] in
-  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
-  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above,
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.place-i.ensures.value.1 above,
     find-zip it.keys it.values key, it.is)
 
 pub numbers-impl-Leaf-V-insert-returns-clause-puts {𝓁} : numbers-impl-Leaf-V-insert-returns-clause-puts-goal {𝓁}
 numbers-impl-Leaf-V-insert-returns-clause-puts _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let key = known.args.key in
   let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
     | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
     | inr way ↦ λ same. way.if-deref-key.is
         (grind (found, same, way.deref.ensures.value, way.element-value.is))
   ] in
-  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
   let put = miss-put key known.args.value i it.keys it.values known.invariant_of-self.same_length
-        known.search-i.ensures.value.1 above in
+        known.place-i.ensures.value.1 above in
   grind (put, it.is, known.end-self, known.insert.ensures.value, known.insert-2.ensures.value)
 
 pub numbers-impl-Leaf-V-insert-returns-clause-grows {𝓁} : numbers-impl-Leaf-V-insert-returns-clause-grows-goal {𝓁}
@@ -196,20 +197,20 @@ pub numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-was {𝓁}
     : numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-was-goal {𝓁}
 numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-was _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
         grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
   let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
         grind (known.replace-old.ensures.value, known.element-value-2.is) in
   let was = hit-was known.args.key known.element-value-2.value i it.keys it.values
-        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
+        known.invariant_of-self.same_length known.place-i.ensures.value.1 at_k at_v in
   grind (was, find-zip it.keys it.values known.args.key, it.is, known.replace-old.ensures.value)
 
 pub numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts {𝓁}
     : numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts-goal {𝓁}
 numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
         grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
   let at_v : get_elem? it.values i ≡ Some known.element-value-2.value =
@@ -217,14 +218,14 @@ numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-puts _ known =
   let values : known.borrow-deref_mut.new ≡ set it.values i known.args.value =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.replace-old.ensures.unnamed-2) in
   let put = hit-put known.args.key known.element-value-2.value known.args.value i it.keys it.values
-        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k at_v in
+        known.invariant_of-self.same_length known.place-i.ensures.value.1 at_k at_v in
   grind (put, values, it.is, known.end-self)
 
 pub numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-grows {𝓁}
     : numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-grows-goal {𝓁}
 numbers-impl-Leaf-V-insert-returns-then-deref-key-clause-grows _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let same = known.invariant_of-self.same_length in
   let values : known.borrow-deref_mut.new ≡ set it.values i known.args.value =
         grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.replace-old.ensures.unnamed-2) in
@@ -244,7 +245,7 @@ numbers-impl-Leaf-V-len-returns _ known =
 pub numbers-impl-Leaf-V-remove-invariant_of-self {𝓁} : numbers-impl-Leaf-V-remove-invariant_of-self-goal {𝓁}
 numbers-impl-Leaf-V-remove-invariant_of-self _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
         grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
   record {
@@ -258,11 +259,11 @@ pub numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-was {𝓁}
     : numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-was-goal {𝓁}
 numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-was _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
         grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
   let was = hit-was known.args.key known.remove-then-deref-key.result i it.keys it.values
-        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k
+        known.invariant_of-self.same_length known.place-i.ensures.value.1 at_k
         known.remove-then-deref-key.ensures.value in
   grind (was, find-zip it.keys it.values known.args.key, it.is)
 
@@ -270,11 +271,11 @@ pub numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-takes {𝓁}
     : numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-takes-goal {𝓁}
 numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-takes _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let at_k : get_elem? it.keys i ≡ Some known.args.key =
         grind (known.deref.ensures.value, known.element-value.is, known.if-deref-key.is) in
   let taken = hit-without known.args.key known.remove-then-deref-key.result i it.keys it.values
-        known.invariant_of-self.same_length known.search-i.ensures.value.1 at_k
+        known.invariant_of-self.same_length known.place-i.ensures.value.1 at_k
         known.remove-then-deref-key.ensures.value in
   grind (taken, known.remove.ensures.rest, known.remove-then-deref-key.ensures.rest, it.is, known.end-self)
 
@@ -293,29 +294,29 @@ numbers-impl-Leaf-V-remove-returns-then-deref-key-clause-shrinks _ known =
 pub numbers-impl-Leaf-V-remove-returns-clause-was {𝓁} : numbers-impl-Leaf-V-remove-returns-clause-was-goal {𝓁}
 numbers-impl-Leaf-V-remove-returns-clause-was _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let key = known.args.key in
   let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
     | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
     | inr way ↦ λ same. way.if-deref-key.is
         (grind (found, same, way.deref.ensures.value, way.element-value.is))
   ] in
-  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
-  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above,
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.place-i.ensures.value.1 above,
     find-zip it.keys it.values key, it.is)
 
 pub numbers-impl-Leaf-V-remove-returns-clause-takes {𝓁} : numbers-impl-Leaf-V-remove-returns-clause-takes-goal {𝓁}
 numbers-impl-Leaf-V-remove-returns-clause-takes _ known =
   let it = known.fields_of-self in
-  let i = known.search-i.result in
+  let i = known.place-i.result in
   let key = known.args.key in
   let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
     | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
     | inr way ↦ λ same. way.if-deref-key.is
         (grind (found, same, way.deref.ensures.value, way.element-value.is))
   ] in
-  let above = above-from key i it.keys known.invariant_of-self.ascending known.search-i.ensures.value.2 differs in
-  let none = miss-was key i it.keys it.values known.invariant_of-self.same_length known.search-i.ensures.value.1 above in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  let none = miss-was key i it.keys it.values known.invariant_of-self.same_length known.place-i.ensures.value.1 above in
   let absent = without-absent key (zip it.keys it.values) (find-zip it.keys it.values key ∙ none) in
   grind (absent, it.is, known.end-self)
 
@@ -1438,6 +1439,14 @@ numbers-rebalance-merge_children-then-j-gt0-requires _ known =
 
 pub numbers-impl-Leaf-V-get-place-i-requires {𝓁} : numbers-impl-Leaf-V-get-place-i-requires-goal {𝓁}
 numbers-impl-Leaf-V-get-place-i-requires _ known =
+  ascending-rising known.fields_of-self.keys known.invariant_of-self.ascending
+
+pub numbers-impl-Leaf-V-insert-place-i-requires {𝓁} : numbers-impl-Leaf-V-insert-place-i-requires-goal {𝓁}
+numbers-impl-Leaf-V-insert-place-i-requires _ known =
+  ascending-rising known.fields_of-self.keys known.invariant_of-self.ascending
+
+pub numbers-impl-Leaf-V-remove-place-i-requires {𝓁} : numbers-impl-Leaf-V-remove-place-i-requires-goal {𝓁}
+numbers-impl-Leaf-V-remove-place-i-requires _ known =
   ascending-rising known.fields_of-self.keys known.invariant_of-self.ascending
 
 pub numbers-impl-Leaf-V-get-returns-then-deref-key {𝓁} : numbers-impl-Leaf-V-get-returns-then-deref-key-goal {𝓁}
