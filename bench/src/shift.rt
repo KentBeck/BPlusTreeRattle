@@ -1,0 +1,46 @@
+//! Opening and closing a place in a row, for the prototypes. Raw, as only the bench is unproved.
+
+use core::mem::MaybeUninit;
+use core::ptr;
+
+const CHUNK: usize = 16;
+
+/// Moves the items of a row from `i` up to `n` one place up. `STEADY` rewrites the row's whole capacity in chunks, so
+/// how many steps it takes depends on neither `i` nor `n`: the processor has nothing to guess wrong.
+#[inline(always)]
+pub fn raise<T, const STEADY: bool>(row: *mut T, cap: usize, n: usize, i: usize) {
+    unsafe {
+        if !STEADY || cap <= i + CHUNK {
+            ptr::copy(row.add(i), row.add(i + 1), n - i);
+            return;
+        }
+        let nearest = ptr::read(row.add(i) as *const [MaybeUninit<T>; 16]);
+        let mut place = cap;
+        while place > CHUNK {
+            place -= CHUNK;
+            let chunk = ptr::read(row.add(place - (i < place) as usize) as *const [MaybeUninit<T>; 16]);
+            ptr::write(row.add(place) as *mut [MaybeUninit<T>; 16], chunk);
+        }
+        ptr::write(row.add(i + 1) as *mut [MaybeUninit<T>; 16], nearest);
+    }
+}
+
+/// Moves the items after `i`, up to `n`, one place down.
+#[inline(always)]
+pub fn lower<T, const STEADY: bool>(row: *mut T, cap: usize, n: usize, i: usize) {
+    unsafe {
+        if !STEADY || cap <= i + CHUNK {
+            ptr::copy(row.add(i + 1), row.add(i), n - i - 1);
+            return;
+        }
+        let end = cap - 1;
+        let nearest = ptr::read(row.add(i + 1) as *const [MaybeUninit<T>; 16]);
+        let mut place = end % CHUNK;
+        while place < end {
+            let chunk = ptr::read(row.add(place + (i <= place) as usize) as *const [MaybeUninit<T>; 16]);
+            ptr::write(row.add(place) as *mut [MaybeUninit<T>; 16], chunk);
+            place += CHUNK;
+        }
+        ptr::write(row.add(i) as *mut [MaybeUninit<T>; 16], nearest);
+    }
+}

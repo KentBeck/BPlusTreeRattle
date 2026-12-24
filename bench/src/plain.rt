@@ -1,6 +1,11 @@
 //! An unproved prototype, for measuring: the proved map of `src/numbers.rt`, without its contracts, and with the most
 //! entries to a leaf (`L`) and children to a branch (`B`), and how a node is searched (`W`), as parameters.
+//!
+//! From `W` 30, `insert` and `remove` go straight down to the leaf and are done, unless it has to split or merge: then
+//! they start again as before. From 40, a leaf's rows also have all their room from the start, and from 50 they are
+//! shifted as in `shift.rt`, without a branch on how far.
 
+use crate::shift::{lower, raise};
 
 /// A leaf: parallel lists of keys and values, whose keys ascend.
 #[derive(Drop)]
@@ -44,8 +49,7 @@ impl<V: Drop, const L: usize, const B: usize, const W: usize> Leaf<V, L, B, W> {
             let old = core::mem::replace(&mut self.values[i], value);
             return Some(old);
         }
-        self.keys.insert(i, key);
-        self.values.insert(i, value);
+        self.put_at(i, key, value);
         None
     }
 
@@ -60,6 +64,41 @@ impl<V: Drop, const L: usize, const B: usize, const W: usize> Leaf<V, L, B, W> {
         None
     }
 
+    #[inline(always)]
+    fn put_at(&mut self, i: usize, key: u64, value: V) {
+        let (n, cap) = (self.keys.len(), self.keys.capacity());
+        if W >= 50 && cap > n && self.values.capacity() == cap {
+            unsafe {
+                raise::<u64, true>(self.keys.as_mut_ptr(), cap, n, i);
+                raise::<V, true>(self.values.as_mut_ptr(), cap, n, i);
+                core::ptr::write(self.keys.as_mut_ptr().add(i), key);
+                core::ptr::write(self.values.as_mut_ptr().add(i), value);
+                self.keys.set_len(n + 1);
+                self.values.set_len(n + 1);
+            }
+            return;
+        }
+        self.keys.insert(i, key);
+        self.values.insert(i, value);
+    }
+
+    #[inline(always)]
+    fn take_at(&mut self, i: usize) -> V {
+        let (n, cap) = (self.keys.len(), self.keys.capacity());
+        if W >= 50 && self.values.capacity() == cap {
+            unsafe {
+                let value = core::ptr::read(self.values.as_ptr().add(i));
+                lower::<u64, true>(self.keys.as_mut_ptr(), cap, n, i);
+                lower::<V, true>(self.values.as_mut_ptr(), cap, n, i);
+                self.keys.set_len(n - 1);
+                self.values.set_len(n - 1);
+                return value;
+            }
+        }
+        self.keys.remove(i);
+        self.values.remove(i)
+    }
+
     /// Keeps the smaller half of the entries, and returns the larger half with its first key.
     fn split(&mut self) -> (u64, Leaf<V, L, B, W>)
     {
@@ -67,6 +106,13 @@ impl<V: Drop, const L: usize, const B: usize, const W: usize> Leaf<V, L, B, W> {
         let keys = self.keys.split_off(half);
         let values = self.values.split_off(half);
         let first = keys[0];
+        if W >= 40 {
+            let (mut keys, mut values) = (keys, values);
+            let mut leaf = Leaf { keys: Vec::with_capacity(L + 1), values: Vec::with_capacity(L + 1) };
+            leaf.keys.append(&mut keys);
+            leaf.values.append(&mut values);
+            return (first, leaf);
+        }
         (first, Leaf { keys, values })
     }
 
@@ -116,6 +162,49 @@ struct Branch<V, const L: usize, const B: usize, const W: usize> {
 
 
 impl<V: Drop, const L: usize, const B: usize, const W: usize> Node<V, L, B, W> {
+    #[inline(always)]
+    fn leaf_for<const P: usize>(&mut self, key: u64) -> &mut Leaf<V, L, B, W> {
+        let mut node = self;
+        loop {
+            match node {
+                Node::Leaf(leaf) => return leaf,
+                Node::Branch(branch) => {
+                    let j = rank::<true, P>(&branch.seps, key);
+                    node = &mut branch.children[j];
+                }
+            }
+        }
+    }
+
+    /// Gives the value back if the leaf is full.
+    #[inline(always)]
+    fn quick_insert<const P: usize>(&mut self, key: u64, value: V) -> Result<Option<V>, V> {
+        let leaf = self.leaf_for::<P>(key);
+        let i = rank::<false, P>(&leaf.keys, key);
+        if i < leaf.keys.len() && leaf.keys[i] == key {
+            return Ok(Some(core::mem::replace(&mut leaf.values[i], value)));
+        }
+        if leaf.keys.len() >= L {
+            return Err(value);
+        }
+        leaf.put_at(i, key, value);
+        Ok(None)
+    }
+
+    /// `Err` if the leaf might get too short.
+    #[inline(always)]
+    fn quick_remove<const P: usize>(&mut self, key: u64) -> Result<Option<V>, ()> {
+        let leaf = self.leaf_for::<P>(key);
+        let i = rank::<false, P>(&leaf.keys, key);
+        if i >= leaf.keys.len() || leaf.keys[i] != key {
+            return Ok(None);
+        }
+        if leaf.keys.len() <= L / 4 + 1 {
+            return Err(());
+        }
+        Ok(Some(leaf.take_at(i)))
+    }
+
     fn get_by<const P: usize>(&self, key: u64) -> Option<&V> {
         match self {
             Node::Leaf(leaf) => {
@@ -165,7 +254,7 @@ impl<V: Drop, const L: usize, const B: usize, const W: usize> Node<V, L, B, W> {
     /// How many entries a leaf has, or how many children a branch has.
     fn is_short(&self) -> bool {
         match self {
-            Node::Leaf(leaf) => leaf.len() < L / 2,
+            Node::Leaf(leaf) => leaf.len() < if W >= 30 { L / 4 + 1 } else { L / 2 },
             Node::Branch(branch) => branch.children.len() < B / 2,
         }
     }
@@ -364,6 +453,15 @@ impl<V: Drop, const L: usize, const B: usize, const W: usize> BPlusTreeMap<V, L,
     /// Returns the value that `key` had.
     pub fn insert(&mut self, key: u64, value: V) -> Option<V>
     {
+        let mut value = value;
+        if W >= 30 {
+            let quick = if self.count < 200_000 { self.root.quick_insert::<7>(key, value) } else { self.root.quick_insert::<1>(key, value) };
+            match quick {
+                Ok(None) => { self.count += 1; return None; }
+                Ok(was) => return was,
+                Err(back) => value = back,
+            }
+        }
         let (was, split) = self.root.insert(key, value);
         match split {
             Some((sep, right)) => {
@@ -381,6 +479,14 @@ impl<V: Drop, const L: usize, const B: usize, const W: usize> BPlusTreeMap<V, L,
     /// Returns the value that `key` had.
     pub fn remove(&mut self, key: u64) -> Option<V>
     {
+        if W >= 30 {
+            let quick = if self.count < 200_000 { self.root.quick_remove::<7>(key) } else { self.root.quick_remove::<1>(key) };
+            match quick {
+                Ok(None) => return None,
+                Ok(was) => { self.count -= 1; return was; }
+                Err(()) => {}
+            }
+        }
         let was = self.root.remove(key);
         if was.is_some() {
             self.count -= 1;

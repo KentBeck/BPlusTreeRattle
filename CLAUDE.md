@@ -197,6 +197,24 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - Its proof has no loop: `atmost_count` stays between two bounds, and each round leaves a quarter of the distance (`proofs/Numbers/Probe.antt`). `SMALL` is a const parameter: as a run-time flag it slowed counting by 10 to 15%. Refused mutations: the first round too short, a clamp off by one, a strict probe, the last probe left out, `key` for `key - 1` in a leaf, and rows wider than the four rounds reach.
      - No gain at insert or remove from: any search there, no `rebalance` after an insert, not moving the root at each remove, leaves of 64 or 96. No gain at scans from: a leaf's end found once instead of comparing each key, or the change of leaf in a function of its own.
      - `padded` (`bench/src/padded.rt`): rows of fixed length holding the largest number where unused, each in its own box. With 63 entries and halving, get 28 at 100,000 keys; insert 86 to 92, against 98 for the proved map and 70 for `BTreeMap`. So that change of layout alone doesn't close the gap at insert and remove.
+  4. (prototyped, nothing proved yet; Kent to decide) Insert and remove at 100,000 keys. Kent said go to a prototype of nodes in one block (`bench/src/block.rt`: length, keys, and values or children as `Slot`s, so values of any type). The block turned out not to be what `BTreeMap` gains by. Two other things are, and both work with rows in `Vec`s (`once-L-W` in `bench/src/plain.rt`):
+     - One pass: `insert` and `remove` go down in a loop and are done, unless the leaf has to split or merge; only then do they start again as now. `once-127-31`.
+     - Shifts whose number of steps doesn't depend on the place, so that the processor has nothing to guess wrong (`bench/src/shift.rt`, raw), in leaves of 63 entries: `once-63-51b`. In leaves of 127 that gains little.
+
+     Best of 9 runs at 100,000 keys, then of 4 at 1M, ns; `now` is the proved map. `once-127-31` at 100,000 is from an earlier 15 runs, when `now` was 97 / 38 / 79 / 8072 / 88:
+
+     | | insert | get | chained get | sum of 10,000 | remove |
+     |---|---|---|---|---|---|
+     | now | 98, 163 | 39, 115 | 80, 155 | 7950, 11,837 | 87, 158 |
+     | one pass, 127 | 82, 150 | 37, 105 | 78, 160 | 7911, 12,300 | 82, 137 |
+     | one pass, steady shifts, 63 | 65, 126 | 33, 105 | 74, 205 | 9408, 21,779 | 65, 133 |
+     | one block, steady, 63, counting | 73, 134 | 42, 100 | 72, 162 | 7779, 14,874 | 60, 158 |
+     | one block, steady, 63, halving | 61, - | 25, - | 80, - | 8095, - | 57, - |
+     | one block, 127, counting | 88, 156 | 57, 120 | 75, 148 | 6102, 11,116 | 81, 159 |
+     | `BTreeMap` | 67, 127 | 29, 101 | 66, 218 | 8058, 16,521 | 57, 133 |
+
+     - So one pass is free: it needs no change of layout. Leaves of 63 reach `BTreeMap` at insert, but at 1M they lose the lead at long scans.
+     - Sums of 100 in the `once` kinds are about 35% too slow, from the range code that those kinds carry and not from their nodes: don't judge by them.
 
 ### Risks
 

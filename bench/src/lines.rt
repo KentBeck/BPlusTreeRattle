@@ -2,6 +2,7 @@
 //! nanoseconds for insert, get, get where each key depends on the last answer, the sums over ranges of 100 and 10,000,
 //! and remove; then the bytes per entry in nodes.
 
+use crate::block::BlockMap;
 use crate::boxed::BoxedMap;
 use crate::kept::KeptMap;
 use crate::padded::PaddedMap;
@@ -135,6 +136,33 @@ impl<const C: usize, const S: usize, const HOW: usize> Timed for PaddedMap<u64, 
 }
 
 impl<const C: usize, const S: usize, const HOW: usize> Summed for PaddedMap<u64, C, S, HOW> {
+    fn sum(&self, lo: u64, hi: u64) -> u64 {
+        let mut sum: u64 = 0;
+        let mut it = self.cursor(lo, hi);
+        while let Some((_, v)) = it.next() {
+            sum = sum.wrapping_add(*v);
+        }
+        sum
+    }
+}
+
+impl<const C: usize, const S: usize, const K: usize, const HOW: usize, const STEADY: bool> Timed for BlockMap<u64, C, S, K, HOW, STEADY> {
+    fn make() -> Self { BlockMap::new() }
+    fn put(&mut self, key: u64, value: u64) -> Option<u64> { self.insert(key, value) }
+    fn find(&self, key: u64) -> Option<u64> { self.get(key).copied() }
+    fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut found = Vec::new();
+        let mut it = self.cursor(lo, hi);
+        while let Some((k, v)) = it.next() {
+            found.push((*k, *v));
+        }
+        found
+    }
+    fn take(&mut self, key: u64) -> Option<u64> { self.remove(key) }
+    fn size(&self) -> usize { self.len() }
+}
+
+impl<const C: usize, const S: usize, const K: usize, const HOW: usize, const STEADY: bool> Summed for BlockMap<u64, C, S, K, HOW, STEADY> {
     fn sum(&self, lo: u64, hi: u64) -> u64 {
         let mut sum: u64 = 0;
         let mut it = self.cursor(lo, hi);
@@ -373,6 +401,24 @@ pub fn flat(n: u64, kind: &str) {
         check::<plain::BPlusTreeMap<u64, 64, 64, 20>>("small-64-20");
         check::<plain::BPlusTreeMap<u64, 64, 64, 17>>("small-64-17");
         check::<plain::BPlusTreeMap<u64, 96, 64, 20>>("small-96-20");
+        check::<plain::BPlusTreeMap<u64, 63, 64, 51>>("once-63-51");
+        check::<plain::BPlusTreeMap<u64, 63, 5, 51>>("once-63-51");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 51>>("once-127-51");
+        check::<plain::BPlusTreeMap<u64, 127, 5, 51>>("once-127-51");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 41>>("once-127-41");
+        check::<plain::BPlusTreeMap<u64, 127, 5, 41>>("once-127-41");
+        check::<plain::BPlusTreeMap<u64, 127, 64, 31>>("once-127-31");
+        check::<plain::BPlusTreeMap<u64, 127, 5, 31>>("once-127-31");
+        check::<BlockMap<u64, 63, 63, 64, COUNT, false>>("block-63-c-plain");
+        check::<BlockMap<u64, 63, 63, 64, COUNT, true>>("block-63-c-steady");
+        check::<BlockMap<u64, 63, 63, 64, HALVE, false>>("block-63-h-plain");
+        check::<BlockMap<u64, 63, 63, 64, HALVE, true>>("block-63-h-steady");
+        check::<BlockMap<u64, 127, 63, 64, COUNT, false>>("block-127-c-plain");
+        check::<BlockMap<u64, 127, 63, 64, COUNT, true>>("block-127-c-steady");
+        check::<BlockMap<u64, 127, 63, 64, HALVE, false>>("block-127-h-plain");
+        check::<BlockMap<u64, 127, 63, 64, HALVE, true>>("block-127-h-steady");
+        check::<BlockMap<u64, 7, 4, 5, COUNT, true>>("block");
+        check::<BlockMap<u64, 24, 5, 6, HALVE, true>>("block");
         check::<KeptMap<u64, 7, 4, COUNT>>("keys");
         check::<KeptMap<u64, 127, 42, COUNT>>("keys");
         check::<KeptMap<u64, 127, 42, HALVE>>("keys");
@@ -411,6 +457,20 @@ pub fn flat(n: u64, kind: &str) {
     if kind == "" || kind == "small-64-20" { time::<plain::BPlusTreeMap<u64, 64, 64, 20>>("small-64-20", &keys, n); }
     if kind == "" || kind == "small-64-17" { time::<plain::BPlusTreeMap<u64, 64, 64, 17>>("small-64-17", &keys, n); }
     if kind == "" || kind == "small-96-20" { time::<plain::BPlusTreeMap<u64, 96, 64, 20>>("small-96-20", &keys, n); }
+    if kind == "" || kind == "once" || kind == "once-63-51" { time::<plain::BPlusTreeMap<u64, 63, 64, 51>>("once-63-51", &keys, n); }
+    if kind == "" || kind == "once" || kind == "once-127-51" { time::<plain::BPlusTreeMap<u64, 127, 64, 51>>("once-127-51", &keys, n); }
+    if kind == "" || kind == "once" || kind == "once-127-41" { time::<plain::BPlusTreeMap<u64, 127, 64, 41>>("once-127-41", &keys, n); }
+    if kind == "" || kind == "once" || kind == "once-127-31" { time::<plain::BPlusTreeMap<u64, 127, 64, 31>>("once-127-31", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-63-c-plain" { time::<BlockMap<u64, 63, 63, 64, COUNT, false>>("block-63-c-plain", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-63-c-steady" { time::<BlockMap<u64, 63, 63, 64, COUNT, true>>("block-63-c-steady", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-63-h-plain" { time::<BlockMap<u64, 63, 63, 64, HALVE, false>>("block-63-h-plain", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-63-h-steady" { time::<BlockMap<u64, 63, 63, 64, HALVE, true>>("block-63-h-steady", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-127-c-plain" { time::<BlockMap<u64, 127, 63, 64, COUNT, false>>("block-127-c-plain", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-127-c-steady" { time::<BlockMap<u64, 127, 63, 64, COUNT, true>>("block-127-c-steady", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-127-h-plain" { time::<BlockMap<u64, 127, 63, 64, HALVE, false>>("block-127-h-plain", &keys, n); }
+    if kind == "" || kind == "block" || kind == "block-127-h-steady" { time::<BlockMap<u64, 127, 63, 64, HALVE, true>>("block-127-h-steady", &keys, n); }
+    if kind == "" || kind == "once" || kind == "once-63-31b" { time::<plain::BPlusTreeMap<u64, 63, 64, 31>>("once-63-31b", &keys, n); }
+    if kind == "" || kind == "once" || kind == "once-63-51b" { time::<plain::BPlusTreeMap<u64, 63, 64, 51>>("once-63-51b", &keys, n); }
     if kind == "" || kind == "keys" { time::<KeptMap<u64, 127, 42, COUNT>>("keys-127-42", &keys, n); }
     if kind == "" || kind == "keys" { time::<KeptMap<u64, 63, 62, COUNT>>("keys-63-62", &keys, n); }
     if kind == "" || kind == "all" { time::<BoxedMap<127, 42, 0, COUNT>>("all-127-42", &keys, n); }
