@@ -13,8 +13,8 @@ from Rattle.bplustree.specs.Numbers use
     AllCoherent, Even, Fenced, Full, Grows, Narrower, Short, Splits, Stays, Tall, branch_node, entries_of, joined
 from Rattle.bplustree.crate.proofs.Numbers.Branch use
     branch-stays-set, branch-stays-split, entries-set, entries-set-length, entries-split, entries-split-length,
-    even-set, even-split, fenced-find, fenced-length, fenced-put, fenced-rising, fenced-set, fenced-split, full-split,
-    grown-swap, short-of, stays-narrower
+    even-set, even-split, fenced-find, fenced-put, fenced-rising, fenced-set, fenced-split, full-split, grown-swap,
+    short-of, stays-narrower
 from Rattle.bplustree.crate.proofs.CoherenceK use allcoherent-set, allcoherent-split, splitcoherent-some
 from Rattle.bplustree.crate.needs use
     numbers-insert_below-route-j-requires-goal, numbers-insert_below-rebalance-requires-goal, numbers-insert_below-returns-clause-fenced-goal,
@@ -26,7 +26,6 @@ from Rattle.bplustree.crate.needs use
 pub numbers-insert_below-route-j-requires {𝓁} : numbers-insert_below-route-j-requires-goal {𝓁}
 numbers-insert_below-route-j-requires _ known =
   fenced-rising 0 known.args.seps.old known.args.children.old known.requires.0
-
 
 pub numbers-insert_below-rebalance-requires {𝓁} : numbers-insert_below-rebalance-requires-goal {𝓁}
 numbers-insert_below-rebalance-requires _ known =

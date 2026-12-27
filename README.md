@@ -38,7 +38,7 @@ Invariants that hold after every operation:
 
 ## The map from `u64` keys
 
-A leaf is a `Vec` of keys beside a `Vec` of values, and a branch is a `Vec` of separators beside a `Vec` of children. A leaf splits when it has more than 127 entries and a branch when it has more than 64 children, and below the root a node merges with a neighbour when it has fewer than 32 of either, so memory follows the count of entries and not their bytes. `get` takes a `u64` and lends the value, `insert` takes the value and returns the old one, and `range` lends `(&u64, &V)`. `insert` requires nothing. The invariants are those above, with counts in place of bytes.
+A node is one block of memory. A leaf has a row of 64 slots for keys and one of 64 for values, and a branch one of 64 for separators and one of 64 for children, so a lookup follows one pointer a level. A node keeps up to 63 entries or children and splits at 64; below the root it merges with a neighbour when it has fewer than 16. So a leaf of `u64` values takes about 1 KiB however full it is, and large values are better boxed: a leaf has room for 64 of them from the start. `get` takes a `u64` and lends the value, `insert` takes the value and returns the old one, and `range` lends `(&u64, &V)`. `insert` requires nothing. The invariants are those above, with counts in place of bytes.
 
 ## Speed
 
@@ -55,18 +55,18 @@ Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with one million random keys 
 
 The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. With 100,000 keys, `BTreeMap` is level or ahead except on short ranges of short keys. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
-With random `u64` keys and `u64` values, in nanoseconds (medians of 13 interleaved runs, 15 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
+With random `u64` keys and `u64` values, in nanoseconds (medians of 7 interleaved runs, 13 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 
 | | 1,000,000 keys: map from `u64` | `BTreeMap<u64, u64>` | 100,000 keys: map from `u64` | `BTreeMap<u64, u64>` |
 |---|---|---|---|---|
-| insert | 164 | 137 | 96 | 76 |
-| get | 120 | 106 | 44 | 43 |
-| get, each depending on the last | 167 | 230 | 95 | 79 |
-| sum of 100 in a row | 303 | 476 | 215 | 261 |
-| sum of 10,000 in a row | 12,561 | 17,736 | 11,197 | 12,841 |
-| remove | 143 | 145 | 87 | 68 |
+| insert | 139 | 168 | 67 | 68 |
+| get | 97 | 111 | 27 | 30 |
+| get, each depending on the last | 254 | 238 | 71 | 67 |
+| sum of 100 in a row | 496 | 615 | 178 | 165 |
+| sum of 10,000 in a row | 18,927 | 19,568 | 9024 | 8381 |
+| remove | 159 | 150 | 66 | 58 |
 
-The machine is noisy: read these as rough. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. Below 200,000 entries, `get` finds its way in each node by rounds of three probes that don't wait for each other, and above that by counting the keys below: probes are faster while the map is in the cache, and counting once it isn't. At 10,000 keys, the best runs of `get` took 17 ns, against 41 when it always counted and 14 for `BTreeMap`.
+The machine is noisy: read these as rough, above all at 1,000,000 keys, where the best runs put `BTreeMap` level at `insert` and sums of 100 and 9% ahead at sums of 10,000. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. A search looks at a whole row of 64, whose unused slots hold the largest number, in three rounds of three probes that don't wait for each other, and no branch depends on the key. Making room in a row for a small item takes the same steps wherever the item goes, so the processor has nothing to guess wrong there either.
 
 See `CLAUDE.md` for the plan.
 

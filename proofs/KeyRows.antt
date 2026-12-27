@@ -4,15 +4,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod KeyRows ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ◌-◌, ◌<◌, ◌^◌
-from RattleGenerated.Prelude use
-    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
-from native.List use get_elem?, get_elem?-eq-none, length-append, length-replicate, length-set, lengths, replicate, set
-from std.Path use ap, subst⁻¹, sym, ◌∙◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use
-    at_back, at_bound, at_front, at_set_other, at_set_same, at_take, has_some, same_elements, same_or_not
+from RattleGenerated.Prelude use List, Option, Some, [], inl, inr, length, refl, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, get_elem?-eq-none, length-append, length-replicate, lengths, replicate
+from std.Path use ap, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, has_some, same_elements
 from Rattle.core.specs.Lemmas.Unsafe.Holes use filled_at
 from Rattle.core.specs.Unsafe.Slot use AreFull, filled
-from Rattle.bplustree.specs.Numbers use AtLeast, AtMost, Rising, RoutesTo, StartsAbove
+from Rattle.bplustree.specs.Numbers use AtLeast, AtMost, Rising, RoutesTo
 from Rattle.bplustree.specs.Row use IsFullTo, IsPadded, items
 from Rattle.bplustree.crate.proofs.Slots use below-or-not, items-at, items-length
 

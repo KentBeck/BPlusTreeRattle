@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Absorb ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌-◌, ◌/◌, suc
-from RattleGenerated.Prelude use Some, [], drop, inl, inr, length, refl, take, ◌++◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from RattleGenerated.Prelude use Some, [], drop, inl, inr, length, take, ◌++◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
 from native.List use get_elem?, length-append, lengths, take_of_length-le
 from std.List use append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌

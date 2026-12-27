@@ -5,29 +5,27 @@ mod Goals ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌-◌, ◌/◌, suc
 from RattleGenerated.Prelude use
-    List, None, Some, ◌≡◌, ◌≤◌, [], drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌>◌, ◌∷◌, ◌≢◌, ◌++◌, cond, leb, ltb, refl
-from native.List use elements, get_elem?, lengths, set, take-append-drop, drop_of_length-le, drop-drop
+    List, None, Some, ◌≡◌, ◌≤◌, [], drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≢◌, ◌++◌, refl
+from native.List use elements, get_elem?, lengths, set, drop-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use
-    at_back, at_front, at_set_other, at_set_same, at_take, take_next, at_bound, at_drop, take_at
+    at_back, at_front, at_set_other, at_set_same, at_take, at_bound, at_drop, take_at
 from Rattle.bplustree.specs.Numbers use
     BelowCap, Capped, Node, UnderCap, cap_after, cap_of, trail, AtLeast, between, Ascending, Below, zip, keys_of,
-    until, AllCoherent, Coherent, Near, Full, Short, Merged, Fits, Narrower, Over, Under, glue, Even, Tall, top,
-    RoutesTo, BelongsAt, atmost_count, below_count, Fenced, Splits, Stays, branch_node, entries_of, joined, leaf_node,
-    Leads, put, without
+    until, AllCoherent, Coherent, Full, Short, Merged, Fits, Narrower, Over, Under, glue, Even, Tall, top, Fenced,
+    Splits, Stays, branch_node, entries_of, joined, leaf_node, Leads, put, without
 from Rattle.bplustree.crate.proofs.Numbers.Branch use
-    keys-append, atleast-join, ascending-below-at, ascending-take, keys-zip, between-below, branch-narrower,
-    branch-over, branch-under, entries-take-drop, fenced-allover, fenced-drop, fenced-left, fenced-lower, fenced-seps,
-    fenced-take, stays-narrower, fenced-rising, allfull-full, full-allfull, allfull-take, allfull-drop,
-    allfull-append, fill-at, short-of, full-merge, full-merge-split, pair-right, pair-left, short-full, full-one,
-    entries-single, around, set-middle, insert-next, insert-at, fenced-pair, entries-merge, entries-merge-split,
-    fenced-merge, fenced-merge-split, even-merge, even-merge-split, narrower-merge, narrower-merge-split, level-at,
-    leaf-resplit, fenced-join, fenced-raise, even-append, merged-narrower, over-branch, under-branch, entries-append,
-    ascending-append, top-take, even-set, even-level, level-even, level-take, level-drop, top-level, atleast-zero,
-    branch-stays-set, between-append, entries-set, entries-set-length, fenced-find, fenced-length, fenced-set,
-    fenced-without, find-some-length, leaf-splits, shrunk-swap, size-at, splits-at, stays-at, stays-put, stays-without
+    keys-append, atleast-join, keys-zip, between-below, branch-narrower, branch-over, branch-under, entries-take-drop,
+    fenced-allover, fenced-drop, fenced-left, fenced-lower, fenced-seps, fenced-take, stays-narrower, fenced-rising,
+    allfull-full, full-allfull, allfull-take, allfull-drop, fill-at, short-of, full-merge, full-merge-split,
+    pair-right, pair-left, short-full, full-one, entries-single, around, set-middle, insert-next, insert-at,
+    fenced-pair, entries-merge, entries-merge-split, fenced-merge, fenced-merge-split, even-merge, even-merge-split,
+    narrower-merge, narrower-merge-split, level-at, top-take, even-set, even-level, level-even, level-take, level-drop,
+    top-level, atleast-zero, branch-stays-set, between-append, entries-set, entries-set-length, fenced-find,
+    fenced-length, fenced-set, fenced-without, find-some-length, leaf-splits, shrunk-swap, size-at, splits-at,
+    stays-at, stays-put, stays-without
 from Rattle.bplustree.crate.proofs.Numbers.Cursor use
     leaf-stop, belowcap-at, stop-above, trail-past, leaf-next, belowcap-leaf, entries-first, enter-level, rung-length,
     leaf-start, leaf-done, pop-split, rung-none, capped-unsnoc, around-child, cap-branch-child, cap-child, cap-ok,
@@ -86,24 +84,18 @@ from Rattle.bplustree.crate.needs use
     numbers-impl-Branch-V-insert-returns-then-len-gt63-clause-fills-goal,
     numbers-impl-Branch-V-insert-returns-then-len-gt63-clause-coherent-goal,
     numbers-impl-Branch-V-insert-returns-clause-coherent-goal
-from Rattle.bplustree.crate.proofs.Numbers.Ranges use atleast-from
 from Rattle.bplustree.crate.proofs.Numbers.Leaf use
     above-from, hit-ascending, hit-put, hit-was, hit-without, miss-ascending, miss-put, miss-was
-from Rattle.bplustree.crate.proofs.Numbers.Sorted use
-    ascending-drop, below-snoc, starts-at, starts-at-end, ascending-rising, routes-count, belongs-count,
-    atmost-count-snoc, below-count-snoc
-from Rattle.bplustree.crate.proofs.Numbers.Entries use find-zip, without-absent, zip-length, zip-append
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use ascending-rising
+from Rattle.bplustree.crate.proofs.Numbers.Entries use find-zip, without-absent, zip-length
 from Rattle.bplustree.specs.Keyed use seps_in, counts
 from Rattle.bplustree.crate.proofs.CoherenceK use
     allcoherent-at, allcoherent-set, allcoherent-take, allcoherent-drop, allcoherent-append, append-allcoherent,
     splitcoherent-some
 from Rattle.bplustree.crate.proofs.WalkK use coherent-branch
 from Rattle.bplustree.crate.proofs.Keys use nat_laws
-from Rattle.bplustree.crate.proofs.Fill use counts-laws, near-two
 
 ruleset default_tactic = (auto, elements, lengths, at_front, at_back, at_take, at_set_same, at_set_other)
-
-
 
 -- insert, when the key is new.
 
@@ -306,8 +298,6 @@ numbers-impl-Leaf-V-remove-returns-clause-takes _ known =
 
 -- split
 
-
-
 -- A node: a leaf, or a branch that sends each key to one child.
 
 pub numbers-impl-Node-V-get-in_bounds-value {𝓁} : numbers-impl-Node-V-get-in_bounds-value-goal {𝓁}
@@ -334,7 +324,6 @@ numbers-impl-Node-V-get-returns _ known = elim known.match-self.branch [
         fenced-find 0 known.args.key it.seps it.children way.route-j.result way.element-value.value
           way.invariant_of-branch.fenced way.route-j.ensures.value found)
 ]
-
 
 pub numbers-impl-Node-V-insert-returns-clause-stays {𝓁} : numbers-impl-Node-V-insert-returns-clause-stays-goal {𝓁}
 numbers-impl-Node-V-insert-returns-clause-stays _ known =
@@ -425,7 +414,6 @@ numbers-new_root-returns _ known =
 -- A branch that grows too full splits.
 
 -- split_branch
-
 
 pub numbers-split_branch-share-requires {𝓁} : numbers-split_branch-share-requires-goal {𝓁}
 numbers-split_branch-share-requires _ known =
@@ -682,10 +670,7 @@ numbers-split_branch-returns-clause-tall _ known =
 
 -- merge
 
-
-
 -- merge_nodes
-
 
 -- merge_children
 
@@ -1099,7 +1084,6 @@ numbers-lift-returns _ known = elim known.match-root.branch [
 
 -- sizes
 
-
 pub numbers-split_branch-returns-clause-full {𝓁} : numbers-split_branch-returns-clause-full-goal {𝓁}
 numbers-split_branch-returns-clause-full _ known =
   let S = known.args.seps.old in
@@ -1192,7 +1176,6 @@ numbers-merge_children-returns-clause-full _ known =
   ]
 
 -- A branch's remove: take the key out of the child where it goes, then rebalance that child.
-
 
 pub numbers-impl-Branch-V-remove-rebalance-requires {𝓁} : numbers-impl-Branch-V-remove-rebalance-requires-goal {𝓁}
 numbers-impl-Branch-V-remove-rebalance-requires _ known =
@@ -1363,13 +1346,9 @@ numbers-impl-Leaf-V-get-returns _ known =
   grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.place-i.ensures.value.1 above,
     find-zip it.keys it.values key, it.is)
 
-
 pub numbers-impl-Branch-V-remove-route-j-requires {𝓁} : numbers-impl-Branch-V-remove-route-j-requires-goal {𝓁}
 numbers-impl-Branch-V-remove-route-j-requires _ known =
   fenced-rising 0 known.fields_of-self.seps known.fields_of-self.children known.invariant_of-self.fenced
-
-
-
 
 -- ---- The cursor
 
@@ -1598,7 +1577,6 @@ numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 _ known =
     subst⁻¹ Ascending keys_is known.invariant_of-next.ascending)
 
 -- ---- Coherence: each node's walk lists the keys it holds.
-
 
 pub numbers-impl-Branch-V-remove-returns-clause-coherent {𝓁} : numbers-impl-Branch-V-remove-returns-clause-coherent-goal {𝓁}
 numbers-impl-Branch-V-remove-returns-clause-coherent _ known =

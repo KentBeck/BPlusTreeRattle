@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Numbers ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, List, None, [], ◌∷◌
+from RattleGenerated.Prelude use drop, length, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, List, None, [], ◌∷◌
 from RattleGenerated.Logic use cons, nil
 from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from RattleGenerated.Linking use no_declarations
@@ -21,14 +21,13 @@ from Rattle.bplustree.crate.given use
     numbers-BPlusTreeMap-is_parametric-goal, numbers-impl-Node-V-get-size-settled-goal,
     numbers-impl-Iterator-for-Range-a-V-next-given, numbers-impl-BPlusTreeMap-V-range-given
 from Rattle.bplustree.specs.Numbers use
-    Ascending,    BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, Below, Node, between,
-    leaf_node, until, zip
+    Ascending, BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, Node, between, leaf_node, until, zip
 from Rattle.bplustree.contracts use
     numbers-Node-Value, numbers-Rung-read, numbers-Branch-Value, numbers-Branch-cases, numbers-Branch-ring-cases,
     numbers-Node-cases
 from Rattle.bplustree.crate.proofs.Numbers.Shapes use
-    level-alike, belowcap-alike, keys-leaf-alike, levels-alike, capped-alike, cap-alike, branch-alike, holds-alike,
-    leaf-rows, length-alike, length-rows, strip-children, strip-rows, Alike, CasesAlike, Stripped, stripped, together
+    level-alike, belowcap-alike, levels-alike, capped-alike, cap-alike, branch-alike, holds-alike, leaf-rows,
+    length-alike, length-rows, strip-children, strip-rows, Alike, CasesAlike, Stripped, stripped, together
 
 -- The entries in range are those of the node and the levels' trail, whose keys are all at least `lo`; and each level
 -- and the node is under its cap.

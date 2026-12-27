@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use List, Some, [], drop, length, refl, take, ℕ, ◌++◌, ◌≡◌, ◌<◌, ◌∷◌
 from native.List use get_elem?, lengths, take-append-drop
-from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from std.Path use ap, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop
 from Rattle.bplustree.specs.Numbers use
     AllCoherent, AllFull, Ascending, AtLeast, Below, Even, Fenced, Full, Leads, Narrower, Near, Node, Over, Under,

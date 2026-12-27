@@ -3,11 +3,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod KeysGoals ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use min, suc, zero, ◌-◌, ◌<◌
-from RattleGenerated.Prelude use
-    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use min, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use List, Option, Some, inl, inr, length, ℕ, ◌+◌, ◌++◌, ◌≡◌
 from native.List use get_elem?, length-set, lengths, replicate, set, take-replicate
-from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from std.Path use ap, subst, subst⁻¹, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_set_other, at_set_same, same_or_not
 from Rattle.core.specs.Unsafe.Slot use filled
 from Rattle.bplustree.specs.Numbers use AtMost, BelongsAt, Rising, RoutesTo, atmost_count

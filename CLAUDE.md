@@ -10,12 +10,13 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 
 ## Layout of the proofs
 
-- `specs/Keyed.antt`: every spec of the tree, for keys in any order `Keys K` and nodes weighed any way `Fill K V`: the model (`find`, `put`, `grown`, `without`, `shrunk`, `between`, `until`), the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and a node's model `Node` with `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`. `specs/Lib.antt` gives them their names at byte strings and `page_fill`, and `specs/Numbers.antt` at `nat_keys` (ℕ's order) and `counts` (32 entries or children at least; a leaf holds up to 127 and a branch up to 64); contracts use those, as `specs.X` and `specs.numbers.X`.
+- `specs/Keyed.antt`: every spec of the tree, for keys in any order `Keys K` and nodes weighed any way `Fill K V`: the model (`find`, `put`, `grown`, `without`, `shrunk`, `between`, `until`), the order predicates (`Ascending`, `Above`, `Below`, `BelongsAt`), and a node's model `Node` with `Over`, `Under`, `Fenced`, `Stays`, `Splits`, `RoutesTo`. `specs/Lib.antt` gives them their names at byte strings and `page_fill`, and `specs/Numbers.antt` at `nat_keys` (ℕ's order) and `counts` (16 entries or children at least, and up to 63); contracts use those, as `specs.X` and `specs.numbers.X`.
 - `specs/Bytes.antt`, `Page.antt`, `Leaf.antt`, `Seps.antt`: byte-string order, a page's layout and weights, a leaf, a branch's separators.
 - `proofs/Invariants.antt`: loop invariants and measures; those of `numbers` are in `proofs/Invariants/Numbers.antt`, re-exported there. Goals of `src/numbers.rt` start with `numbers-`.
 - `proofs/SortedK.antt`, `EntriesK.antt`, `RangesK.antt`, `BranchK.antt`, `CursorK.antt`, `WalkK.antt`, `CoherenceK.antt`: lemmas over any order with its `Laws`, by induction. The goal answers pass `bytes_laws` (imported as `laws`), and `page_fill` where a lemma weighs nodes.
 - `proofs/BranchK.antt`: lemmas on fenced children. `fenced-find`, `fenced-put` and `fenced-without` say the child that `route` picks answers for the whole branch; `fenced-set` and `fenced-split` say changing or splitting that child keeps the fences; `branch-stays-set` and `branch-stays-split` say the branch then stays inside its own parent's fences.
-- `proofs/Numbers/`: the map from `u64` keys. `Lookups`, `Entries`, `Sorted`, `Leaf`, `Ranges`, `Branch` and `Cursor` are the `K` lemmas at `nat_laws`; `Insert` and `Goals` answer its goals; `Shapes` shows that its invariants don't depend on the values' type. `LookupsK` and `LeafK`, on leaves kept as two parallel lists, serve only this map, as do the lemmas named `zip-…` and `…-first`.
+- `src/slots.rt`, `src/row.rt`, `src/keys.rt`: the rows that the `u64` map's nodes are made of. `slots` shifts and deals `Slot`s; `Row<T>` is a list of up to 64 items, `Keys` one of `u64`s whose unused slots hold the largest number, with the search. Contracts see both as lists. Specs in `specs/Row.antt`; proofs in `proofs/Slots.antt`, `Rows.antt`, `KeyRows.antt` and `KeysGoals.antt`.
+- `proofs/Numbers/`: the map from `u64` keys. `Lookups`, `Entries`, `Sorted`, `Leaf`, `Ranges`, `Branch` and `Cursor` are the `K` lemmas at `nat_laws`; `Insert`, `Split` (a leaf that splits), `Absorb` (two neighbours made one, or dealt out again), `Quick` and `Goals` answer its goals, with `Shares` and `Deals` on what dealing out a row gives; `Shapes` shows that its invariants don't depend on the values' type. `LookupsK` and `LeafK`, on leaves kept as two parallel lists, serve only this map, as do the lemmas named `zip-…` and `…-first`.
 - `proofs/Cells.antt`: what a leaf does to its list of entries.
 - Goal answers, by what they are about: `Nodes`, `Split` (`divide`), `Settle` (`settle` and a branch's `insert` and `remove`), `Merge` and `Scan` for `src/lib.rt`; `LeafPage` for `src/leaf.rt`; `Seps` for `src/seps.rt`; `Page` and `Page*` for `src/page.rt`. `proofs/Lib.antt` only lists the modules and the default tactic.
 - A node's model is a record, not a tree: its entries, the separators below it (`marks`), and how many nodes are below it (`size`, the measure for recursion). Fences bound separators as well as keys, so a separator that moves up from a split still fits between its new neighbors. Keys are strictly below the upper fence; separators may equal it, since the fences may repeat.
@@ -197,7 +198,7 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - Its proof has no loop: `atmost_count` stays between two bounds, and each round leaves a quarter of the distance (`proofs/Numbers/Probe.antt`). `SMALL` is a const parameter: as a run-time flag it slowed counting by 10 to 15%. Refused mutations: the first round too short, a clamp off by one, a strict probe, the last probe left out, `key` for `key - 1` in a leaf, and rows wider than the four rounds reach.
      - No gain at insert or remove from: any search there, no `rebalance` after an insert, not moving the root at each remove, leaves of 64 or 96. No gain at scans from: a leaf's end found once instead of comparing each key, or the change of leaf in a function of its own.
      - `padded` (`bench/src/padded.rt`): rows of fixed length holding the largest number where unused, each in its own box. With 63 entries and halving, get 28 at 100,000 keys; insert 86 to 92, against 98 for the proved map and 70 for `BTreeMap`. So that change of layout alone doesn't close the gap at insert and remove.
-  4. (one pass: done and proved; leaves of 63 and steady shifts: prototypes only, Kent to decide) Insert and remove at 100,000 keys. Kent said go to a prototype of nodes in one block (`bench/src/block.rt`: length, keys, and values or children as `Slot`s, so values of any type). The block turned out not to be what `BTreeMap` gains by. Two other things are, and both work with rows in `Vec`s (`once-L-W` in `bench/src/plain.rt`):
+  4. (done: one pass, then nodes in one block) Insert and remove at 100,000 keys. Kent said go to a prototype of nodes in one block (`bench/src/block.rt`: length, keys, and values or children as `Slot`s, so values of any type). The block turned out not to be what `BTreeMap` gains by. Two other things are, and both work with rows in `Vec`s (`once-L-W` in `bench/src/plain.rt`):
      - One pass: `insert` and `remove` go down in a loop and are done, unless the leaf has to split or merge; only then do they start again as now. `once-127-31`.
      - Shifts whose number of steps doesn't depend on the place, so that the processor has nothing to guess wrong (`bench/src/shift.rt`, raw), in leaves of 63 entries: `once-63-51b`. In leaves of 127 that gains little.
 
@@ -217,6 +218,21 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - Refused mutations: one entry too many in a full leaf (accepted until `quick_insert` got its clause `room`; the splitting code still doesn't state that a leaf holds at most 127), a removal from a leaf of 32, counts the wrong way round, the wrong child, and a refused removal reported as a miss.
      - So one pass needs no change of layout. Leaves of 63 reach `BTreeMap` at insert, but at 1M they lose the lead at long scans.
      - Sums of 100 in the `once` kinds are about 35% too slow, from the range code that those kinds carry and not from their nodes: don't judge by them.
+     - **Kept: nodes in one block, up to 63 entries or children, steady shifts, halving search** (Kent said "prove single-block nodes"). Any value type and all public contracts as before. Old proved map / new / `BTreeMap`, best and median ns, 13 interleaved runs at 100,000 keys and 7 at 1M:
+
+       | | insert | get | chained get | sum of 100 | sum of 10,000 | remove |
+       |---|---|---|---|---|---|---|
+       | 100,000: before | 83, 87 | 38, 40 | 79, 82 | 166, 170 | 8091, 8295 | 79, 81 |
+       | now | 65, 67 | 25, 27 | 69, 71 | 168, 178 | 8555, 9024 | 64, 66 |
+       | `BTreeMap` | 65, 68 | 28, 30 | 64, 67 | 158, 165 | 8203, 8381 | 55, 58 |
+       | 1M: before | 154, 157 | 115, 119 | 162, 172 | 301, 317 | 12,059, 13,510 | 140, 149 |
+       | now | 130, 139 | 89, 97 | 240, 254 | 448, 496 | 17,565, 18,927 | 156, 159 |
+       | `BTreeMap` | 130, 168 | 104, 111 | 228, 238 | 442, 615 | 16,077, 19,568 | 131, 150 |
+
+     - So it gains 20 to 30% at insert, get and remove at 100,000 keys, and gives up the lead at chained gets and scans at 1M, where the old leaves of 127 were 1.5 times faster. Remove is still 14% behind `BTreeMap` at 100,000.
+     - `PROBED` and counting are gone: one search serves every size.
+     - Reborrow a box once (`let other = &mut *more;`) before changing two of its fields: otherwise the node's invariant is checked between the two changes, when it doesn't hold.
+     - Refused mutations, 16: a shift or a deal that forgets items, a slot not padded after a removal or a deal, no case for the largest key, a strict probe, lengths swapped, a leaf split at a quarter, one that keeps 64, values dealt unlike keys, the wrong separator out of a branch, and quick changes to a leaf that is full or has 16. Accepted, 1: a row that forgets to drop its last item. Contracts don't speak of drops; the test `each_value_is_dropped_once` catches it.
 
 ### Risks
 

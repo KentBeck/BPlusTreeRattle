@@ -3,16 +3,15 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Rows ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ◌-◌, ◌<◌
-from RattleGenerated.Prelude use List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Prim.Native.Nat use ◌-◌, ◌<◌
+from RattleGenerated.Prelude use List, None, Option, Some, inl, inr, refl, take, ℕ, ◌+◌, ◌≡◌
 from native.List use get_elem?, length-set, lengths, set
 from std.Path use ap, sym, ◌∙◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, at_take, same_elements, same_or_not
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
 from Rattle.core.specs.Lemmas.Unsafe.Holes use contents_filled
 from Rattle.core.specs.Unsafe.Slot use contents, filled
-from Rattle.bplustree.specs.Row use IsFullTo, Same, items
-from Rattle.bplustree.crate.proofs.Slots use
-    below-or-not, closed, dealt-left, dealt-right, holds, items-at, items-length, opened
+from Rattle.bplustree.specs.Row use IsFullTo, items
+from Rattle.bplustree.crate.proofs.Slots use closed, dealt-left, dealt-right, holds, items-at, items-length, opened
 from Rattle.bplustree.crate.needs use
     row-impl-Row-T-at_mut-get_mut-requires-goal, row-impl-Row-T-at_mut-in_bounds-self-slots-goal,
     row-impl-Row-T-at_mut-returns-clause-after-goal, row-impl-Row-T-at_mut-returns-clause-before-goal,

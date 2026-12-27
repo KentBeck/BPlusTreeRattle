@@ -9,7 +9,6 @@ from native.List use get_elem?, get_elem?-eq-none, length-set, lengths, set
 from std.List use append_assoc
 from std.Path use ap, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, at_set_other, at_set_same, at_take, has_some, same_elements, same_or_not
-from Rattle.core.specs.Unsafe.Slot use contents, filled
 from Rattle.bplustree.specs.Row use Closed, DealtLeft, DealtRight, IsFullTo, Opened, Same, items
 from Rattle.bplustree.crate.needs use
     slots-deal-returns-clause-right-goal,

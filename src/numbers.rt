@@ -326,7 +326,6 @@ impl<V: Drop> Node<V> {
             Node::Branch(branch) => branch.children.len(),
         }
     }
-
 }
 
 impl<V: Drop> Branch<V> {
