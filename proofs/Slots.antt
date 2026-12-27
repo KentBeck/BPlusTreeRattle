@@ -1,0 +1,266 @@
+-- The items of a row, place by place, and the goals of the functions that move them.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Slots ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, get_elem?-eq-none, length-set, lengths, set
+from std.List use append_assoc
+from std.Path use ap, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, at_set_other, at_set_same, at_take, has_some, same_elements, same_or_not
+from Rattle.core.specs.Unsafe.Slot use contents, filled
+from Rattle.bplustree.specs.Row use Closed, DealtLeft, DealtRight, IsFullTo, Opened, Same, items
+from Rattle.bplustree.crate.needs use
+    slots-deal-returns-clause-right-goal,
+    slots-lower-loop-place-init-goal, slots-lower-returns-clause-after-goal, slots-raise-loop-place-init-goal,
+    slots-raise-returns-clause-after-goal
+
+pub below-or-not : (i n : ℕ) → (i < n) ⊎ (n ≤ i)
+below-or-not _ zero = inr omega
+below-or-not zero (suc _) = inl omega
+below-or-not (suc i) (suc n) = elim (below-or-not i n) [ inl b ↦ inl (omega only b) | inr p ↦ inr (omega only p) ]
+
+pub strictly : (i k : ℕ) → i ≤ k → (k ≡ i → ⊥) → i < k
+strictly i k at_most other = elim (below-or-not i k) [ inl b ↦ b | inr p ↦ absurd (other (omega only (p, at_most))) ]
+
+mod _ {A : Type 0} where
+  pub items-length : (slots : List (Option A)) (len : ℕ) → IsFullTo slots len → length (items slots len) ≡ len
+  items-length _ zero _ = refl
+  items-length [] (suc _) full = absurd (omega only (full.0))
+  items-length (None ∷ _) (suc _) full = absurd (full.1 0 omega omega refl)
+  items-length (Some _ ∷ rest) (suc len) full =
+    ap suc (items-length rest len (omega only (full.0), λ i _ below. full.1 (suc i) omega (omega only below)))
+
+  pub items-at : (slots : List (Option A)) (len : ℕ) → IsFullTo slots len → (i : ℕ) → i < len
+      → get_elem? slots i ≡ Some (get_elem? (items slots len) i)
+  items-at _ zero _ _ below = absurd (omega only below)
+  items-at [] (suc _) full _ _ = absurd (omega only (full.0))
+  items-at (None ∷ _) (suc _) full _ _ = absurd (full.1 0 omega omega refl)
+  items-at (Some _ ∷ _) (suc _) _ zero _ = refl
+  items-at (Some _ ∷ rest) (suc len) full (suc i) below =
+    items-at rest len (omega only (full.0), λ k _ early. full.1 (suc k) omega (omega only early)) i (omega only below)
+
+  -- The slots hold `list`, if each does.
+  pub holds : (slots : List (Option A)) (len : ℕ) (list : List A) → len ≤ length slots → length list ≡ len
+      → ((i : ℕ) → i < len → get_elem? slots i ≡ Some (get_elem? list i))
+      → IsFullTo slots len × (items slots len ≡ list)
+  holds slots len list fits size each =
+    let full : IsFullTo slots len = (fits, λ i _ below empty.
+          grind only (each i below, empty, has_some list i (omega only (size, below)))) in
+    let long = items-length slots len full in
+    (full, same_elements _ _ λ i. elim (below-or-not i len) [
+      | inl below ↦ grind only (items-at slots len full i below, each i below)
+      | inr past ↦ get_elem?-eq-none _ {n = i} (omega only (long, past))
+          ∙ sym (get_elem?-eq-none _ {n = i} (omega only (size, past)))
+    ])
+
+  -- ---- Lists put together again, place by place
+
+  at-dropped : (list : List A) (start i : ℕ) → get_elem? (drop start list) i ≡ get_elem? list (start + i)
+  at-dropped [] _ _ = grind only
+  at-dropped (_ ∷ _) zero _ = grind only
+  at-dropped (_ ∷ rest) (suc start) i = grind only (at-dropped rest start i)
+
+  -- `x` goes in at `i`.
+  at-put : (list : List A) (i : ℕ) (x : A) (k : ℕ) → i ≤ length list
+      → let found = get_elem? (take i list ++ x ∷ drop i list) k in
+        (k < i → found ≡ get_elem? list k) × (k ≡ i → found ≡ Some x) × (i < k → found ≡ get_elem? list (k - 1))
+  at-put list i x k fits =
+    let size : length (take i list) ≡ i = omega lengths in
+    (λ early. at_front (take i list) _ k (omega only (early, size)) ∙ at_take list i k early,
+      λ same. at_back (take i list) _ k 0 (omega only (same, size)),
+      λ late.
+        at_back (take i list) _ k (suc (k - 1 - i)) (omega only (late, size)) ∙ at-dropped list i (k - 1 - i)
+        ∙ ap (get_elem? list) (let same : i + (k - 1 - i) ≡ k - 1 = omega only late in same))
+
+  -- The item at `i` goes.
+  at-out : (list : List A) (i k : ℕ) → i ≤ length list
+      → let found = get_elem? (take i list ++ drop (i + 1) list) k in
+        (k < i → found ≡ get_elem? list k) × (i ≤ k → found ≡ get_elem? list (k + 1))
+  at-out list i k fits =
+    let size : length (take i list) ≡ i = omega lengths in
+    (λ early. at_front (take i list) _ k (omega only (early, size)) ∙ at_take list i k early,
+      λ late.
+        at_back (take i list) _ k (k - i) (omega only (late, size)) ∙ at-dropped list (i + 1) (k - i)
+        ∙ ap (get_elem? list) (let same : i + 1 + (k - i) ≡ k + 1 = omega only late in same))
+
+  at-joined : (one other : List A) (k : ℕ)
+      → let found = get_elem? (one ++ other) k in
+        (k < length one → found ≡ get_elem? one k) × (length one ≤ k → found ≡ get_elem? other (k - length one))
+  at-joined one other k =
+    (at_front one other k, λ late. at_back one other k (k - length one) (omega only late))
+
+  -- ---- What each move of the slots does to the items
+
+  pub opened : (old mid : List (Option A)) (i len : ℕ) (x : A) (slot : Option A) → slot ≡ Some x
+      → IsFullTo old len → i ≤ len → len < length old → Opened old mid i len
+      → IsFullTo (set mid i slot) (len + 1)
+        × (items (set mid i slot) (len + 1) ≡ take i (items old len) ++ x ∷ drop i (items old len))
+  opened old mid i len x slot is full inside room moved =
+    let list = items old len in
+    let long = items-length old len full in
+    holds (set mid i slot) (len + 1) _ (omega only (length-set mid i slot, moved.0.0, room))
+      (omega (long, inside, lengths))
+      λ k below.
+        let put = at-put list i x k (omega only (long, inside)) in
+        elim (below-or-not k i) [
+          | inl early ↦
+              at_set_other mid i k slot (λ e. omega only (e, early)) ∙ moved.0.1 k omega early
+              ∙ items-at old len full k (omega only (early, inside)) ∙ ap Some (sym (put.0 early))
+          | inr late ↦ elim (same_or_not k i) [
+            | inl same ↦
+                ap (get_elem? (set mid i slot)) same
+                ∙ at_set_same mid i slot (omega only (moved.0.0, inside, room))
+                ∙ ap Some (is ∙ sym (put.1 same))
+            | inr other ↦
+                let past : i < k = strictly _ _ late other in
+                at_set_other mid i k slot other ∙ moved.1 k (omega only past) below
+                ∙ items-at old len full (k - 1) (omega only (past, below)) ∙ ap Some (sym (put.2 past))
+          ]
+        ]
+
+  pub closed : (old mid new : List (Option A)) (i last len : ℕ) (gone : Option A)
+      → last + 1 ≡ len → IsFullTo old len → i ≤ last → Closed (set old i gone) mid i last
+      → length new ≡ length mid → ((k : ℕ) → k < last → get_elem? new k ≡ get_elem? mid k)
+      → IsFullTo new last
+        × (items new last ≡ take i (items old len) ++ drop (i + 1) (items old len))
+  closed old mid new i last len gone more full inside moved size kept =
+    let list = items old len in
+    let long = items-length old len full in
+    holds new last _ (omega only (size, moved.0.0, length-set old i gone, full.0, more)) (omega (long, inside, more, lengths))
+      λ k below.
+        let out = at-out list i k (omega only (long, inside, more)) in
+        kept k below ∙ elim (below-or-not k i) [
+          | inl early ↦
+              moved.0.1 k omega early ∙ at_set_other old i k gone (λ e. omega only (e, early))
+              ∙ items-at old len full k (omega only (below, more)) ∙ ap Some (sym (out.0 early))
+          | inr late ↦
+              moved.1 k late below ∙ at_set_other old i (k + 1) gone (λ e. omega only (e, late))
+              ∙ items-at old len full (k + 1) (omega only (below, more)) ∙ ap Some (sym (out.1 late))
+        ]
+
+  pub dealt-left : (left right mid new : List (Option A)) (a b to : ℕ)
+      → IsFullTo left a → IsFullTo right b → to ≤ length left → to ≤ a + b → DealtLeft left right mid a to
+      → Same mid new 0 to
+      → IsFullTo new to × (items new to ≡ take to (items left a ++ items right b))
+  dealt-left left right mid new a b to fa fb room most moved kept =
+    let la = items-length left a fa in
+    let lb = items-length right b fb in
+    let both = items left a ++ items right b in
+    holds new to _ (omega only (room, moved.0, kept.0)) (omega (la, lb, most, lengths))
+      λ k below.
+        let at = at-joined (items left a) (items right b) k in
+        kept.1 k omega below ∙ elim (below-or-not k a) [
+          | inl early ↦
+              moved.1 k below early ∙ items-at left a fa k early
+              ∙ ap Some (sym (at_take both to k below ∙ at.0 (omega only (early, la))))
+          | inr late ↦
+              moved.2 k below late ∙ items-at right b fb (k - a) (omega only (late, below, most))
+              ∙ ap Some (sym (at_take both to k below ∙ at.1 (omega only (late, la))
+                ∙ ap (λ n. get_elem? (items right b) (k - n)) la))
+        ]
+
+  pub dealt-right : (left right mid new : List (Option A)) (a b to : ℕ)
+      → IsFullTo left a → IsFullTo right b → to ≤ a + b → a + b ≤ to + length right
+      → DealtRight left right mid a to (a + b)
+      → Same mid new 0 (a + b - to)
+      → IsFullTo new (a + b - to) × (items new (a + b - to) ≡ drop to (items left a ++ items right b))
+  dealt-right left right mid new a b to fa fb most room moved kept =
+    let la = items-length left a fa in
+    let lb = items-length right b fb in
+    let both = items left a ++ items right b in
+    holds new (a + b - to) _ (omega only (room, moved.0, kept.0)) (omega (la, lb, most, lengths))
+      λ k below.
+        let at = at-joined (items left a) (items right b) (to + k) in
+        kept.1 k omega below ∙ elim (below-or-not (to + k) a) [
+          | inl early ↦
+              moved.1 k early ∙ items-at left a fa (to + k) early
+              ∙ ap Some (sym (at-dropped both to k ∙ at.0 (omega only (early, la))))
+          | inr late ↦
+              moved.2 k late (omega only below) ∙ items-at right b fb (to + k - a) (omega only (late, below, most))
+              ∙ ap Some (sym (at-dropped both to k ∙ at.1 (omega only (late, la))
+                ∙ ap (λ n. get_elem? (items right b) (to + k - n)) la))
+        ]
+
+  -- `part` takes the place of as many.
+  over-written : (old new part : List A) (start n : ℕ) → start + n ≤ length old → length part ≡ n
+      → new ≡ take start old ++ part ++ drop (start + n) old → (k : ℕ)
+      → (k < start → get_elem? new k ≡ get_elem? old k)
+        × (start ≤ k → k < start + n → get_elem? new k ≡ get_elem? part (k - start))
+        × (start + n ≤ k → get_elem? new k ≡ get_elem? old k)
+  over-written old new part start n fits size is k =
+    let front : length (take start old) ≡ start = omega lengths in
+    let rest = part ++ drop (start + n) old in
+    let here = ap (λ l. get_elem? l k) (is ∙ append_assoc (take start old) part (drop (start + n) old)) in
+    let after = at_back (take start old) rest k (k - start) in
+    (λ early. here ∙ at_front (take start old) rest k (omega only (early, front)) ∙ at_take old start k early,
+      λ from below. here ∙ after (omega only (from, front))
+        ∙ at_front part (drop (start + n) old) (k - start) (omega only (from, below, size)),
+      λ late. here ∙ after (omega only (late, front))
+        ∙ at_back part (drop (start + n) old) (k - start) (k - start - n) (omega only (late, size))
+        ∙ at-dropped old (start + n) (k - start - n)
+        ∙ ap (get_elem? old) (let same : start + n + (k - start - n) ≡ k = omega only late in same))
+
+  in-window : (list : List A) (start n k : ℕ) → k < n → get_elem? (take n (drop start list)) k ≡ get_elem? list (start + k)
+  in-window list start n k below = at_take _ n k below ∙ at-dropped list start k
+
+-- ---- The moves
+
+pub slots-raise-loop-place-init {𝓁} : slots-raise-loop-place-init-goal {𝓁}
+slots-raise-loop-place-init _ known =
+  let old = known.args.slots.old in
+  let cut = over-written old known.borrow-chunk_at_mut.new known.chunk_at_mut.result.new known.args.i 16 grind grind grind in
+  (grind, (grind, λ k _ early. (cut k).0 early), λ k from _. (cut k).2 from, λ k from below. absurd (grind))
+
+pub slots-raise-returns-clause-after {𝓁} : slots-raise-returns-clause-after-goal {𝓁}
+slots-raise-returns-clause-after _ known k from below =
+  let old = known.args.slots.old in
+  let i = known.args.i in
+  let cut = over-written known.loop-place.slots known.args.slots.new known.chunk_at_mut-2.result.new (i + 1) 16
+        grind grind grind k in
+  elim (below-or-not k (i + 17)) [
+    | inl near ↦ grind (cut.1 from (omega only near), in-window old i 16 (k - (i + 1)) (omega only (from, near)))
+    | inr far ↦ grind (cut.2 (omega only far), known.loop-place.invariant.3 k)
+  ]
+
+pub slots-lower-loop-place-init {𝓁} : slots-lower-loop-place-init-goal {𝓁}
+slots-lower-loop-place-init _ known =
+  let old = known.args.slots.old in
+  let cut = over-written old known.borrow-chunk_at_mut.new known.chunk_at_mut.result.new (known.args.i + 1) 16
+        grind grind grind in
+  (grind, (grind, λ k _ early. (cut k).0 (omega only early)), λ k from below. absurd (grind),
+    λ k from _. (cut k).2 (omega only from))
+
+pub slots-lower-returns-clause-after {𝓁} : slots-lower-returns-clause-after-goal {𝓁}
+slots-lower-returns-clause-after _ known k from below =
+  let old = known.args.slots.old in
+  let i = known.args.i in
+  let cut = over-written known.loop-place.slots known.args.slots.new known.chunk_at_mut-2.result.new i 16
+        grind grind grind k in
+  elim (below-or-not k (i + 16)) [
+    | inl near ↦ grind (cut.1 from near, in-window old (i + 1) 16 (k - i) (omega only (from, near)))
+    | inr far ↦ grind (cut.2 far, known.loop-place.invariant.2 k)
+  ]
+
+pub slots-deal-returns-clause-right {𝓁} : slots-deal-returns-clause-right-goal {𝓁}
+slots-deal-returns-clause-right _ known =
+  let to = known.args.to in
+  let a = known.args.a in
+  let b = known.args.b in
+  elim known.if-a-to.branch [
+    | inl way ↦
+        let cut = over-written known.args.right.old way.borrow-split_at_mut-then-a-to-2.new
+              way.split_at_mut-then-a-to-2.result.0.new 0 way.count.result (grind lengths)
+              (grind lengths) (grind lengths) in
+        (grind, λ i early. absurd (omega only (early, way.if-a-to.is)),
+          λ i late below. grind (way.move_within.ensures.gains i, (cut (i + way.count.result)).2,
+            let same : to + i - a ≡ i - 0 + way.count.result = omega only (late, way.if-a-to.is, way.count.is) in same))
+    | inr way ↦
+        let cut = over-written way.borrow-move_within-else-a-to.new way.borrow-split_at_mut-else-a-to.new
+              way.split_at_mut-else-a-to.result.0.new 0 way.count.result (grind lengths)
+              (grind lengths) (grind lengths) in
+        (grind, λ i early. grind ((cut i).1, in-window known.args.left.old to way.count.result i),
+          λ i late below. grind ((cut i).2, way.move_within-else-a-to.ensures.gains i,
+            let same : to + i - a ≡ i - way.count.result + 0 = omega only (late, way.if-a-to.is, way.count.is) in same))
+  ]

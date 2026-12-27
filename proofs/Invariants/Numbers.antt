@@ -14,29 +14,21 @@ from RattleDescriptions.Rings use Each, Leaf
 from RattleLanguage.Types use Declarations
 from RattleOwnership.Model use Model, left_of, right_of, unlisted
 from RattleOwnership.Ends use Ends
-from std.Path use refl
+from std.Path use refl, subst, sym, ◌∙◌
 from Rattle.core.contracts use ops-Drop-Members
 from Rattle.bplustree.crate.given use
     numbers-Range-is_parametric-goal, numbers-Leaf-is_parametric-goal, numbers-Branch-is_parametric-goal,
     numbers-BPlusTreeMap-is_parametric-goal, numbers-impl-Node-V-get-size-settled-goal,
-    numbers-impl-Iterator-for-Range-a-V-next-given, numbers-impl-BPlusTreeMap-V-range-given, numbers-route-given,
-    numbers-search-given, numbers-count_below-given
+    numbers-impl-Iterator-for-Range-a-V-next-given, numbers-impl-BPlusTreeMap-V-range-given
 from Rattle.bplustree.specs.Numbers use
-    BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, Below, Node, atmost_count, below_count, between,
-    leaf_node, until
+    Ascending,    BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, Below, Node, between,
+    leaf_node, until, zip
 from Rattle.bplustree.contracts use
     numbers-Node-Value, numbers-Rung-read, numbers-Branch-Value, numbers-Branch-cases, numbers-Branch-ring-cases,
     numbers-Node-cases
 from Rattle.bplustree.crate.proofs.Numbers.Shapes use
     level-alike, belowcap-alike, keys-leaf-alike, levels-alike, capped-alike, cap-alike, branch-alike, holds-alike,
-    leaf-alike, length-alike, strip-children, Alike, CasesAlike, Stripped, stripped, together
-
--- Every key before position `i` is smaller than `key`.
-abbrev pub numbers-search {𝓁} : numbers-search-given {𝓁, _}
-numbers-search = record {
-  loop-i = λ now. (now.i ≤ length now.keys.now) × Below now.key (take now.i now.keys.now);
-  loop-i-measure = λ now. length now.keys - now.i;
-}
+    leaf-rows, length-alike, length-rows, strip-children, strip-rows, Alike, CasesAlike, Stripped, stripped, together
 
 -- The entries in range are those of the node and the levels' trail, whose keys are all at least `lo`; and each level
 -- and the node is under its cap.
@@ -54,31 +46,19 @@ numbers-impl-BPlusTreeMap-V-range _ = record {
 abbrev pub numbers-impl-Iterator-for-Range-a-V-next {𝓁} : (generics : _) → numbers-impl-Iterator-for-Range-a-V-next-given {𝓁, _} generics
 numbers-impl-Iterator-for-Range-a-V-next _ = record {
   loop-i = λ now.
-    (until now.fields_of-self.hi (drop now.fields_of-self.i now.fields_of-self.leaf.now ++ trail now.fields_of-self.stack)
+    (until now.fields_of-self.hi (drop now.fields_of-self.i (zip now.fields_of-self.keys.now now.fields_of-self.values.now) ++ trail now.fields_of-self.stack)
       ≡ until now.fields_of-self-initial.hi
-          (drop now.fields_of-self-initial.i now.fields_of-self-initial.leaf.now ++ trail now.fields_of-self-initial.stack))
+          (drop now.fields_of-self-initial.i (zip now.fields_of-self-initial.keys.now now.fields_of-self-initial.values.now) ++ trail now.fields_of-self-initial.stack))
     × (now.fields_of-self.hi ≡ now.fields_of-self-initial.hi)
     × Capped None now.fields_of-self.stack
-    × BelowCap (cap_of None now.fields_of-self.stack) (keys_of now.fields_of-self.leaf.now);
+    × BelowCap (cap_of None now.fields_of-self.stack) now.fields_of-self.keys.now
+    × (length now.fields_of-self.keys.now ≡ length now.fields_of-self.values.now)
+    × Ascending now.fields_of-self.keys.now;
   loop-node = λ now.
     (until now.fields_of-self.hi (now.node.now.all ++ trail now.fields_of-self.stack) ≡ now.args.self.old)
     × (now.fields_of-self.hi ≡ now.fields_of-self-initial.hi)
     × Capped None now.fields_of-self.stack
     × UnderCap (cap_of None now.fields_of-self.stack) now.node.now;
-}
-
--- Every separator before position `i` is at most `key`.
-abbrev pub numbers-route {𝓁} : numbers-route-given {𝓁, _}
-numbers-route = record {
-  loop-i = λ now. (now.i ≤ length now.seps.now) × (now.n ≤ now.i) × (now.n ≡ atmost_count now.key (take now.i now.seps.now));
-  loop-i-measure = λ now. length now.seps - now.i;
-}
-
--- How many keys before position `i` are below `key`.
-abbrev pub numbers-count_below {𝓁} : numbers-count_below-given {𝓁, _}
-numbers-count_below = record {
-  loop-i = λ now. (now.i ≤ length now.keys.now) × (now.n ≤ now.i) × (now.n ≡ below_count now.key (take now.i now.keys.now));
-  loop-i-measure = λ now. length now.keys - now.i;
 }
 
 -- ---- The ring of a branch and a node, read with any reader of values
@@ -98,8 +78,8 @@ mod _ {𝓁} (D : Declarations) (V W : Type 0) (π ρ : Ends) (rv : Model → V)
   step : (r : Readers (NN V)) (s : Readers (NN W)) → ((j : ℕ) → Alike2 j (r j) (s j))
       → (i : ℕ) → CasesAlike (NN V) (NN W) (ring {𝓁} D V π rv) (ring {𝓁} D W ρ rw) Stripped stripped stripped i
           ((member_at (NN V) (NN V) (ring {𝓁} D V π rv) i).each r) ((member_at (NN W) (NN W) (ring {𝓁} D W ρ rw) i).each s)
-  step r s h zero = λ _. branch-alike _ _ _ (strip-children (r 1) (s 1) (h 1) _)
-  step _ _ h (suc zero) = (λ _. leaf-alike _ _ _ _, λ _. h 0 _)
+  step r s h zero = λ m. branch-alike _ _ _ (strip-rows {𝓁} D D π ρ (r 1) (s 1) (h 1) (left_of (right_of m)))
+  step _ _ h (suc zero) = (λ m. leaf-rows {𝓁} D D π ρ _ rv rw (left_of (right_of (right_of (left_of m)))), λ _. h 0 _)
   step _ _ _ (suc (suc _)) = λ _. refl
 
   -- Two readings of a node, whatever they read its values as, erase to the same node.
@@ -128,8 +108,8 @@ mod _ {𝓁} (D : Declarations) (V W : Type 0) (π ρ : Ends) (rv : Model → V)
   step-2 : (r : Readers (NN V)) (s : Readers (NN W)) → ((j : ℕ) → Alike3 j (r j) (s j))
       → (i : ℕ) → CasesAlike (NN V) (NN W) (ring-2 {𝓁} D V π rv) (ring-2 {𝓁} D W ρ rw) Stripped stripped stripped i
           ((member_at (NN V) (NN V) (ring-2 {𝓁} D V π rv) i).each r) ((member_at (NN W) (NN W) (ring-2 {𝓁} D W ρ rw) i).each s)
-  step-2 r s h zero = λ _. branch-alike _ _ _ (strip-children (r 1) (s 1) (h 1) _)
-  step-2 _ _ h (suc zero) = (λ _. leaf-alike _ _ _ _, λ _. h 0 _)
+  step-2 r s h zero = λ m. branch-alike _ _ _ (strip-rows {𝓁} D D π ρ (r 1) (s 1) (h 1) (left_of (right_of m)))
+  step-2 _ _ h (suc zero) = (λ m. leaf-rows {𝓁} D D π ρ _ rv rw (left_of (right_of (right_of (left_of m)))), λ _. h 0 _)
   step-2 _ _ _ (suc (suc _)) = λ _. refl
 
   pub stripped-alike-2 : (i : ℕ)
@@ -144,8 +124,8 @@ mod _ {𝓁} (D : Declarations) (V W : Type 0) (π ρ : Ends) (rv : Model → V)
       base (suc (suc _)) = refl
 
 -- Each call goes to a smaller node.
-abbrev pub numbers-impl-Node-V-get-size {𝓁} : (V : Type 0) → ops-Drop-Members {𝓁, 𝓁} V → ℕ → RefValue (numbers-Node-Value V) → ℕ → ℕ
-numbers-impl-Node-V-get-size _ _ _ self _ = self.now.size
+abbrev pub numbers-impl-Node-V-get-size {𝓁} : (V : Type 0) → ops-Drop-Members {𝓁, 𝓁} V → RefValue (numbers-Node-Value V) → ℕ → ℕ
+numbers-impl-Node-V-get-size _ _ self _ = self.now.size
 
 pub numbers-impl-Node-V-get-size-settled {𝓁} : numbers-impl-Node-V-get-size-settled-goal {𝓁} numbers-impl-Node-V-get-size
 numbers-impl-Node-V-get-size-settled g π m =
@@ -155,21 +135,31 @@ numbers-impl-Node-V-get-size-settled g π m =
 
 -- The invariants say nothing about the values themselves.
 pub numbers-Leaf-is_parametric {𝓁} : numbers-Leaf-is_parametric-goal {𝓁}
-numbers-Leaf-is_parametric = grind length-map
+numbers-Leaf-is_parametric D V e r m =
+  let values = left_of (right_of (right_of m)) in
+  let to_v = length-rows {𝓁} D D e e (read_code {𝓁}) r values in
+  let to_m = length-rows {𝓁} D D e e r (read_code {𝓁}) values in
+  (λ it. record { lower = record {
+      same_length = it.lower.same_length ∙ to_v; ascending = it.lower.ascending; room = it.lower.room } },
+    λ it. record { lower = record {
+      same_length = it.lower.same_length ∙ to_m; ascending = it.lower.ascending; room = it.lower.room } })
 
 pub numbers-Branch-is_parametric {𝓁} : numbers-Branch-is_parametric-goal {𝓁}
 numbers-Branch-is_parametric D V e r m =
   let rv = at_any_ends {𝓁} (mutually (cons (numbers-Branch-Value V) (cons (numbers-Node-Value V) nil)) (numbers-Branch-ring-cases {𝓁} D V e r) 1) e in
   let rm = at_any_ends {𝓁}
         (mutually (cons (numbers-Branch-Value Model) (cons (numbers-Node-Value Model) nil)) (numbers-Branch-ring-cases {𝓁} D Model e (read_code {𝓁})) 1) e in
-  let to_v = strip-children rm rv (stripped-alike-2 {𝓁} D Model V e e (read_code {𝓁}) r 1) in
-  let to_m = strip-children rv rm (stripped-alike-2 {𝓁} D V Model e e r (read_code {𝓁}) 1) in
+  let children = left_of (right_of (right_of m)) in
+  let to_v = strip-rows {𝓁} D D e e rm rv (stripped-alike-2 {𝓁} D Model V e e (read_code {𝓁}) r 1) children in
+  let to_m = strip-rows {𝓁} D D e e rv rm (stripped-alike-2 {𝓁} D V Model e e r (read_code {𝓁}) 1) children in
+  let long_v = length-rows {𝓁} D D e e rm rv children in
+  let long_m = length-rows {𝓁} D D e e rv rm children in
   (λ it. record { lower =
-      let h = holds-alike 0 _ _ _ (to_v _) in
-      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full; coherent = h.3 it.lower.coherent } },
+      let h = holds-alike 0 _ _ _ to_v in
+      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full; coherent = h.3 it.lower.coherent; room = subst (λ n. n ≤ 63) long_v it.lower.room } },
     λ it. record { lower =
-      let h = holds-alike 0 _ _ _ (to_m _) in
-      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full; coherent = h.3 it.lower.coherent } })
+      let h = holds-alike 0 _ _ _ to_m in
+      record { fenced = h.0 it.lower.fenced; even = h.1 it.lower.even; full = h.2 it.lower.full; coherent = h.3 it.lower.coherent; room = subst (λ n. n ≤ 63) long_m it.lower.room } })
 
 pub numbers-BPlusTreeMap-is_parametric {𝓁} : numbers-BPlusTreeMap-is_parametric-goal {𝓁}
 numbers-BPlusTreeMap-is_parametric D V e r m =
@@ -189,5 +179,5 @@ numbers-Range-is_parametric D V e r m =
   let to_m = levels-alike rv rm
         (λ x. level-alike _ _ _ (strip-children _ _ (stripped-alike {𝓁} D V Model e e r (read_code {𝓁}) 1) _))
         (unlisted (left_of (right_of m))) in
-  (λ it. record { lower = record { capped = capped-alike _ _ _ to_v it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_v) (keys-leaf-alike _ _ _ _) it.lower.under } },
-    λ it. record { lower = record { capped = capped-alike _ _ _ to_m it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_m) (keys-leaf-alike _ _ _ _) it.lower.under } })
+  (λ it. record { lower = record { ascending = it.lower.ascending; same_length = it.lower.same_length ∙ length-map _ _ ∙ sym (length-map _ _); capped = capped-alike _ _ _ to_v it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_v) refl it.lower.under } },
+    λ it. record { lower = record { ascending = it.lower.ascending; same_length = it.lower.same_length ∙ length-map _ _ ∙ sym (length-map _ _); capped = capped-alike _ _ _ to_m it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_m) refl it.lower.under } })

@@ -92,7 +92,7 @@ pub record Fill (K V : Type 0) : Type 0 where
 
 -- Weight by count: a leaf weighs its entries, a branch its children.
 abbrev pub counts : {K V : Type 0} → Fill K V
-counts = record { leaf = λ es. length es; branch = λ _ n. n; low = 32; slack = 1; }
+counts = record { leaf = λ es. length es; branch = λ _ n. n; low = 16; slack = 1; }
 
 mod _ {K : Type 0} where
   -- The list starts with `k`.

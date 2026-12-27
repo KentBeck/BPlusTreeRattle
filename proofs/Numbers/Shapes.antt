@@ -1,12 +1,21 @@
 -- A node's invariants and its size see its keys, separators, heights and fills, never its values. So two readings
 -- of a node, which may read its values differently, agree once the values are erased.
 
+from RattleGenerated.Prelude use ThisTarget
+mod Shapes ⦃this_target : ThisTarget⦄ where
+
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌↔◌
 from RattleDescriptions.Reader use
     Cases, Member, Reader, Readers, all_to_a_depth, case_at, last_case, member_at, model_size, mutually, next_case
 from RattleDescriptions.Rings use Each, Leaf
-from RattleOwnership.Model use Model, number, number_of, pair
+from RattleGenerated.Logic.Types.Forms use at_any_ends
+from RattleLanguage.Types use Declarations
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of, unlisted
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+from Rattle.bplustree.contracts use row-Row-read
+from Rattle.bplustree.specs.Row use items
 from native.List use length-map
 from std.List use map, map-append
 from std.Path use ap, subst, sym, ◌∙◌
@@ -150,7 +159,7 @@ mod _ {V : Type 0} where
 
   allfull-strip : (cs : List (Node V)) → AllFull (map strip cs) ≡ AllFull cs
   allfull-strip [] = refl
-  allfull-strip (c ∷ cs) = λ i. (32 ≤ c.fill) × allfull-strip cs i
+  allfull-strip (c ∷ cs) = λ i. (16 ≤ c.fill) × allfull-strip cs i
 
   pub allcoherent-strip : (cs : List (Node V)) → AllCoherent (map strip cs) ≡ AllCoherent cs
   allcoherent-strip [] = refl
@@ -226,6 +235,48 @@ mod _ {V W : Type 0} where
       → strip (leaf_node (zip keys (map r ms))) ≡ strip (leaf_node (zip keys (map s ms)))
   leaf-alike keys r s ms =
       strip-leaf keys (map r ms) ∙ ap (λ vs. leaf_node (zip keys vs)) (blank r s ms) ∙ sym (strip-leaf keys (map s ms))
+
+-- ---- Two readings of a row hold the readings of the same models.
+
+pub held : ℕ → List Model → List Model
+held zero _ = []
+held (suc _) [] = []
+held (suc n) (pair value _ ∷ rest) = value ∷ held n rest
+held (suc n) (number _ ∷ rest) = held n rest
+
+held-is : {A : Type 0} (read : Ends → Model → A) (ends : Ends) (n : ℕ) (slots : List Model)
+    → items (map (decode read ends) slots) n ≡ map (read ends) (held n slots)
+unfolding held
+held-is _ _ zero _ = refl
+held-is _ _ (suc _) [] = refl
+held-is read ends (suc n) (pair value _ ∷ rest) = ap (λ l. read ends value ∷ l) (held-is read ends n rest)
+held-is read ends (suc n) (number _ ∷ rest) = held-is read ends n rest
+
+abbrev pub held-by : Model → List Model
+held-by m = held (number_of (left_of (right_of m))) (unlisted (left_of (right_of (right_of m))))
+
+pub row-is {𝓁} : (D : Declarations) {A : Type 0} (ends : Ends) (read : Model → A) (m : Model)
+    → row-Row-read {𝓁} D A ends read m ≡ map read (held-by m)
+row-is D ends read m =
+    held-is (at_any_ends {𝓁} read) ends (number_of (left_of (right_of m))) (unlisted (left_of (right_of (right_of m))))
+
+mod _ {𝓁} (D E : Declarations) {V W : Type 0} (π ρ : Ends) where
+  pub strip-rows : (r : Model → Node V) (s : Model → Node W) → ((m : Model) → strip (r m) ≡ strip (s m)) → (m : Model)
+      → map strip (row-Row-read {𝓁} D (Node V) π r m) ≡ map strip (row-Row-read {𝓁} E (Node W) ρ s m)
+  strip-rows r s h m =
+      ap (map strip) (row-is {𝓁} D π r m) ∙ strip-children r s h (held-by m) ∙ ap (map strip) (sym (row-is {𝓁} E ρ s m))
+
+  pub leaf-rows : (keys : List ℕ) (r : Model → V) (s : Model → W) (m : Model)
+      → strip (leaf_node (zip keys (row-Row-read {𝓁} D V π r m))) ≡ strip (leaf_node (zip keys (row-Row-read {𝓁} E W ρ s m)))
+  leaf-rows keys r s m =
+      ap (λ vs. strip (leaf_node (zip keys vs))) (row-is {𝓁} D π r m) ∙ leaf-alike keys r s (held-by m)
+      ∙ ap (λ vs. strip (leaf_node (zip keys vs))) (sym (row-is {𝓁} E ρ s m))
+
+  pub length-rows : (r : Model → V) (s : Model → W) (m : Model)
+      → length (row-Row-read {𝓁} D V π r m) ≡ length (row-Row-read {𝓁} E W ρ s m)
+  length-rows r s m =
+      ap length (row-is {𝓁} D π r m) ∙ length-map (held-by m) r ∙ sym (length-map (held-by m) s)
+      ∙ ap length (sym (row-is {𝓁} E ρ s m))
 
 -- ---- Invariants that hold of one list of children hold of another that erases alike
 

@@ -214,11 +214,11 @@ mod _ {V : Type 0} where
   abbrev pub Splits : ℕ → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
   Splits = KSplits nat_keys
 
-  -- The node has at least 32 entries or children.
+  -- The node has at least 16 entries or children.
   abbrev pub Enough : Node V → Type 0
   Enough = KEnough counts
 
-  -- The node has at least 31 entries or children: enough, but for one removal.
+  -- The node has at least 15 entries or children: enough, but for one removal.
   abbrev pub Near : Node V → Type 0
   Near = KNear counts
 
@@ -228,13 +228,13 @@ mod _ {V : Type 0} where
 
   -- The node changed, but not so that it is too light now and wasn't before.
   abbrev pub Stout : Node V → Node V → Type 0
-  Stout old new = (32 ≤ new.fill) ⊎ (old.fill ≤ new.fill)
+  Stout old new = (16 ≤ new.fill) ⊎ (old.fill ≤ new.fill)
 
-  -- Each node has at least 32 entries or children.
+  -- Each node has at least 16 entries or children.
   abbrev pub AllFull : List (Node V) → Type 0
   AllFull = KAllFull counts
 
-  -- Below a branch, each node has at least 32 entries or children, unless it is the only one.
+  -- Below a branch, each node has at least 16 entries or children, unless it is the only one.
   abbrev pub Full : List (Node V) → Type 0
   Full = KFull counts
 
@@ -242,21 +242,21 @@ mod _ {V : Type 0} where
   abbrev pub fill_at : List (Node V) → ℕ → ℕ
   fill_at = Kfill_at
 
-  -- After a removal from node `j`: there is only one node, or every node but `j` has at least 32 entries or children
-  -- and `j` has at least 31.
+  -- After a removal from node `j`: there is only one node, or every node but `j` has at least 16 entries or children
+  -- and `j` has at least 15.
   abbrev pub Short : ℕ → List (Node V) → Type 0
   Short = KShort counts
 
-  -- Nodes `i` and `i + 1` have at least 31 entries or children each and 32 together, and every other node at least 32.
+  -- Nodes `i` and `i + 1` have at least 15 entries or children each and 16 together, and every other node at least 16.
   abbrev pub Pair : ℕ → List (Node V) → Type 0
   Pair = KPair counts
 
-  -- Inserting took at most one entry or child from the node, and if it split, both halves have at least 32 entries or children.
+  -- Inserting took at most one entry or child from the node, and if it split, both halves have at least 16 entries or children.
   abbrev pub Grows : (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
   Grows = KGrows counts
 
   -- Merging `old` and `right` left one node with at least as many entries or children as both, or two halves with at
-  -- least 32 each.
+  -- least 16 each.
   abbrev pub Merged : (Node V) → (Node V) → (Node V) → Option (ℕ × (Node V)) → Type 0
   Merged = KMerged counts
 

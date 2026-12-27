@@ -1,0 +1,97 @@
+//! Moving the items of a node's rows: opening and closing a place, and dealing two rows again.
+
+use core::mem::size_of;
+use core::slice::chunk_at_mut;
+use core::slot::{Slot, empty_array, move_from, move_within};
+
+/// The slots in each row: a node's room for entries, or for children. It is one more than a node may keep, so a node
+/// can take one too many and split then. A search looks at all of them, in rounds of probes that suit 64.
+pub(crate) const ROOM: usize = 64;
+
+/// Items of at most this many bytes are shifted steadily.
+const LIGHT: usize = 16;
+
+/// A steady shift moves this many items at once.
+const CHUNK: usize = 16;
+
+// Moving just the items after a place ends in a branch that the processor guesses wrong. A steady shift goes through the
+// whole row, a chunk at a time, however many slots are full. That pays only for light items.
+
+/// Moves the items from `i` up to `len` one slot later.
+#[inline(always)]
+pub(crate) fn open<T>(slots: &mut [Slot<T>], i: usize, len: usize)
+    requires { i ≤ len × len < length slots.old }
+    ensures { specs.row.Opened slots.old slots.new i len }
+{
+    if size_of::<T>() <= LIGHT && slots.len() - i > CHUNK {
+        return raise(slots, i);
+    }
+    move_within(slots, i, i + 1, len - i);
+}
+
+/// Moves the items after `i`, up to the one at `last`, one slot earlier.
+#[inline(always)]
+pub(crate) fn close<T>(slots: &mut [Slot<T>], i: usize, last: usize)
+    requires { i ≤ last × last < length slots.old }
+    ensures { specs.row.Closed slots.old slots.new i last }
+{
+    if size_of::<T>() <= LIGHT && slots.len() - i > CHUNK {
+        return lower(slots, i);
+    }
+    move_within(slots, i + 1, i, last - i);
+}
+
+/// From the end of the row: a chunk that begins after `i` comes from a slot earlier, and one before it from itself.
+#[inline(always)]
+fn raise<T>(slots: &mut [Slot<T>], i: usize)
+    requires { i + 16 < length slots.old }
+    ensures before { specs.row.Same slots.old slots.new 0 i }
+    ensures after { specs.row.Raised slots.old slots.new (i + 1) (length slots.old) }
+{
+    let mut nearest: [Slot<T>; CHUNK] = empty_array();
+    move_from(&mut nearest, chunk_at_mut::<Slot<T>, CHUNK>(slots, i));
+    let mut place = slots.len();
+    while place > CHUNK {
+        place -= CHUNK;
+        move_within(slots, place - (i < place) as usize, place, CHUNK);
+    }
+    move_from(chunk_at_mut::<Slot<T>, CHUNK>(slots, i + 1), &mut nearest);
+}
+
+/// From the start of the row: a chunk that begins at `i` or after it comes from a slot later.
+#[inline(always)]
+fn lower<T>(slots: &mut [Slot<T>], i: usize)
+    requires { i + 16 < length slots.old }
+    ensures before { specs.row.Same slots.old slots.new 0 i }
+    ensures after { specs.row.Lowered slots.old slots.new i (length slots.old - 1) }
+{
+    let end = slots.len() - 1;
+    let mut nearest: [Slot<T>; CHUNK] = empty_array();
+    move_from(&mut nearest, chunk_at_mut::<Slot<T>, CHUNK>(slots, i + 1));
+    let mut place = end % CHUNK;
+    while place < end {
+        move_within(slots, place + (i <= place) as usize, place, CHUNK);
+        place += CHUNK;
+    }
+    move_from(chunk_at_mut::<Slot<T>, CHUNK>(slots, i), &mut nearest);
+}
+
+/// Deals the first `a` items of `left` and the first `b` of `right` again: `to` go to `left` and the rest to `right`, in
+/// order.
+pub(crate) fn deal<T>(left: &mut [Slot<T>], a: usize, right: &mut [Slot<T>], b: usize, to: usize)
+    requires {
+        a ≤ length left.old × b ≤ length right.old × to ≤ length left.old × to ≤ a + b × a + b ≤ to + length right.old
+    }
+    ensures left { specs.row.DealtLeft left.old right.old left.new a to }
+    ensures right { specs.row.DealtRight left.old right.old right.new a to (a + b) }
+{
+    if a <= to {
+        let count = to - a;
+        move_from(left.split_at_mut(a).1.split_at_mut(count).0, right.split_at_mut(count).0);
+        move_within(right, count, 0, b - count);
+    } else {
+        let count = a - to;
+        move_within(right, 0, count, b);
+        move_from(right.split_at_mut(count).0, left.split_at_mut(to).1.split_at_mut(count).0);
+    }
+}

@@ -1,0 +1,26 @@
+-- What sharing out a list and an empty one leaves on each side.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, drop, length, take, ℕ, [], ◌++◌, ◌+◌, ◌<◌, ◌≡◌, ◌∷◌, refl
+from native.List use drop_of_length-le, take_of_length-le
+from std.List use append-nil
+from std.Path use ap, ◌∙◌
+
+mod _ {A : Type 0} where
+  pub kept : (n m : ℕ) (xs none : List A) → m ≡ n → none ≡ [] → take m (xs ++ none) ≡ take n xs
+  kept n m xs none same empty = ap (λ k. take k (xs ++ none)) same ∙ ap (λ ys. take n (xs ++ ys)) empty ∙ ap (take n) (append-nil xs)
+
+  pub passed : (n m : ℕ) (xs none : List A) → m ≡ n → none ≡ [] → drop m (xs ++ none) ≡ drop n xs
+  passed n m xs none same empty = ap (λ k. drop k (xs ++ none)) same ∙ ap (λ ys. drop n (xs ++ ys)) empty ∙ ap (drop n) (append-nil xs)
+
+  -- Removing the last of those kept.
+  pub one-less : (h : ℕ) (xs : List A) → h < length xs → take h (take (suc h) xs) ++ drop (suc h) (take (suc h) xs) ≡ take h xs
+  one-less _ [] below = absurd (omega only below)
+  one-less zero (_ ∷ _) _ = refl
+  one-less (suc h) (x ∷ xs) below = ap (λ ys. x ∷ ys) (one-less h xs omega)
+
+  -- Inserting after the last.
+  pub at-end : (n : ℕ) (xs : List A) (x : A) → n ≡ length xs → take n xs ++ x ∷ drop n xs ≡ xs ++ x ∷ []
+  at-end n xs x last =
+      ap (λ ys. ys ++ x ∷ drop n xs) (take_of_length-le xs (omega only last))
+      ∙ ap (λ ys. xs ++ x ∷ ys) (drop_of_length-le xs (omega only last))

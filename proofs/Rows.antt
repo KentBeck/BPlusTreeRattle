@@ -1,0 +1,181 @@
+-- A row's items, and a list of numbers kept in one.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Rows ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, length-set, lengths, set
+from std.Path use ap, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, at_take, same_elements, same_or_not
+from Rattle.core.specs.Lemmas.Unsafe.Holes use contents_filled
+from Rattle.core.specs.Unsafe.Slot use contents, filled
+from Rattle.bplustree.specs.Row use IsFullTo, Same, items
+from Rattle.bplustree.crate.proofs.Slots use
+    below-or-not, closed, dealt-left, dealt-right, holds, items-at, items-length, opened
+from Rattle.bplustree.crate.needs use
+    row-impl-Row-T-at_mut-get_mut-requires-goal, row-impl-Row-T-at_mut-in_bounds-self-slots-goal,
+    row-impl-Row-T-at_mut-returns-clause-after-goal, row-impl-Row-T-at_mut-returns-clause-before-goal,
+    row-impl-Row-T-insert-invariant_of-self-goal, row-impl-Row-T-insert-open-requires-goal,
+    row-impl-Row-T-insert-returns-goal, row-impl-Row-T-items-returns-goal, row-impl-Row-T-len-returns-goal,
+    row-impl-Row-T-remove-close-requires-goal, row-impl-Row-T-remove-in_bounds-self-slots-goal,
+    row-impl-Row-T-remove-returns-clause-item-goal, row-impl-Row-T-remove-returns-clause-rest-goal,
+    row-impl-Row-T-remove-take-item-requires-goal, row-impl-Row-T-share-deal-requires-goal,
+    row-impl-Row-T-share-invariant_of-right-goal, row-impl-Row-T-share-invariant_of-self-goal,
+    row-impl-Row-T-share-overflow_sub-len-goal, row-impl-Row-T-share-returns-clause-back-goal,
+    row-impl-Row-T-share-returns-clause-front-goal
+
+mod _ {A : Type 0} where
+  -- The slot at `i` holds item `i`.
+  pub slot-is : (slots : List (Option A)) (len i : ℕ) (slot : Option A) → IsFullTo slots len → i < len
+      → get_elem? slots i ≡ Some slot → get_elem? (items slots len) i ≡ slot
+  slot-is slots len i slot full below found = grind only (items-at slots len full i below, found)
+
+  pub slot-full : (slots : List (Option A)) (len i : ℕ) (slot : Option A) → IsFullTo slots len → i < len
+      → get_elem? slots i ≡ Some slot → slot ≡ None → ⊥
+  slot-full slots len i slot full below found empty = full.1 i omega below (grind only (found, empty))
+
+  -- The item at `i` changes.
+  pub changed : (slots : List (Option A)) (len i : ℕ) (slot : Option A) (x : A) → IsFullTo slots len → i < len
+      → slot ≡ Some x → items (set slots i slot) len ≡ set (items slots len) i x
+  changed slots len i slot x full below is =
+    let list = items slots len in
+    let long = items-length slots len full in
+    (holds (set slots i slot) len (set list i x) (omega only (length-set slots i slot, full.0))
+      (length-set list i x ∙ long)
+      λ k early. elim (same_or_not k i) [
+        | inl same ↦
+            ap (get_elem? (set slots i slot)) same ∙ at_set_same slots i slot (omega only (below, full.0))
+            ∙ ap Some (is ∙ sym (ap (get_elem? (set list i x)) same ∙ at_set_same list i x (omega only (below, long))))
+        | inr other ↦
+            at_set_other slots i k slot other ∙ items-at slots len full k early
+            ∙ ap Some (sym (at_set_other list i k x other))
+      ]).1
+
+  -- What the slots hold, if they are just those of `list`.
+  pub all-held : (slots : List (Option A)) (len : ℕ) (list : List A) → take len slots ≡ filled list → items slots len ≡ list
+  all-held slots len list is = ap contents is ∙ contents_filled list
+
+pub row-impl-Row-T-len-returns {𝓁} : row-impl-Row-T-len-returns-goal {𝓁}
+row-impl-Row-T-len-returns _ known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full)
+
+pub row-impl-Row-T-items-returns {𝓁} : row-impl-Row-T-items-returns-goal {𝓁}
+row-impl-Row-T-items-returns _ known =
+  grind (all-held known.fields_of-self.slots known.fields_of-self.len known.values.result.now)
+
+pub row-impl-Row-T-at_mut-in_bounds-self-slots {𝓁} : row-impl-Row-T-at_mut-in_bounds-self-slots-goal {𝓁}
+row-impl-Row-T-at_mut-in_bounds-self-slots _ known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full)
+
+pub row-impl-Row-T-at_mut-get_mut-requires {𝓁} : row-impl-Row-T-at_mut-get_mut-requires-goal {𝓁}
+row-impl-Row-T-at_mut-get_mut-requires _ known =
+  let f = known.fields_of-self in
+  let long = items-length f.slots f.len known.invariant_of-self.full in
+  slot-full f.slots f.len known.args.i known.element-self-slots.value known.invariant_of-self.full (grind long)
+    known.element-self-slots.is
+
+pub row-impl-Row-T-at_mut-returns-clause-before {𝓁} : row-impl-Row-T-at_mut-returns-clause-before-goal {𝓁}
+row-impl-Row-T-at_mut-returns-clause-before _ known =
+  let f = known.fields_of-self in
+  let long = items-length f.slots f.len known.invariant_of-self.full in
+  grind (slot-is f.slots f.len known.args.i known.element-self-slots.value known.invariant_of-self.full (grind long)
+    known.element-self-slots.is)
+
+pub row-impl-Row-T-at_mut-returns-clause-after {𝓁} : row-impl-Row-T-at_mut-returns-clause-after-goal {𝓁}
+row-impl-Row-T-at_mut-returns-clause-after _ known =
+  let f = known.fields_of-self in
+  let long = items-length f.slots f.len known.invariant_of-self.full in
+  grind (changed f.slots f.len known.args.i known.borrow-get_mut.new known.get_mut.result.new
+    known.invariant_of-self.full (grind long) grind)
+
+pub row-impl-Row-T-insert-open-requires {𝓁} : row-impl-Row-T-insert-open-requires-goal {𝓁}
+row-impl-Row-T-insert-open-requires g known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full)
+
+pub row-impl-Row-T-insert-invariant_of-self {𝓁} : row-impl-Row-T-insert-invariant_of-self-goal {𝓁}
+row-impl-Row-T-insert-invariant_of-self g known =
+  let f = known.fields_of-self in
+  let before = row-impl-Row-T-insert-open-requires g known.at-open-requires in
+  record { full = (opened f.slots known.borrow-open.new known.args.i f.len known.args.item known.borrow-put.new
+    known.put.ensures.value known.invariant_of-self.full before.0 before.1 known.open.ensures.value).0 }
+
+pub row-impl-Row-T-insert-returns {𝓁} : row-impl-Row-T-insert-returns-goal {𝓁}
+row-impl-Row-T-insert-returns g known =
+  let f = known.fields_of-self in
+  let before = row-impl-Row-T-insert-open-requires g known.at-open-requires in
+  grind ((opened f.slots known.borrow-open.new known.args.i f.len known.args.item known.borrow-put.new
+    known.put.ensures.value known.invariant_of-self.full before.0 before.1 known.open.ensures.value).1)
+
+pub row-impl-Row-T-remove-in_bounds-self-slots {𝓁} : row-impl-Row-T-remove-in_bounds-self-slots-goal {𝓁}
+row-impl-Row-T-remove-in_bounds-self-slots _ known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full)
+
+pub row-impl-Row-T-remove-take-item-requires {𝓁} : row-impl-Row-T-remove-take-item-requires-goal {𝓁}
+row-impl-Row-T-remove-take-item-requires _ known =
+  let f = known.fields_of-self in
+  let long = items-length f.slots f.len known.invariant_of-self.full in
+  slot-full f.slots f.len known.args.i known.element-self-slots.value known.invariant_of-self.full (grind long)
+    known.element-self-slots.is
+
+pub row-impl-Row-T-remove-close-requires {𝓁} : row-impl-Row-T-remove-close-requires-goal {𝓁}
+row-impl-Row-T-remove-close-requires _ known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full, lengths)
+
+pub row-impl-Row-T-remove-returns-clause-item {𝓁} : row-impl-Row-T-remove-returns-clause-item-goal {𝓁}
+row-impl-Row-T-remove-returns-clause-item _ known =
+  let f = known.fields_of-self in
+  let long = items-length f.slots f.len known.invariant_of-self.full in
+  grind (slot-is f.slots f.len known.args.i known.element-self-slots.value known.invariant_of-self.full (grind long)
+    known.element-self-slots.is)
+
+pub row-impl-Row-T-remove-returns-clause-rest {𝓁} : row-impl-Row-T-remove-returns-clause-rest-goal {𝓁}
+row-impl-Row-T-remove-returns-clause-rest g known =
+  let f = known.fields_of-self in
+  let full = known.invariant_of-self.full in
+  let long = items-length f.slots f.len full in
+  grind ((closed f.slots known.borrow-close.new known.borrow-close.new known.args.i known.last.result f.len
+    known.borrow-take.new (grind long) full
+    (row-impl-Row-T-remove-close-requires g known.at-close-requires).0 known.close.ensures.value refl λ _ _. refl).1)
+
+pub row-impl-Row-T-share-deal-requires {𝓁} : row-impl-Row-T-share-deal-requires-goal {𝓁}
+row-impl-Row-T-share-deal-requires _ known =
+  let long = items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full in
+  let long' = items-length known.fields_of-right.slots known.fields_of-right.len known.invariant_of-right.full in
+  grind (long, long')
+
+pub row-impl-Row-T-share-overflow_sub-len {𝓁} : row-impl-Row-T-share-overflow_sub-len-goal {𝓁}
+row-impl-Row-T-share-overflow_sub-len g known =
+  grind (row-impl-Row-T-share-deal-requires g known.at-deal-requires)
+
+pub row-impl-Row-T-share-invariant_of-self {𝓁} : row-impl-Row-T-share-invariant_of-self-goal {𝓁}
+row-impl-Row-T-share-invariant_of-self g known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = row-impl-Row-T-share-deal-requires g known.at-deal-requires in
+  record { full = (dealt-left l.slots r.slots known.borrow-deal.new known.borrow-deal.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.2 ok.3 known.deal.ensures.left (refl, λ _ _ _. refl)).0 }
+
+pub row-impl-Row-T-share-returns-clause-front {𝓁} : row-impl-Row-T-share-returns-clause-front-goal {𝓁}
+row-impl-Row-T-share-returns-clause-front g known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = row-impl-Row-T-share-deal-requires g known.at-deal-requires in
+  grind ((dealt-left l.slots r.slots known.borrow-deal.new known.borrow-deal.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.2 ok.3 known.deal.ensures.left (refl, λ _ _ _. refl)).1)
+
+pub row-impl-Row-T-share-invariant_of-right {𝓁} : row-impl-Row-T-share-invariant_of-right-goal {𝓁}
+row-impl-Row-T-share-invariant_of-right g known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = row-impl-Row-T-share-deal-requires g known.at-deal-requires in
+  record { full = (dealt-right l.slots r.slots known.borrow-deal-2.new known.borrow-deal-2.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.3 ok.4 known.deal.ensures.right (refl, λ _ _ _. refl)).0 }
+
+pub row-impl-Row-T-share-returns-clause-back {𝓁} : row-impl-Row-T-share-returns-clause-back-goal {𝓁}
+row-impl-Row-T-share-returns-clause-back g known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = row-impl-Row-T-share-deal-requires g known.at-deal-requires in
+  grind ((dealt-right l.slots r.slots known.borrow-deal-2.new known.borrow-deal-2.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.3 ok.4 known.deal.ensures.right (refl, λ _ _ _. refl)).1)

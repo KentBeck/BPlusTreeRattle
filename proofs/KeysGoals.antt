@@ -1,0 +1,373 @@
+-- What the functions on a row of keys promise.
+
+from RattleGenerated.Prelude use ThisTarget
+mod KeysGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use min, suc, zero, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, length-set, lengths, replicate, set, take-replicate
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Unsafe.Slot use filled
+from Rattle.bplustree.specs.Numbers use AtMost, BelongsAt, Rising, RoutesTo, atmost_count
+from Rattle.bplustree.specs.Row use IsFullTo, IsPadded, items
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use atmost-count-length, belongs-over, probe-high, probe-low, routes-count
+from Rattle.bplustree.crate.proofs.KeyRows use
+    are-full, atmost-largest, each-small, filled-replicate, largest, rising-padded, routes-last, routes-padded, with-padding
+from Rattle.bplustree.crate.proofs.Rows use all-held, slot-full, slot-is
+from Rattle.bplustree.crate.proofs.Slots use
+    below-or-not, closed, dealt-left, dealt-right, items-length, opened, strictly
+from Rattle.bplustree.crate.needs use
+    keys-impl-Keys-insert-invariant_of-self-goal,
+    keys-impl-Keys-insert-open-requires-goal,
+    keys-impl-Keys-insert-returns-goal,
+    keys-impl-Keys-items-returns-goal,
+    keys-impl-Keys-len-returns-goal,
+    keys-impl-Keys-new-invariant_of-result-goal,
+    keys-impl-Keys-place-returns-goal,
+    keys-impl-Keys-remove-close-requires-goal,
+    keys-impl-Keys-remove-in_bounds-self-slots-goal,
+    keys-impl-Keys-remove-invariant_of-self-goal,
+    keys-impl-Keys-remove-returns-clause-item-goal,
+    keys-impl-Keys-remove-returns-clause-rest-goal,
+    keys-impl-Keys-remove-take-key-requires-goal,
+    keys-impl-Keys-route-probe-requires-goal,
+    keys-impl-Keys-route-returns-goal,
+    keys-impl-Keys-route-returns-then-key-eq18446744073709551615-goal,
+    keys-impl-Keys-route-values-all-requires-goal,
+    keys-impl-Keys-share-deal-requires-goal,
+    keys-impl-Keys-share-invariant_of-right-goal,
+    keys-impl-Keys-share-invariant_of-self-goal,
+    keys-impl-Keys-share-overflow_sub-a-goal,
+    keys-impl-Keys-share-overflow_sub-len-goal,
+    keys-impl-Keys-share-pad-2-requires-goal,
+    keys-impl-Keys-share-returns-clause-back-goal,
+    keys-impl-Keys-share-returns-clause-front-goal,
+    keys-pad-returns-clause-padded-goal,
+    keys-probe-quarter-wide-requires-goal,
+    keys-probe-returns-goal,
+    keys-quarter-returns-goal
+
+pub keys-impl-Keys-len-returns {𝓁} : keys-impl-Keys-len-returns-goal {𝓁}
+keys-impl-Keys-len-returns known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full)
+
+pub keys-impl-Keys-items-returns {𝓁} : keys-impl-Keys-items-returns-goal {𝓁}
+keys-impl-Keys-items-returns known =
+  grind (all-held known.fields_of-self.slots known.fields_of-self.len known.values.result.now)
+
+pub keys-impl-Keys-insert-open-requires {𝓁} : keys-impl-Keys-insert-open-requires-goal {𝓁}
+keys-impl-Keys-insert-open-requires known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full)
+
+pub keys-impl-Keys-remove-in_bounds-self-slots {𝓁} : keys-impl-Keys-remove-in_bounds-self-slots-goal {𝓁}
+keys-impl-Keys-remove-in_bounds-self-slots known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full)
+
+pub keys-impl-Keys-remove-take-key-requires {𝓁} : keys-impl-Keys-remove-take-key-requires-goal {𝓁}
+keys-impl-Keys-remove-take-key-requires known =
+  let f = known.fields_of-self in
+  let long = items-length f.slots f.len known.invariant_of-self.full in
+  slot-full f.slots f.len known.args.i known.element-self-slots.value known.invariant_of-self.full (grind long)
+    known.element-self-slots.is
+
+pub keys-impl-Keys-remove-close-requires {𝓁} : keys-impl-Keys-remove-close-requires-goal {𝓁}
+keys-impl-Keys-remove-close-requires known =
+  grind (items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full, lengths)
+
+pub keys-impl-Keys-remove-returns-clause-item {𝓁} : keys-impl-Keys-remove-returns-clause-item-goal {𝓁}
+keys-impl-Keys-remove-returns-clause-item known =
+  let f = known.fields_of-self in
+  let long = items-length f.slots f.len known.invariant_of-self.full in
+  grind (slot-is f.slots f.len known.args.i known.element-self-slots.value known.invariant_of-self.full (grind long)
+    known.element-self-slots.is)
+
+pub keys-impl-Keys-share-deal-requires {𝓁} : keys-impl-Keys-share-deal-requires-goal {𝓁}
+keys-impl-Keys-share-deal-requires known =
+  let long = items-length known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full in
+  let long' = items-length known.fields_of-right.slots known.fields_of-right.len known.invariant_of-right.full in
+  grind (long, long')
+
+pub keys-impl-Keys-share-overflow_sub-len {𝓁} : keys-impl-Keys-share-overflow_sub-len-goal {𝓁}
+keys-impl-Keys-share-overflow_sub-len known =
+  grind (keys-impl-Keys-share-deal-requires known.at-deal-requires)
+
+-- ---- Making, and one key in or out
+
+pub keys-impl-Keys-new-invariant_of-result {𝓁} : keys-impl-Keys-new-invariant_of-result-goal {𝓁}
+keys-impl-Keys-new-invariant_of-result known = record {
+  full = (omega, λ i _ below. absurd (omega only below));
+  padded = λ i _ inside. grind (known.from_array.ensures.value, filled-replicate 64 largest i, lengths);
+}
+
+pub keys-impl-Keys-insert-invariant_of-self {𝓁} : keys-impl-Keys-insert-invariant_of-self-goal {𝓁}
+keys-impl-Keys-insert-invariant_of-self known =
+  let f = known.fields_of-self in
+  let padded = known.invariant_of-self.padded in
+  let before = keys-impl-Keys-insert-open-requires known.at-open-requires in
+  let moved = known.open.ensures.value in
+  let i = known.args.i in
+  let slot = known.borrow-put.new in
+  record {
+    full = (opened f.slots known.borrow-open.new i f.len known.args.key slot known.put.ensures.value
+      known.invariant_of-self.full before.0 before.1 moved).0;
+    padded = λ k past inside.
+      let size : k < length f.slots = omega only (inside, moved.0.0, length-set known.borrow-open.new i slot) in
+      at_set_other known.borrow-open.new i k slot (λ e. omega only (e, past, before.0))
+      ∙ elim (moved.2 k (omega only past) size) [
+        | inl same ↦ same ∙ padded k (omega only past) size
+        | inr later ↦ later ∙ padded (k - 1) (omega only past) (omega only size)
+      ];
+  }
+
+pub keys-impl-Keys-insert-returns {𝓁} : keys-impl-Keys-insert-returns-goal {𝓁}
+keys-impl-Keys-insert-returns known =
+  let f = known.fields_of-self in
+  let before = keys-impl-Keys-insert-open-requires known.at-open-requires in
+  grind ((opened f.slots known.borrow-open.new known.args.i f.len known.args.key known.borrow-put.new
+    known.put.ensures.value known.invariant_of-self.full before.0 before.1 known.open.ensures.value).1)
+
+-- The two slots that a shift may leave empty are filled again.
+mended : (mid : List (Option ℕ)) (last : ℕ) (x y : Option ℕ) → length mid ≡ 64 → last < 64 → x ≡ Some largest → y ≡ Some largest
+    → let new = set (set mid last x) (64 - 1) y in
+      (length new ≡ length mid) × ((k : ℕ) → k < last → get_elem? new k ≡ get_elem? mid k)
+      × (get_elem? new last ≡ Some (Some largest)) × (get_elem? new 63 ≡ Some (Some largest))
+      × ((k : ℕ) → last < k → k < 63 → get_elem? new k ≡ get_elem? mid k)
+mended mid last x y size inside is_x is_y =
+  let once = set mid last x in
+  let long : length once ≡ 64 = length-set mid last x ∙ size in
+  let end : get_elem? (set once 63 y) 63 ≡ Some (Some largest) = at_set_same once 63 y (omega only long) ∙ ap Some is_y in
+  (length-set once 63 y ∙ length-set mid last x,
+    λ k early. at_set_other once 63 k y (λ e. omega only (e, early, inside)) ∙ at_set_other mid last k x (λ e. omega only (e, early)),
+    elim (same_or_not last 63) [
+      | inl same ↦ ap (get_elem? (set once 63 y)) same ∙ end
+      | inr other ↦ at_set_other once 63 last y other ∙ at_set_same mid last x (omega only (inside, size)) ∙ ap Some is_x
+    ],
+    end,
+    λ k past early. at_set_other once 63 k y (λ e. omega only (e, early)) ∙ at_set_other mid last k x (λ e. omega only (e, past)))
+
+pub keys-impl-Keys-remove-invariant_of-self {𝓁} : keys-impl-Keys-remove-invariant_of-self-goal {𝓁}
+keys-impl-Keys-remove-invariant_of-self known =
+  let f = known.fields_of-self in
+  let full = known.invariant_of-self.full in
+  let padded = known.invariant_of-self.padded in
+  let long = items-length f.slots f.len full in
+  let before = keys-impl-Keys-remove-close-requires known.at-close-requires in
+  let moved = known.close.ensures.value in
+  let mid = known.borrow-close.new in
+  let last = known.last.result in
+  let i = known.args.i in
+  let gone = known.borrow-take.new in
+  let size : length mid ≡ 64 = moved.0.0 ∙ length-set f.slots i gone ∙ known.ranges-fields_of-self.self-slots-length in
+  let more : last + 1 ≡ f.len = grind long in
+  let new = set (set mid last known.borrow-put.new) (64 - 1) known.borrow-put-2.new in
+  let m = mended mid last known.borrow-put.new known.borrow-put-2.new size (omega only (full.0, more,
+        known.ranges-fields_of-self.self-slots-length)) known.put.ensures.value known.put-2.ensures.value in
+  record {
+    full = (closed f.slots mid new i last f.len gone more full before.0 moved m.0 m.1).0;
+    padded = λ k past inside. elim (same_or_not k last) [
+      | inl same ↦ ap (get_elem? new) same ∙ m.2
+      | inr other ↦ elim (below-or-not k 63) [
+        | inr late ↦
+            let same : k ≡ 63 = omega only (late, inside, m.0, size) in
+            ap (get_elem? new) same ∙ m.3
+        | inl early ↦
+            let after : last < k = strictly last k past other in
+            let room : k + 1 < length (set f.slots i gone) = omega only (early, moved.0.0, size) in
+            let space : k + 1 < length f.slots = omega only (early, known.ranges-fields_of-self.self-slots-length) in
+            m.4 k after early ∙ elim (moved.2 k after room) [
+              | inl same ↦
+                  same ∙ at_set_other f.slots i k gone (λ e. omega only (e, after, before.0))
+                  ∙ padded k (omega only (after, more)) (omega only space)
+              | inr later ↦
+                  later ∙ at_set_other f.slots i (k + 1) gone (λ e. omega only (e, after, before.0))
+                  ∙ padded (k + 1) (omega only (after, more)) space
+            ]
+      ]
+    ];
+  }
+
+pub keys-impl-Keys-remove-returns-clause-rest {𝓁} : keys-impl-Keys-remove-returns-clause-rest-goal {𝓁}
+keys-impl-Keys-remove-returns-clause-rest known =
+  let f = known.fields_of-self in
+  let full = known.invariant_of-self.full in
+  let long = items-length f.slots f.len full in
+  let before = keys-impl-Keys-remove-close-requires known.at-close-requires in
+  let moved = known.close.ensures.value in
+  let mid = known.borrow-close.new in
+  let last = known.last.result in
+  let gone = known.borrow-take.new in
+  let size : length mid ≡ 64 =
+        moved.0.0 ∙ length-set f.slots known.args.i gone ∙ known.ranges-fields_of-self.self-slots-length in
+  let more : last + 1 ≡ f.len = grind long in
+  let m = mended mid last known.borrow-put.new known.borrow-put-2.new size (omega only (full.0, more,
+        known.ranges-fields_of-self.self-slots-length)) known.put.ensures.value known.put-2.ensures.value in
+  grind ((closed f.slots mid (set (set mid last known.borrow-put.new) (64 - 1) known.borrow-put-2.new) known.args.i last
+    f.len gone more full before.0 moved m.0 m.1).1)
+
+-- ---- Dealing
+
+pub keys-pad-returns-clause-padded {𝓁} : keys-pad-returns-clause-padded-goal {𝓁}
+unfolding replicate
+keys-pad-returns-clause-padded known i past inside =
+  let len = known.args.len in
+  elim known.if-len-lt64.branch [
+    | inl way ↦
+        let front : length way.split_at_mut.result.0.new ≡ len = grind lengths in
+        let is = way.copy_from.ensures.value in
+        let length-moved : length known.args.slots.new ≡ 64 = grind lengths in
+        let there = filled-replicate (64 - len) largest (i - len) (omega only (past, inside, known.ranges.slots-length, length-moved)) in
+        let written : way.split_at_mut.result.1.new ≡ filled (replicate (64 - len) largest) =
+              way.end-value.1.0 ∙ is ∙ ap filled (way.split_at.ensures.front ∙ take-replicate (64 - len) 64 largest
+                ∙ ap (λ n. replicate n largest) (let least : min (64 - len) 64 ≡ 64 - len = omega in least)) in
+        ap (λ l. get_elem? l i) way.split_at_mut.ensures.writes_back
+        ∙ at_back way.split_at_mut.result.0.new way.split_at_mut.result.1.new i (i - len) (omega only (past, front))
+        ∙ ap (λ l. get_elem? l (i - len)) written ∙ there
+    | inr way ↦ absurd (grind)
+  ]
+
+pub keys-impl-Keys-share-overflow_sub-a {𝓁} : keys-impl-Keys-share-overflow_sub-a-goal {𝓁}
+keys-impl-Keys-share-overflow_sub-a known = grind (keys-impl-Keys-share-deal-requires known.at-deal-requires)
+
+pub keys-impl-Keys-share-pad-2-requires {𝓁} : keys-impl-Keys-share-pad-2-requires-goal {𝓁}
+keys-impl-Keys-share-pad-2-requires known = grind (keys-impl-Keys-share-deal-requires known.at-deal-requires)
+
+pub keys-impl-Keys-share-invariant_of-self {𝓁} : keys-impl-Keys-share-invariant_of-self-goal {𝓁}
+keys-impl-Keys-share-invariant_of-self known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = keys-impl-Keys-share-deal-requires known.at-deal-requires in
+  record { full = (dealt-left l.slots r.slots known.borrow-deal.new known.borrow-pad.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.2 ok.3 known.deal.ensures.left known.pad.ensures.same).0; padded = known.pad.ensures.padded }
+
+pub keys-impl-Keys-share-returns-clause-front {𝓁} : keys-impl-Keys-share-returns-clause-front-goal {𝓁}
+keys-impl-Keys-share-returns-clause-front known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = keys-impl-Keys-share-deal-requires known.at-deal-requires in
+  grind ((dealt-left l.slots r.slots known.borrow-deal.new known.borrow-pad.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.2 ok.3 known.deal.ensures.left known.pad.ensures.same).1)
+
+pub keys-impl-Keys-share-invariant_of-right {𝓁} : keys-impl-Keys-share-invariant_of-right-goal {𝓁}
+keys-impl-Keys-share-invariant_of-right known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = keys-impl-Keys-share-deal-requires known.at-deal-requires in
+  record { full = (dealt-right l.slots r.slots known.borrow-deal-2.new known.borrow-pad-2.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.3 ok.4 known.deal.ensures.right known.pad-2.ensures.same).0; padded = known.pad-2.ensures.padded }
+
+pub keys-impl-Keys-share-returns-clause-back {𝓁} : keys-impl-Keys-share-returns-clause-back-goal {𝓁}
+keys-impl-Keys-share-returns-clause-back known =
+  let l = known.fields_of-self in
+  let r = known.fields_of-right in
+  let ok = keys-impl-Keys-share-deal-requires known.at-deal-requires in
+  grind ((dealt-right l.slots r.slots known.borrow-deal-2.new known.borrow-pad-2.new l.len r.len known.args.to
+    known.invariant_of-self.full known.invariant_of-right.full ok.3 ok.4 known.deal.ensures.right known.pad-2.ensures.same).1)
+
+-- ---- Finding a place
+
+mod _ (slots : List (Option ℕ)) (len : ℕ) (all : List ℕ) (full : IsFullTo slots len) (padded : IsPadded slots len)
+    (is : slots ≡ filled all) (small : AtMost largest all) where
+  is-padded : all ≡ items slots len ++ replicate (length slots - len) largest
+  is-padded = with-padding slots len all full padded is
+
+  no-larger : AtMost largest (items slots len)
+  no-larger = atmost-largest all (items slots len) (replicate (length slots - len) largest) is-padded small
+
+  all-rising : Rising (items slots len) → Rising all
+  all-rising rising = subst⁻¹ Rising is-padded (rising-padded (items slots len) (length slots - len) no-larger rising)
+
+  among-items : (key i : ℕ) → key < largest → RoutesTo key all i → RoutesTo key (items slots len) i
+  among-items key i less route =
+    routes-padded key (items slots len) (length slots - len) i less (subst (λ l. RoutesTo key l i) is-padded route)
+
+pub keys-impl-Keys-route-values-all-requires {𝓁} : keys-impl-Keys-route-values-all-requires-goal {𝓁}
+keys-impl-Keys-route-values-all-requires known =
+  are-full known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full known.invariant_of-self.padded
+
+pub keys-impl-Keys-route-returns-then-key-eq18446744073709551615 {𝓁} :
+    keys-impl-Keys-route-returns-then-key-eq18446744073709551615-goal {𝓁}
+keys-impl-Keys-route-returns-then-key-eq18446744073709551615 known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  let small = no-larger f.slots f.len known.values-all.result.now inv.full inv.padded known.values-all.ensures.value
+        (each-small _ known.values-all.range-items) in
+  subst⁻¹ (λ ks. RoutesTo known.args.key ks f.len) f.is
+    (subst (RoutesTo known.args.key (items f.slots f.len)) (items-length f.slots f.len inv.full)
+      (routes-last known.args.key (items f.slots f.len) known.if-key-eq18446744073709551615.is small))
+
+pub keys-impl-Keys-route-probe-requires {𝓁} : keys-impl-Keys-route-probe-requires-goal {𝓁}
+keys-impl-Keys-route-probe-requires known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  (all-rising f.slots f.len known.values-all.result.now inv.full inv.padded known.values-all.ensures.value
+    (each-small _ known.values-all.range-items) (subst Rising f.is known.requires), grind lengths)
+
+pub keys-impl-Keys-route-returns {𝓁} : keys-impl-Keys-route-returns-goal {𝓁}
+keys-impl-Keys-route-returns known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  subst⁻¹ (λ ks. RoutesTo known.args.key ks known.probe.result) f.is
+    (among-items f.slots f.len known.values-all.result.now inv.full inv.padded known.values-all.ensures.value
+      (each-small _ known.values-all.range-items) known.args.key known.probe.result
+      (grind (known.if-key-eq18446744073709551615.is)) known.probe.ensures.value)
+
+pub keys-impl-Keys-place-returns {𝓁} : keys-impl-Keys-place-returns-goal {𝓁}
+keys-impl-Keys-place-returns known =
+  let key = known.args.key in
+  let ks = known.args.self.now in
+  let back : key ≡ (key - 1) + 1 = grind in
+  subst⁻¹ (λ k. BelongsAt k ks known.route.result) back (belongs-over (key - 1) known.route.result ks known.route.ensures.value)
+
+pub keys-quarter-returns {𝓁} : keys-quarter-returns-goal {𝓁}
+keys-quarter-returns known =
+  let xs = known.args.all.now in
+  let key = known.args.key in
+  let c = atmost_count key xs in
+  let rising = known.requires.0 in
+  let at_1 : get_elem? xs known.one.result ≡ Some known.element-all.value =
+        known.element-all.is in
+  let at_2 : get_elem? xs known.two.result ≡ Some known.element-all-2.value =
+        known.element-all-2.is in
+  let at_3 : get_elem? xs known.three.result ≡ Some known.element-all-3.value =
+        known.element-all-3.is in
+  let low = probe-low key in
+  let high = probe-high key in
+  elim known.if-all-key-3.branch [
+    | inl w3 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+        w3.next-is, low known.three.result _ xs rising at_3 w3.if-all-key-3.is)
+    | inr w3 ↦
+        let up_3 = high known.three.result _ xs rising at_3 w3.if-all-key-3.is in
+        elim known.if-all-key-2.branch [
+          | inl w2 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+              w3.next-is, w2.next-is, up_3, low known.two.result _ xs rising at_2 w2.if-all-key-2.is)
+          | inr w2 ↦
+              let up_2 = high known.two.result _ xs rising at_2 w2.if-all-key-2.is in
+              elim known.if-all-key.branch [
+                | inl w1 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+                    w3.next-is, w2.next-is, w1.next-is, up_2, low known.one.result _ xs rising at_1 w1.if-all-key.is)
+                | inr w1 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
+                    w3.next-is, w2.next-is, w1.next-is, high known.one.result _ xs rising at_1 w1.if-all-key.is)
+              ]
+        ]
+  ]
+
+pub keys-probe-quarter-wide-requires {𝓁} : keys-probe-quarter-wide-requires-goal {𝓁}
+keys-probe-quarter-wide-requires known =
+  (known.requires.0, omega only (known.requires.1), omega,
+    omega only (atmost-count-length known.args.key known.args.all.now, known.requires.1))
+
+pub keys-probe-returns {𝓁} : keys-probe-returns-goal {𝓁}
+keys-probe-returns known =
+  let key = known.args.key in
+  let xs = known.args.all.now in
+  let i = known.quarter-low.result in
+  let near = known.quarter-low.ensures.value in
+  let at : get_elem? xs i ≡ Some known.element-all.value =
+        known.element-all.is in
+  let same : known.if-all-key.value ≡ atmost_count key xs = elim known.if-all-key.branch [
+    | inl way ↦ omega only (near, way.value-is, probe-low key i _ xs known.requires.0 at way.if-all-key.is)
+    | inr way ↦ omega only (near, way.value-is, probe-high key i _ xs known.requires.0 at way.if-all-key.is)
+  ] in
+  subst⁻¹ (RoutesTo key xs) same (routes-count key xs known.requires.0)

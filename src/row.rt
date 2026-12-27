@@ -1,0 +1,100 @@
+//! A list of up to `ROOM` items, kept in place: whatever holds a row holds its items, with no pointer to follow.
+
+use crate::slots::{ROOM, close, deal, open};
+use core::marker::Model;
+use core::slot::{Slot, empty_array, values};
+
+/// The first `len` slots are full.
+pub(crate) struct Row<T> {
+    len: usize,
+    slots: [Slot<T>; ROOM],
+    ghost full: { specs.row.IsFullTo slots len },
+}
+
+/// Contracts see a row as the list of its items.
+impl<T> Model for Row<T> {
+    ghost Value = { List T };
+    ghost Row = { λ len slots. specs.row.items slots len };
+}
+
+impl<T: Drop> Drop for Row<T> {
+    // From the last item to the first, so `len` always counts those left.
+    fn drop(&mut self) {
+        while self.len > 0 {
+            let last = self.len - 1;
+            self.len = last;
+            self.slots[last].clear();
+        }
+    }
+}
+
+impl<T> Row<T> {
+    #[total]
+    #[inline(always)]
+    pub(crate) fn new() -> Row<T>
+        ensures { result ≡ [] }
+    {
+        Row { len: 0, slots: empty_array() }
+    }
+
+    #[total]
+    #[inline(always)]
+    pub(crate) fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.len
+    }
+
+    #[total]
+    #[inline(always)]
+    pub(crate) fn items(&self) -> &[T]
+        ensures { result.now ≡ self.now }
+    {
+        values(self.slots.split_at(self.len).0)
+    }
+
+    #[inline(always)]
+    pub(crate) fn at_mut(&mut self, i: usize) -> &mut T
+        requires { i < length self.old }
+        ensures before { specs.row.get_elem? self.old i ≡ Some result.old }
+        ensures after { self.new ≡ specs.row.set self.old i result.new }
+    {
+        self.slots[i].get_mut()
+    }
+
+    #[inline(always)]
+    pub(crate) fn insert(&mut self, i: usize, item: T)
+        requires { i ≤ length self.old × length self.old < 64 }
+        ensures { self.new ≡ take i self.old ++ item ∷ drop i self.old }
+    {
+        let len = self.len;
+        open(&mut self.slots, i, len);
+        self.slots[i].put(item);
+        self.len = len + 1;
+    }
+
+    #[inline(always)]
+    pub(crate) fn remove(&mut self, i: usize) -> T
+        requires { i < length self.old }
+        ensures item { specs.row.get_elem? self.old i ≡ Some result }
+        ensures rest { self.new ≡ take i self.old ++ drop (i + 1) self.old }
+    {
+        let last = self.len - 1;
+        let item = self.slots[i].take();
+        close(&mut self.slots, i, last);
+        self.len = last;
+        item
+    }
+
+    /// Deals the items of the two rows again: the first `to` go here and the others go to `right`, in order.
+    pub(crate) fn share(&mut self, right: &mut Row<T>, to: usize)
+        requires { to ≤ 64 × to ≤ length self.old + length right.old × length self.old + length right.old ≤ to + 64 }
+        ensures front { self.new ≡ take to (self.old ++ right.old) }
+        ensures back { right.new ≡ drop to (self.old ++ right.old) }
+    {
+        let (a, b) = (self.len, right.len);
+        deal(&mut self.slots, a, &mut right.slots, b, to);
+        self.len = to;
+        right.len = a + b - to;
+    }
+}

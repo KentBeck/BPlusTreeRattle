@@ -3,6 +3,7 @@ pub mod Bytes
 pub mod Page
 pub mod Leaf
 pub mod Seps
+pub mod Row
 pub mod Numbers
 
 from Prim.Native.Nat use suc, zero
@@ -18,6 +19,7 @@ pub use Rattle.bplustree.specs.Page as page
 pub use Rattle.bplustree.specs.Bytes as bytes
 pub use Rattle.bplustree.specs.Leaf as leaf
 pub use Rattle.bplustree.specs.Seps as seps
+pub use Rattle.bplustree.specs.Row as row
 pub use Rattle.bplustree.specs.Numbers as numbers
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Page use page_fill

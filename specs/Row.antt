@@ -1,0 +1,61 @@
+-- Rows of slots, of which the first `len` are full.
+mod Row where
+
+from RattleGenerated.Prelude use List, None, Option, Some, length, take, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use ◌-◌, ◌^◌
+pub from native.List use get_elem?, set
+from Rattle.core.specs.Unsafe.Slot use AreFullIn, contents
+
+mod _ {A : Type 0} (slots : List (Option A)) (len : ℕ) where
+  abbrev pub IsFullTo : Type 0
+  IsFullTo = len ≤ length slots × AreFullIn slots 0 len
+
+  abbrev pub items : List A
+  items = contents (take len slots)
+
+-- Every slot from `len` on holds the largest number.
+abbrev pub IsPadded : List (Option ℕ) → ℕ → Type 0
+IsPadded slots len = (i : ℕ) → len ≤ i → i < length slots → get_elem? slots i ≡ Some (Some (2 ^ 64 - 1))
+
+mod _ {A : Type 0} (old new : List A) where
+  -- The items from `start` up to `end` stay.
+  abbrev pub Same : (start end : ℕ) → Type 0
+  Same start end = (length new ≡ length old) × ((i : ℕ) → start ≤ i → i < end → get_elem? new i ≡ get_elem? old i)
+
+  -- Each has the one before it.
+  abbrev pub Raised : (start end : ℕ) → Type 0
+  Raised start end = (i : ℕ) → start ≤ i → i < end → get_elem? new i ≡ get_elem? old (i - 1)
+
+  -- Each has the one after it.
+  abbrev pub Lowered : (start end : ℕ) → Type 0
+  Lowered start end = (i : ℕ) → start ≤ i → i < end → get_elem? new i ≡ get_elem? old (i + 1)
+
+  -- Place `i` is free, and the items from there up to `len` are one later. Past those, each slot has its own item or the
+  -- one before.
+  abbrev pub Opened : (i len : ℕ) → Type 0
+  Opened i len =
+    Same 0 i × Raised (i + 1) (len + 1)
+      × ((k : ℕ) → len < k → k < length old
+        → (get_elem? new k ≡ get_elem? old k) ⊎ (get_elem? new k ≡ get_elem? old (k - 1)))
+
+  -- The items after `i`, up to the one at `last`, are one earlier. Past those, each slot but the last of all has its own
+  -- item or the one after.
+  abbrev pub Closed : (i last : ℕ) → Type 0
+  Closed i last =
+    Same 0 i × Lowered i last
+      × ((k : ℕ) → last < k → k + 1 < length old
+        → (get_elem? new k ≡ get_elem? old k) ⊎ (get_elem? new k ≡ get_elem? old (k + 1)))
+
+-- `new` begins with the first `to` of: the first `a` of `left`, and then `right`.
+abbrev pub DealtLeft : {A : Type 0} → (left right new : List A) (a to : ℕ) → Type 0
+DealtLeft left right new a to =
+  (length new ≡ length left)
+    × ((i : ℕ) → i < to → i < a → get_elem? new i ≡ get_elem? left i)
+    × ((i : ℕ) → i < to → a ≤ i → get_elem? new i ≡ get_elem? right (i - a))
+
+-- `new` begins with those from `to` up to `total`.
+abbrev pub DealtRight : {A : Type 0} → (left right new : List A) (a to total : ℕ) → Type 0
+DealtRight left right new a to total =
+  (length new ≡ length right)
+    × ((i : ℕ) → to + i < a → get_elem? new i ≡ get_elem? left (to + i))
+    × ((i : ℕ) → a ≤ to + i → to + i < total → get_elem? new i ≡ get_elem? right (to + i - a))

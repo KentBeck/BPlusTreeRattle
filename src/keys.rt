@@ -1,0 +1,179 @@
+//! A list of up to `ROOM` numbers, kept in place, for finding where a number belongs among them.
+//!
+//! The places left over hold the largest number, so a search can look at the whole row. Which places it reads then doesn't
+//! depend on how many keys there are, so it doesn't wait for that number to arrive from memory.
+
+use crate::slots::{ROOM, close, deal, open};
+use core::marker::Model;
+use core::slot::{Slot, copy_from, from_array, values};
+
+pub(crate) struct Keys {
+    len: usize,
+    slots: [Slot<u64>; ROOM],
+    ghost full: { specs.row.IsFullTo slots len },
+    ghost padded: { specs.row.IsPadded slots len },
+}
+
+/// Contracts see the list of keys.
+impl Model for Keys {
+    ghost Value = { List ℕ };
+    ghost Keys = { λ len slots. specs.row.items slots len };
+}
+
+impl Drop for Keys {
+    fn drop(&mut self) {}
+}
+
+const PADDING: [u64; ROOM] = [u64::MAX; ROOM];
+
+impl Keys {
+    #[total]
+    #[inline(always)]
+    pub(crate) fn new() -> Keys
+        ensures { result ≡ [] }
+    {
+        Keys { len: 0, slots: from_array([u64::MAX; ROOM]) }
+    }
+
+    #[total]
+    #[inline(always)]
+    pub(crate) fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.len
+    }
+
+    #[total]
+    #[inline(always)]
+    pub(crate) fn items(&self) -> &[u64]
+        ensures { result.now ≡ self.now }
+    {
+        values(self.slots.split_at(self.len).0)
+    }
+
+    #[inline(always)]
+    pub(crate) fn insert(&mut self, i: usize, key: u64)
+        requires { i ≤ length self.old × length self.old < 64 }
+        ensures { self.new ≡ take i self.old ++ key ∷ drop i self.old }
+    {
+        let len = self.len;
+        open(&mut self.slots, i, len);
+        self.slots[i].put(key);
+        self.len = len + 1;
+    }
+
+    #[inline(always)]
+    pub(crate) fn remove(&mut self, i: usize) -> u64
+        requires { i < length self.old }
+        ensures item { specs.row.get_elem? self.old i ≡ Some result }
+        ensures rest { self.new ≡ take i self.old ++ drop (i + 1) self.old }
+    {
+        let last = self.len - 1;
+        let key = self.slots[i].take();
+        close(&mut self.slots, i, last);
+        // The shift leaves these two empty.
+        self.slots[last].put(u64::MAX);
+        self.slots[ROOM - 1].put(u64::MAX);
+        self.len = last;
+        key
+    }
+
+    /// Deals the keys of the two again: the first `to` go here and the others go to `right`, in order.
+    pub(crate) fn share(&mut self, right: &mut Keys, to: usize)
+        requires { to ≤ 64 × to ≤ length self.old + length right.old × length self.old + length right.old ≤ to + 64 }
+        ensures front { self.new ≡ take to (self.old ++ right.old) }
+        ensures back { right.new ≡ drop to (self.old ++ right.old) }
+    {
+        let (a, b) = (self.len, right.len);
+        deal(&mut self.slots, a, &mut right.slots, b, to);
+        pad(&mut self.slots, to);
+        pad(&mut right.slots, a + b - to);
+        self.len = to;
+        right.len = a + b - to;
+    }
+
+    /// Where `key` goes among separators: after those that are at most `key`.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn route(&self, key: u64) -> usize
+        requires { specs.numbers.Rising self.now }
+        ensures { specs.numbers.RoutesTo key self.now result }
+    {
+        let all = values(&self.slots);
+        if key == u64::MAX {
+            return self.len;
+        }
+        probe(all, key)
+    }
+
+    /// Where `key` belongs among keys: after those below it, which are those that are at most `key - 1`.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn place(&self, key: u64) -> usize
+        requires { specs.numbers.Rising self.now }
+        ensures { specs.numbers.BelongsAt key self.now result }
+    {
+        if key == 0 {
+            return 0;
+        }
+        self.route(key - 1)
+    }
+}
+
+/// Fills the slots from `len` on with the largest number.
+fn pad(slots: &mut [Slot<u64>; ROOM], len: usize)
+    requires { len ≤ 64 }
+    ensures same { specs.row.Same slots.old slots.new 0 len }
+    ensures padded { specs.row.IsPadded slots.new len }
+{
+    if len < ROOM {
+        copy_from(slots.split_at_mut(len).1, PADDING.split_at(ROOM - len).0);
+    }
+}
+
+/// Finds the place in three rounds of three probes that don't wait for each other. No branch depends on the key.
+#[total]
+#[inline(always)]
+fn probe(all: &[u64], key: u64) -> usize
+    requires { specs.numbers.Rising all.now × (length all.now ≡ 64) }
+    ensures { specs.numbers.RoutesTo key all.now result }
+{
+    let wide = quarter(all, 0, 16, key);
+    let near = quarter(all, wide, 4, key);
+    let low = quarter(all, near, 1, key);
+    if all[low] <= key {
+        low + 1
+    } else {
+        low
+    }
+}
+
+/// Given that `key` goes no more than `4 * step` places after `low`, a place that it goes no more than `step` after.
+#[total]
+#[inline(always)]
+fn quarter(all: &[u64], low: usize, step: usize, key: u64) -> usize
+    requires {
+        specs.numbers.Rising all.now × (low + 3 * step < length all.now)
+            × (low ≤ specs.numbers.atmost_count key all.now)
+            × (specs.numbers.atmost_count key all.now ≤ low + 4 * step)
+    }
+    ensures {
+        (result ≤ low + 3 * step) × (result ≤ specs.numbers.atmost_count key all.now)
+            × (specs.numbers.atmost_count key all.now ≤ result + step)
+    }
+{
+    let one = low + step;
+    let two = one + step;
+    let three = two + step;
+    let mut next = low;
+    if all[one] <= key {
+        next = one;
+    }
+    if all[two] <= key {
+        next = two;
+    }
+    if all[three] <= key {
+        next = three;
+    }
+    next
+}

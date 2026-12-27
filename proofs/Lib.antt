@@ -28,6 +28,10 @@ pub mod Settle
 pub mod Merge
 pub mod Nodes
 pub mod Scan
+pub mod Slots
+pub mod Rows
+pub mod KeyRows
+pub mod KeysGoals
 pub mod Numbers
 
 from Rattle.core.specs.Lemmas.Auto use auto

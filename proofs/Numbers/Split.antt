@@ -1,0 +1,425 @@
+-- The goals of `Leaf::insert_splitting`: one key more, and, past `MOST_ENTRIES`, a new leaf for the upper half.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Split ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Some, drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌≡◌, ◌≢◌
+from native.List use get_elem?, lengths, set
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.bplustree.specs.Numbers use Ascending, AtLeast, Below, Leads, keys_of, zip
+from Rattle.bplustree.crate.proofs.Numbers.Branch use ascending-take
+from Rattle.bplustree.crate.proofs.Numbers.Deals use
+    dealt-above, dealt-below, dealt-leads, dealt-left, dealt-right, dealt-whole, no-entries, same-keys
+from Rattle.bplustree.crate.proofs.Numbers.Entries use find-zip, zip-length
+from Rattle.bplustree.crate.proofs.Numbers.Leaf use above-from, hit-put, hit-was, miss-ascending, miss-put, miss-was
+from Rattle.bplustree.crate.proofs.Numbers.Shares use kept, passed
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use ascending-drop, ascending-rising
+from Rattle.bplustree.crate.needs use
+    numbers-impl-Leaf-V-insert_splitting-place-i-requires-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-was-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-was-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-puts-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-puts-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-grows-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-grows-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-clause-was-goal,
+    numbers-impl-Leaf-V-insert_splitting-invariant_of-self-then-len-le63-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-parts-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-parts-goal,
+    numbers-impl-Leaf-V-insert_splitting-share-requires-goal,
+    numbers-impl-Leaf-V-insert_splitting-share-2-requires-goal,
+    numbers-impl-Leaf-V-insert_splitting-invariant_of-upper-goal,
+    numbers-impl-Leaf-V-insert_splitting-invariant_of-self-2-goal,
+    numbers-impl-Leaf-V-insert_splitting-in_bounds-value-2-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-clause-puts-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-clause-grows-goal,
+    numbers-impl-Leaf-V-insert_splitting-returns-clause-parts-goal
+
+pub numbers-impl-Leaf-V-insert_splitting-place-i-requires {𝓁} : numbers-impl-Leaf-V-insert_splitting-place-i-requires-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-place-i-requires _ known =
+  ascending-rising known.fields_of-self.keys known.invariant_of-self.ascending
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-was {𝓁}
+    : numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-was-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-was _ known =
+  let it = known.fields_of-self in
+  let i = known.place-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.items.ensures.value, known.element-value.is, known.if-items-key.is) in
+  let at_v : get_elem? it.values i ≡ Some known.at_mut.result.old =
+        grind (known.replace-old.ensures.value, known.at_mut.ensures.before) in
+  let was = hit-was known.args.key known.at_mut.result.old i it.keys it.values
+        known.invariant_of-self.same_length known.place-i.ensures.value.1 at_k at_v in
+  grind (was, find-zip it.keys it.values known.args.key, it.is, known.replace-old.ensures.value)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-was {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-was-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-was _ known =
+  let it = known.fields_of-self in
+  let i = known.place-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.place-i.ensures.value.1 above,
+    find-zip it.keys it.values key, it.is)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-puts {𝓁}
+    : numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-puts-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-puts _ known =
+  let it = known.fields_of-self in
+  let i = known.place-i.result in
+  let at_k : get_elem? it.keys i ≡ Some known.args.key =
+        grind (known.items.ensures.value, known.element-value.is, known.if-items-key.is) in
+  let at_v : get_elem? it.values i ≡ Some known.at_mut.result.old =
+        grind (known.replace-old.ensures.value, known.at_mut.ensures.before) in
+  let values : known.borrow-at_mut.new ≡ set it.values i known.args.value =
+        grind (known.at_mut.ensures.after, known.replace-old.ensures.unnamed-2) in
+  let put = hit-put known.args.key known.at_mut.result.old known.args.value i it.keys it.values
+        known.invariant_of-self.same_length known.place-i.ensures.value.1 at_k at_v in
+  grind (put, values, it.is, known.end-self)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-puts {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-puts-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-puts _ known =
+  let it = known.fields_of-self in
+  let i = known.place-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  let put = miss-put key known.args.value i it.keys it.values known.invariant_of-self.same_length
+        known.place-i.ensures.value.1 above in
+  grind (put, it.is, known.end-self, known.insert.ensures.value, known.insert-2.ensures.value)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-grows {𝓁}
+    : numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-grows-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-grows _ known =
+  let it = known.fields_of-self in
+  let i = known.place-i.result in
+  let same = known.invariant_of-self.same_length in
+  let values : known.borrow-at_mut.new ≡ set it.values i known.args.value =
+        grind (known.at_mut.ensures.after, known.replace-old.ensures.unnamed-2) in
+  let new_same : length it.keys ≡ length known.borrow-at_mut.new = grind (lengths, values, same) in
+  grind (zip-length it.keys known.borrow-at_mut.new new_same, zip-length it.keys it.values same, it.is,
+    known.end-self)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-grows {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-grows-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-grows _ known =
+  let it = known.fields_of-self in
+  let same = known.invariant_of-self.same_length in
+  let new_same : length known.borrow-insert.new ≡ length known.borrow-insert-2.new =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, same) in
+  let grew : length known.borrow-insert.new ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  grind (zip-length known.borrow-insert.new known.borrow-insert-2.new new_same, zip-length it.keys it.values same,
+    grew, it.is, known.end-self)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-clause-was {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-clause-was-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-clause-was _ known =
+  let it = known.fields_of-self in
+  let i = known.place-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  grind (miss-was key i it.keys it.values known.invariant_of-self.same_length known.place-i.ensures.value.1 above,
+    find-zip it.keys it.values key, it.is)
+
+pub numbers-impl-Leaf-V-insert_splitting-invariant_of-self-then-len-le63 {𝓁} : numbers-impl-Leaf-V-insert_splitting-invariant_of-self-then-len-le63-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-invariant_of-self-then-len-le63 _ known =
+  let it = known.fields_of-self in
+  let i = known.place-i.result in
+  let key = known.args.key in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  record {
+    room = omega only (known.if-len-le63.is, known.len-2.ensures.value);
+    same_length = grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value,
+        known.invariant_of-self.same_length);
+    ascending = subst⁻¹ Ascending known.insert.ensures.value
+        (miss-ascending key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.1 above);
+  }
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-parts {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-parts-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-items-key-clause-parts _ known =
+  let it = known.fields_of-self in
+  let same = known.invariant_of-self.same_length in
+  let values : known.borrow-at_mut.new ≡ set it.values known.place-i.result known.args.value =
+        grind (known.at_mut.ensures.after, known.replace-old.ensures.unnamed-2) in
+  let new_same : length it.keys ≡ length known.borrow-at_mut.new = grind (lengths, values, same) in
+  grind (zip-length it.keys known.borrow-at_mut.new new_same, zip-length it.keys it.values same, it.is, known.end-self)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-parts {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-parts-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-then-len-le63-clause-parts _ known =
+  let it = known.fields_of-self in
+  let same = known.invariant_of-self.same_length in
+  let new_same : length known.borrow-insert.new ≡ length known.borrow-insert-2.new =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, same) in
+  let grew : length known.borrow-insert.new ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  grind (zip-length known.borrow-insert.new known.borrow-insert-2.new new_same, zip-length it.keys it.values same,
+    grew, it.is, known.end-self)
+
+pub numbers-impl-Leaf-V-insert_splitting-share-requires {𝓁} : numbers-impl-Leaf-V-insert_splitting-share-requires-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-share-requires _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let empty = ap length none.0 in
+  (omega only half, omega only (half, long), omega only (half, long, empty))
+
+pub numbers-impl-Leaf-V-insert_splitting-share-2-requires {𝓁} : numbers-impl-Leaf-V-insert_splitting-share-2-requires-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-share-2-requires _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let empty = ap length none.1 in
+  (omega only half, omega only (half, long, same), omega only (half, long, same, empty))
+
+pub numbers-impl-Leaf-V-insert_splitting-invariant_of-upper {𝓁} : numbers-impl-Leaf-V-insert_splitting-invariant_of-upper-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-invariant_of-upper _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let key = known.args.key in
+  let i = known.place-i.result in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  let asc : Ascending K = subst⁻¹ Ascending known.insert.ensures.value
+        (miss-ascending key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.1 above) in
+  let kr : known.borrow-share.new ≡ drop h K = known.share.ensures.back ∙ passed h h K U.keys refl none.0 in
+  let wr : known.borrow-share-3.new ≡ drop h W = known.share-2.ensures.back ∙ passed h h W U.values refl none.1 in
+  record {
+    same_length = grind (lengths, kr, wr, same);
+    ascending = subst⁻¹ Ascending kr (ascending-drop h K asc);
+    room = grind (lengths, kr, long, half);
+  }
+
+pub numbers-impl-Leaf-V-insert_splitting-invariant_of-self-2 {𝓁} : numbers-impl-Leaf-V-insert_splitting-invariant_of-self-2-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-invariant_of-self-2 _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let key = known.args.key in
+  let i = known.place-i.result in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  let asc : Ascending K = subst⁻¹ Ascending known.insert.ensures.value
+        (miss-ascending key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.1 above) in
+  let kl : known.borrow-share-2.new ≡ take h K = known.share.ensures.front ∙ kept h h K U.keys refl none.0 in
+  let wl : known.borrow-share-4.new ≡ take h W = known.share-2.ensures.front ∙ kept h h W U.values refl none.1 in
+  record {
+    same_length = grind (lengths, kl, wl, same);
+    ascending = subst⁻¹ Ascending kl (ascending-take h K asc);
+    room = grind (lengths, kl, long, half);
+  }
+
+pub numbers-impl-Leaf-V-insert_splitting-in_bounds-value-2 {𝓁} : numbers-impl-Leaf-V-insert_splitting-in_bounds-value-2-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-in_bounds-value-2 _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let kr : known.borrow-share.new ≡ drop h K = known.share.ensures.back ∙ passed h h K U.keys refl none.0 in
+  let wr : known.borrow-share-3.new ≡ drop h W = known.share-2.ensures.back ∙ passed h h W U.values refl none.1 in
+  let R = known.fields_of-value in
+  let rsame : length (drop h K) ≡ length (drop h W) = grind (lengths, same) in
+  let split_off : known.borrow-deref_mut.new ≡ zip (drop h K) (drop h W) =
+        known.deref_mut-right.ensures.unnamed-2 ∙ known.end-upper ∙ ap (λ ks. zip ks known.borrow-share-3.new) kr
+        ∙ ap (zip (drop h K)) wr in
+  let read : known.items-sep.result.now ≡ drop h K =
+        known.items-sep.ensures.value ∙ same-keys R.keys (drop h K) R.values (drop h W) known.invariant_of-value.same_length
+          rsame (sym R.is ∙ known.deref-right.ensures.value ∙ split_off) in
+  grind (lengths, ap length read, long, half)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-clause-puts {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-clause-puts-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-clause-puts _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let key = known.args.key in
+  let i = known.place-i.result in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  let asc : Ascending K = subst⁻¹ Ascending known.insert.ensures.value
+        (miss-ascending key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.1 above) in
+  let kr : known.borrow-share.new ≡ drop h K = known.share.ensures.back ∙ passed h h K U.keys refl none.0 in
+  let wr : known.borrow-share-3.new ≡ drop h W = known.share-2.ensures.back ∙ passed h h W U.values refl none.1 in
+  let kl : known.borrow-share-2.new ≡ take h K = known.share.ensures.front ∙ kept h h K U.keys refl none.0 in
+  let wl : known.borrow-share-4.new ≡ take h W = known.share-2.ensures.front ∙ kept h h W U.values refl none.1 in
+  let R = known.fields_of-value in
+  let rsame : length (drop h K) ≡ length (drop h W) = grind (lengths, same) in
+  let split_off : known.borrow-deref_mut.new ≡ zip (drop h K) (drop h W) =
+        known.deref_mut-right.ensures.unnamed-2 ∙ known.end-upper ∙ ap (λ ks. zip ks known.borrow-share-3.new) kr
+        ∙ ap (zip (drop h K)) wr in
+  let read : known.items-sep.result.now ≡ drop h K =
+        known.items-sep.ensures.value ∙ same-keys R.keys (drop h K) R.values (drop h W) known.invariant_of-value.same_length
+          rsame (sym R.is ∙ known.deref-right.ensures.value ∙ split_off) in
+  let kept_is : known.args.self.new ≡ zip (take h K) (take h W) =
+        known.end-self ∙ ap (λ ks. zip ks known.borrow-share-4.new) kl ∙ ap (zip (take h K)) wl in
+  let whole = dealt-whole h K W same in
+  let put = miss-put key known.args.value i it.keys it.values known.invariant_of-self.same_length
+        known.place-i.ensures.value.1 above in
+  grind (put, it.is, known.insert.ensures.value, known.insert-2.ensures.value, whole, kept_is, split_off)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-clause-grows {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-clause-grows-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-clause-grows _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let kr : known.borrow-share.new ≡ drop h K = known.share.ensures.back ∙ passed h h K U.keys refl none.0 in
+  let wr : known.borrow-share-3.new ≡ drop h W = known.share-2.ensures.back ∙ passed h h W U.values refl none.1 in
+  let kl : known.borrow-share-2.new ≡ take h K = known.share.ensures.front ∙ kept h h K U.keys refl none.0 in
+  let wl : known.borrow-share-4.new ≡ take h W = known.share-2.ensures.front ∙ kept h h W U.values refl none.1 in
+  let R = known.fields_of-value in
+  let rsame : length (drop h K) ≡ length (drop h W) = grind (lengths, same) in
+  let split_off : known.borrow-deref_mut.new ≡ zip (drop h K) (drop h W) =
+        known.deref_mut-right.ensures.unnamed-2 ∙ known.end-upper ∙ ap (λ ks. zip ks known.borrow-share-3.new) kr
+        ∙ ap (zip (drop h K)) wr in
+  let read : known.items-sep.result.now ≡ drop h K =
+        known.items-sep.ensures.value ∙ same-keys R.keys (drop h K) R.values (drop h W) known.invariant_of-value.same_length
+          rsame (sym R.is ∙ known.deref-right.ensures.value ∙ split_off) in
+  let kept_is : known.args.self.new ≡ zip (take h K) (take h W) =
+        known.end-self ∙ ap (λ ks. zip ks known.borrow-share-4.new) kl ∙ ap (zip (take h K)) wl in
+  let whole = ap length (dealt-whole h K W same) in
+  grind (whole, kept_is, split_off, grew, zip-length K W same, it.is,
+    zip-length it.keys it.values known.invariant_of-self.same_length)
+
+pub numbers-impl-Leaf-V-insert_splitting-returns-clause-parts {𝓁} : numbers-impl-Leaf-V-insert_splitting-returns-clause-parts-goal {𝓁}
+numbers-impl-Leaf-V-insert_splitting-returns-clause-parts _ known =
+  let it = known.fields_of-self in
+  let U = known.fields_of-upper in
+  let K = known.borrow-insert.new in
+  let W = known.borrow-insert-2.new in
+  let h = known.half.result in
+  let none = no-entries U.keys U.values known.invariant_of-upper.same_length
+        (sym U.is ∙ known.deref_mut-right.ensures.value ∙ known.new-right.ensures.value ∙ known.new.ensures.value) in
+  let same : length K ≡ length W =
+        grind (lengths, known.insert.ensures.value, known.insert-2.ensures.value, known.invariant_of-self.same_length) in
+  let grew : length K ≡ length it.keys + 1 = grind (lengths, known.insert.ensures.value) in
+  let long : length K ≡ 64 =
+        omega only (grew, known.invariant_of-self.room, known.if-len-le63.is, known.len-2.ensures.value) in
+  let half : h ≡ 32 = grind (known.half.is, known.len-3.ensures.value, long) in
+  let key = known.args.key in
+  let i = known.place-i.result in
+  let differs : (x : ℕ) → get_elem? it.keys i ≡ Some x → x ≢ key = λ x found. elim known.not-then-i-len.branch [
+    | inl way ↦ absurd (omega only (at_bound it.keys i found, way.if-i-len.is, known.len.ensures.value))
+    | inr way ↦ λ same. way.if-items-key.is
+        (grind (found, same, way.items.ensures.value, way.element-value.is))
+  ] in
+  let above = above-from key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.2 differs in
+  let asc : Ascending K = subst⁻¹ Ascending known.insert.ensures.value
+        (miss-ascending key i it.keys known.invariant_of-self.ascending known.place-i.ensures.value.1 above) in
+  let kr : known.borrow-share.new ≡ drop h K = known.share.ensures.back ∙ passed h h K U.keys refl none.0 in
+  let wr : known.borrow-share-3.new ≡ drop h W = known.share-2.ensures.back ∙ passed h h W U.values refl none.1 in
+  let kl : known.borrow-share-2.new ≡ take h K = known.share.ensures.front ∙ kept h h K U.keys refl none.0 in
+  let wl : known.borrow-share-4.new ≡ take h W = known.share-2.ensures.front ∙ kept h h W U.values refl none.1 in
+  let R = known.fields_of-value in
+  let rsame : length (drop h K) ≡ length (drop h W) = grind (lengths, same) in
+  let split_off : known.borrow-deref_mut.new ≡ zip (drop h K) (drop h W) =
+        known.deref_mut-right.ensures.unnamed-2 ∙ known.end-upper ∙ ap (λ ks. zip ks known.borrow-share-3.new) kr
+        ∙ ap (zip (drop h K)) wr in
+  let read : known.items-sep.result.now ≡ drop h K =
+        known.items-sep.ensures.value ∙ same-keys R.keys (drop h K) R.values (drop h W) known.invariant_of-value.same_length
+          rsame (sym R.is ∙ known.deref-right.ensures.value ∙ split_off) in
+  let kept_is : known.args.self.new ≡ zip (take h K) (take h W) =
+        known.end-self ∙ ap (λ ks. zip ks known.borrow-share-4.new) kl ∙ ap (zip (take h K)) wl in
+  let sep = known.element-value.value in
+  let first : get_elem? (drop h K) 0 ≡ Some sep = subst (λ xs. get_elem? xs 0 ≡ Some sep) read known.element-value.is in
+  let low : length known.args.self.new ≡ 32 = ap length kept_is ∙ dealt-left h K W same ∙ grind (lengths, long, half) in
+  let high : length known.borrow-deref_mut.new ≡ 32 = ap length split_off ∙ dealt-right h K W same ∙ grind (lengths, long, half) in
+  (subst⁻¹ (λ l. Below sep (keys_of l)) kept_is (dealt-below h K W same sep asc first),
+   subst⁻¹ (λ l. AtLeast sep (keys_of l)) split_off (dealt-above h K W same sep asc first),
+   subst⁻¹ (λ l. Leads sep (keys_of l)) split_off (dealt-leads h K W same sep asc first), low, high)

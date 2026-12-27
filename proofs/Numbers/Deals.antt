@@ -1,0 +1,95 @@
+-- What dealing a leaf's entries out over two leaves gives: the entries in order, and a separator between the two.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, Some, [], drop, length, refl, take, ℕ, ◌++◌, ◌≡◌, ◌<◌, ◌∷◌
+from native.List use get_elem?, lengths, take-append-drop
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop
+from Rattle.bplustree.specs.Numbers use
+    AllCoherent, AllFull, Ascending, AtLeast, Below, Even, Fenced, Full, Leads, Narrower, Near, Node, Over, Under,
+    branch_node, glue, keys_of, leaf_node, zip
+from Rattle.bplustree.crate.proofs.CoherenceK use allcoherent-append
+from Rattle.bplustree.crate.proofs.Fill use counts-laws, near-two
+from Rattle.bplustree.crate.proofs.Keys use nat_laws
+from Rattle.bplustree.crate.proofs.Numbers.Branch use
+    allfull-append, ascending-below-at, even-append, fenced-join, fenced-raise, full-allfull, keys-zip, over-branch,
+    under-branch
+from Rattle.bplustree.crate.proofs.Numbers.Entries use zip-append, zip-length
+from Rattle.bplustree.crate.proofs.Numbers.Ranges use atleast-from
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use ascending-drop, starts-at
+
+leads-at : (s : ℕ) (xs : List ℕ) → get_elem? xs 0 ≡ Some s → Leads s xs
+leads-at s [] at = absurd (grind only at)
+leads-at s (x ∷ xs) at = grind only at
+
+mod _ {V : Type 0} (to : ℕ) (ks : List ℕ) (vs : List V) (same : length ks ≡ length vs) where
+  left : length (take to ks) ≡ length (take to vs)
+  left = grind (lengths, same)
+
+  right : length (drop to ks) ≡ length (drop to vs)
+  right = grind (lengths, same)
+
+  pub dealt-whole : zip (take to ks) (take to vs) ++ zip (drop to ks) (drop to vs) ≡ zip ks vs
+  dealt-whole =
+      sym (zip-append (take to ks) (take to vs) (drop to ks) (drop to vs) left)
+      ∙ grind (take-append-drop to ks, take-append-drop to vs)
+
+  pub dealt-left : length (zip (take to ks) (take to vs)) ≡ length (take to ks)
+  dealt-left = zip-length (take to ks) (take to vs) left
+
+  pub dealt-right : length (zip (drop to ks) (drop to vs)) ≡ length (drop to ks)
+  dealt-right = zip-length (drop to ks) (drop to vs) right
+
+  -- The first key of the right leaf goes between them.
+  mod _ (s : ℕ) (asc : Ascending ks) (first : get_elem? (drop to ks) 0 ≡ Some s) where
+    found : get_elem? ks to ≡ Some s
+    found = grind (at_drop ks to, first)
+
+    pub dealt-below : Below s (keys_of (zip (take to ks) (take to vs)))
+    dealt-below = subst⁻¹ (Below s) (keys-zip (take to ks) (take to vs) left) (ascending-below-at to s ks asc found)
+
+    pub dealt-above : AtLeast s (keys_of (zip (drop to ks) (drop to vs)))
+    dealt-above = subst⁻¹ (AtLeast s) (keys-zip (drop to ks) (drop to vs) right)
+        (atleast-from s (drop to ks) (ascending-drop to ks asc) (starts-at s to s ks found omega))
+
+    pub dealt-leads : Leads s (keys_of (zip (drop to ks) (drop to vs)))
+    dealt-leads = subst⁻¹ (Leads s) (keys-zip (drop to ks) (drop to vs) right) (leads-at s (drop to ks) first)
+
+mod _ {V : Type 0} where
+  -- A leaf with no entries has no keys and no values.
+  pub no-entries : (ks : List ℕ) (vs : List V) → length ks ≡ length vs → zip ks vs ≡ [] → (ks ≡ []) × (vs ≡ [])
+  no-entries [] [] _ _ = (refl, refl)
+  no-entries [] (_ ∷ _) same _ = absurd (omega only same)
+  no-entries (_ ∷ _) [] same _ = absurd (omega only same)
+  no-entries (_ ∷ _) (_ ∷ _) _ none = absurd (grind only none)
+
+  -- Two leaves with the same entries have the same keys.
+  pub same-keys : (ks js : List ℕ) (vs ws : List V) → length ks ≡ length vs → length js ≡ length ws → zip ks vs ≡ zip js ws → ks ≡ js
+  same-keys ks js vs ws a b same = sym (keys-zip ks vs a) ∙ ap keys_of same ∙ keys-zip js ws b
+
+  -- One leaf in place of two neighbours fits any fences that held them.
+  pub leaf-merged : (sep : ℕ) (l r : List (ℕ × V)) → Narrower (glue (leaf_node l) sep (leaf_node r)) (leaf_node (l ++ r))
+  leaf-merged sep l r = (λ b o. (o.0, tt), λ s u. (u.0, tt))
+
+  -- What a branch's invariant says, but for its size.
+  abbrev Sound : List ℕ → List (Node V) → Type 0
+  Sound ss cs = Fenced 0 ss cs × Even cs × Full cs × AllCoherent cs
+
+  -- Two neighbouring branches' separators and children, side by side.
+  pub glued : (sep : ℕ) (s1 : List ℕ) (c1 : List (Node V)) (s2 : List ℕ) (c2 : List (Node V)) → Sound s1 c1 → Sound s2 c2
+      → Under sep (branch_node s1 c1) → Over sep (branch_node s2 c2)
+      → (branch_node s2 c2).height ≡ (branch_node s1 c1).height → Near (branch_node s1 c1) → Near (branch_node s2 c2)
+      → Fenced 0 (s1 ++ sep ∷ s2) (c1 ++ c2) × Even (c1 ++ c2) × AllFull (c1 ++ c2) × AllCoherent (c1 ++ c2)
+  glued sep s1 c1 s2 c2 a b under over same near1 near2 =
+    let u = under-branch sep s1 c1 under in
+    let o = over-branch sep s2 c2 over in
+    (fenced-join 0 sep s1 c1 s2 c2 a.0 omega u.0 u.1 (fenced-raise 0 sep s2 c2 b.0 o.0 o.1),
+     even-append c1 c2 a.1 b.1 (omega only same),
+     allfull-append c1 c2 (full-allfull c1 a.2 (near-two nat_laws counts-laws 0 s1 c1 a.0 near1))
+       (full-allfull c2 b.2 (near-two nat_laws counts-laws 0 s2 c2 b.0 near2)),
+     allcoherent-append c1 c2 a.3 b.3)
+
+pub get-some : (i : ℕ) (xs : List ℕ) → i < length xs → (x : ℕ) × (get_elem? xs i ≡ Some x)
+get-some _ [] below = absurd (omega only below)
+get-some zero (x ∷ _) _ = (x, refl)
+get-some (suc i) (_ ∷ xs) below = get-some i xs (omega only below)

@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Slots ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, max, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, ℕ, ◌≡◌, ◌∷◌
+from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, number, pair
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+from std.List use map
+from std.Path use ap
+from native.List use get_elem?, length-map
+from Rattle.bplustree.crate.given use
+    row-Row-is_parametric-goal, row-impl-Drop-for-Row-T-drop-given, slots-lower-given, slots-raise-given
+from Rattle.bplustree.specs.Row use IsFullTo, Lowered, Raised, Same
+
+-- The first chunk after `i` may have been written over: it's kept aside.
+abbrev pub slots-raise {𝓁} : (generics : _) → slots-raise-given {𝓁, _} generics
+slots-raise _ = record {
+  loop-place = λ it.
+    it.place ≤ length it.args.slots.old
+    × Same it.args.slots.old it.slots.old 0 it.args.i
+    × ((k : ℕ) → it.args.i + 16 ≤ k → k + 1 < it.place → get_elem? it.slots.old k ≡ get_elem? it.args.slots.old k)
+    × Raised it.args.slots.old it.slots.old (max (it.args.i + 17) it.place) (length it.args.slots.old);
+}
+
+abbrev pub slots-lower {𝓁} : (generics : _) → slots-lower-given {𝓁, _} generics
+slots-lower _ = record {
+  loop-place = λ it.
+    (it.place % 16 ≡ it.end % 16)
+    × Same it.args.slots.old it.slots.old 0 it.args.i
+    × Lowered it.args.slots.old it.slots.old (it.args.i + 16) it.place
+    × ((k : ℕ) → it.args.i + 16 < k → it.place < k → get_elem? it.slots.old k ≡ get_elem? it.args.slots.old k);
+}
+
+abbrev pub row-impl-Drop-for-Row-T-drop {𝓁} : (generics : _) → row-impl-Drop-for-Row-T-drop-given {𝓁, _} generics
+row-impl-Drop-for-Row-T-drop _ = record {
+  loop-self = λ it. (length it.fields_of-self.slots ≡ 64) × IsFullTo it.fields_of-self.slots it.fields_of-self.len;
+}
+
+-- The invariant says nothing about the items themselves.
+emptied : {A B C : Type 0} (f : A → Option B) (g : A → Option C) → ((a : A) → f a ≡ None → g a ≡ None)
+    → (list : List A) (i : ℕ) → get_elem? (map f list) i ≡ Some None → get_elem? (map g list) i ≡ Some None
+emptied _ _ _ [] _ found = absurd (grind only found)
+emptied _ _ both (a ∷ _) zero found = ap Some (both a (grind only found))
+emptied f g both (_ ∷ rest) (suc i) found = emptied f g both rest i found
+
+vacant-alike : {A B : Type 0} (f : Ends → Model → A) (g : Ends → Model → B) (ends : Ends) (m : Model)
+    → decode f ends m ≡ None → decode g ends m ≡ None
+vacant-alike _ _ _ (number _) _ = refl
+vacant-alike _ _ _ (pair _ _) full = absurd (grind only full)
+
+pub row-Row-is_parametric {𝓁} : row-Row-is_parametric-goal {𝓁}
+row-Row-is_parametric _ T ends read _ =
+  let value = at_any_ends {𝓁} read in
+  let model = at_any_ends {𝓁} (read_code {𝓁}) in
+  (λ it. record { lower = record { full = (grind (it.lower.full.0, length-map),
+      λ i from below empty. it.lower.full.1 i from below (emptied _ _ (vacant-alike value model ends) _ i empty)) } },
+    λ it. record { lower = record { full = (grind (it.lower.full.0, length-map),
+      λ i from below empty. it.lower.full.1 i from below (emptied _ _ (vacant-alike model value ends) _ i empty)) } })

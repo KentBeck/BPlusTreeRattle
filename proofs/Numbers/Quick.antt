@@ -21,15 +21,11 @@ from Rattle.bplustree.crate.proofs.Numbers.Branch use
     fenced-put, fenced-rising, fenced-set, fenced-without, find-some-length, full-set, grown-swap, shrunk-swap, stays-at,
     stays-put, stays-without
 from Rattle.bplustree.crate.needs use
-    numbers-impl-Branch-V-quick_insert-look-j-requires-goal,
-    numbers-impl-Branch-V-quick_insert-in_bounds-value-goal,
     numbers-impl-Branch-V-quick_insert-invariant_of-self-goal,
     numbers-impl-Branch-V-quick_insert-returns-clause-stays-goal,
     numbers-impl-Branch-V-quick_insert-returns-clause-coherent-goal,
     numbers-impl-Branch-V-quick_insert-returns-clause-done-goal,
     numbers-impl-Node-V-quick_insert-returns-clause-stays-goal,
-    numbers-impl-Branch-V-quick_remove-look-j-requires-goal,
-    numbers-impl-Branch-V-quick_remove-in_bounds-value-goal,
     numbers-impl-Branch-V-quick_remove-invariant_of-self-goal,
     numbers-impl-Branch-V-quick_remove-returns-clause-stays-goal,
     numbers-impl-Branch-V-quick_remove-returns-clause-coherent-goal,
@@ -56,15 +52,7 @@ entries-same : {V : Type 0} (cs : List (Node V)) (j : ℕ) (c x : Node V) → ge
 entries-same cs j c x found same =
   grind (entries-set cs j x (at_bound cs j found), entries-at cs j c found, same)
 
-pub numbers-impl-Branch-V-quick_insert-look-j-requires {𝓁} : numbers-impl-Branch-V-quick_insert-look-j-requires-goal {𝓁}
-numbers-impl-Branch-V-quick_insert-look-j-requires _ known =
-  fenced-rising 0 known.fields_of-self.seps known.fields_of-self.children known.invariant_of-self.fenced
 
-pub numbers-impl-Branch-V-quick_insert-in_bounds-value {𝓁} : numbers-impl-Branch-V-quick_insert-in_bounds-value-goal {𝓁}
-numbers-impl-Branch-V-quick_insert-in_bounds-value _ known =
-  let it = known.fields_of-self in
-  grind (known.look-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-self.fenced,
-    known.deref_mut.ensures.before)
 
 pub numbers-impl-Branch-V-quick_insert-invariant_of-self {𝓁} : numbers-impl-Branch-V-quick_insert-invariant_of-self-goal {𝓁}
 numbers-impl-Branch-V-quick_insert-invariant_of-self _ known =
@@ -72,20 +60,21 @@ numbers-impl-Branch-V-quick_insert-invariant_of-self _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_insert.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_insert.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   record {
     fenced = subst⁻¹ (Fenced 0 S) children1 (fenced-set 0 key S cs j c x inv.fenced route omega found ens.stays);
     even = subst⁻¹ Even children1 (even-set cs j c x inv.even found ens.tall).0;
     full = subst⁻¹ Full children1 (stout-full cs j c x inv.full found ens.fills);
     coherent = subst⁻¹ AllCoherent children1 (allcoherent-set cs j x inv.coherent ens.coherent);
+    room = grind (lengths, children1, inv.room);
   }
 
 pub numbers-impl-Branch-V-quick_insert-returns-clause-stays {𝓁} : numbers-impl-Branch-V-quick_insert-returns-clause-stays-goal {𝓁}
@@ -94,15 +83,15 @@ numbers-impl-Branch-V-quick_insert-returns-clause-stays _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_insert.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_insert.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   stays-at key it.is (known.end-self ∙ ap (branch_node S) children1)
     (branch-stays-set key S cs j c x found ens.stays)
 
@@ -112,17 +101,17 @@ numbers-impl-Branch-V-quick_insert-returns-clause-coherent _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_insert.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_insert.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   subst⁻¹ Coherent known.end-self
-    (coherent-branch nat_laws counts S known.borrow-deref_mut.new
+    (coherent-branch nat_laws counts S known.borrow-at_mut.new
       (subst⁻¹ AllCoherent children1 (allcoherent-set cs j x inv.coherent ens.coherent)))
 
 pub numbers-impl-Branch-V-quick_insert-returns-clause-done {𝓁} : numbers-impl-Branch-V-quick_insert-returns-clause-done-goal {𝓁}
@@ -131,15 +120,15 @@ numbers-impl-Branch-V-quick_insert-returns-clause-done _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_insert.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_insert.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   let old : known.args.self.old.all ≡ entries_of cs = ap (λ n. n.all) it.is in
   let new : known.args.self.new.all ≡ entries_of (set cs j x) = ap (λ n. n.all) known.end-self ∙ ap entries_of children1 in
   either
@@ -168,18 +157,11 @@ numbers-impl-Node-V-quick_insert-returns-clause-stays _ known =
         let new : known.args.self.new ≡ leaf_node (put key known.args.value l) =
               grind (known.end-self, way.self-is, way.insert.ensures.puts) in
         stays-at key way.in-Leaf.is new (stays-put key known.args.value l)
-    | inr way ↦ stays-at key way.in-Branch.is (known.end-self ∙ way.self-is) way.quick_insert.ensures.stays
+    | inr way ↦
+        stays-at key (way.in-Branch.is ∙ sym way.deref_mut-branch.ensures.value)
+          (known.end-self ∙ way.self-is ∙ way.deref_mut-branch.ensures.unnamed-2) way.quick_insert.ensures.stays
   ]
 
-pub numbers-impl-Branch-V-quick_remove-look-j-requires {𝓁} : numbers-impl-Branch-V-quick_remove-look-j-requires-goal {𝓁}
-numbers-impl-Branch-V-quick_remove-look-j-requires _ known =
-  fenced-rising 0 known.fields_of-self.seps known.fields_of-self.children known.invariant_of-self.fenced
-
-pub numbers-impl-Branch-V-quick_remove-in_bounds-value {𝓁} : numbers-impl-Branch-V-quick_remove-in_bounds-value-goal {𝓁}
-numbers-impl-Branch-V-quick_remove-in_bounds-value _ known =
-  let it = known.fields_of-self in
-  grind (known.look-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-self.fenced,
-    known.deref_mut.ensures.before)
 
 pub numbers-impl-Branch-V-quick_remove-invariant_of-self {𝓁} : numbers-impl-Branch-V-quick_remove-invariant_of-self-goal {𝓁}
 numbers-impl-Branch-V-quick_remove-invariant_of-self _ known =
@@ -187,20 +169,21 @@ numbers-impl-Branch-V-quick_remove-invariant_of-self _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_remove.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_remove.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   record {
     fenced = subst⁻¹ (Fenced 0 S) children1 (fenced-set 0 key S cs j c x inv.fenced route omega found ens.stays);
     even = subst⁻¹ Even children1 (even-set cs j c x inv.even found ens.tall).0;
     full = subst⁻¹ Full children1 (stout-full cs j c x inv.full found ens.fills);
     coherent = subst⁻¹ AllCoherent children1 (allcoherent-set cs j x inv.coherent ens.coherent);
+    room = grind (lengths, children1, inv.room);
   }
 
 pub numbers-impl-Branch-V-quick_remove-returns-clause-stays {𝓁} : numbers-impl-Branch-V-quick_remove-returns-clause-stays-goal {𝓁}
@@ -209,15 +192,15 @@ numbers-impl-Branch-V-quick_remove-returns-clause-stays _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_remove.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_remove.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   stays-at key it.is (known.end-self ∙ ap (branch_node S) children1)
     (branch-stays-set key S cs j c x found ens.stays)
 
@@ -227,17 +210,17 @@ numbers-impl-Branch-V-quick_remove-returns-clause-coherent _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_remove.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_remove.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   subst⁻¹ Coherent known.end-self
-    (coherent-branch nat_laws counts S known.borrow-deref_mut.new
+    (coherent-branch nat_laws counts S known.borrow-at_mut.new
       (subst⁻¹ AllCoherent children1 (allcoherent-set cs j x inv.coherent ens.coherent)))
 
 pub numbers-impl-Branch-V-quick_remove-returns-clause-done {𝓁} : numbers-impl-Branch-V-quick_remove-returns-clause-done-goal {𝓁}
@@ -246,15 +229,15 @@ numbers-impl-Branch-V-quick_remove-returns-clause-done _ known =
   let S = it.seps in
   let cs = it.children in
   let key = known.args.key in
-  let j = known.look-j.result in
-  let route = known.look-j.ensures.value in
+  let j = known.route-j.result in
+  let route = known.route-j.ensures.value in
   let inv = known.invariant_of-self in
-  let c = known.element-value.value in
-  let x = known.borrow-quick_remove.new in
+  let c = known.at_mut.result.old in
+  let x = known.at_mut.result.new in
   let ens = known.quick_remove.ensures in
-  let found : get_elem? cs j ≡ Some c = grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let children1 : known.borrow-deref_mut.new ≡ set cs j x =
-        grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
+  let found : get_elem? cs j ≡ Some c = grind (known.at_mut.ensures.before) in
+  let children1 : known.borrow-at_mut.new ≡ set cs j x =
+        grind (known.at_mut.ensures.after) in
   let old : known.args.self.old.all ≡ entries_of cs = ap (λ n. n.all) it.is in
   let new : known.args.self.new.all ≡ entries_of (set cs j x) = ap (λ n. n.all) known.end-self ∙ ap entries_of children1 in
   either
@@ -283,5 +266,7 @@ numbers-impl-Node-V-quick_remove-returns-clause-stays _ known =
         let new : known.args.self.new ≡ leaf_node (without key l) =
               grind (known.end-self, way.self-is, way.remove.ensures.takes) in
         stays-at key way.in-Leaf.is new (stays-without key l)
-    | inr way ↦ stays-at key way.in-Branch.is (known.end-self ∙ way.self-is) way.quick_remove.ensures.stays
+    | inr way ↦
+        stays-at key (way.in-Branch.is ∙ sym way.deref_mut-branch.ensures.value)
+          (known.end-self ∙ way.self-is ∙ way.deref_mut-branch.ensures.unnamed-2) way.quick_remove.ensures.stays
   ]

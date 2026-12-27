@@ -643,13 +643,13 @@ mod _ {V : Type 0} where
   pub allfull-drop : (n : ℕ) (cs : List (Node V)) → AllFull cs → AllFull (drop n cs)
   allfull-drop = G.allfull-drop nat_laws counts
 
-  pub allfull-at : (cs : List (Node V)) (i : ℕ) (c : (Node V)) → AllFull cs → get_elem? cs i ≡ Some c → 32 ≤ c.fill
+  pub allfull-at : (cs : List (Node V)) (i : ℕ) (c : (Node V)) → AllFull cs → get_elem? cs i ≡ Some c → 16 ≤ c.fill
   allfull-at = G.allfull-at nat_laws counts
 
   pub fill-at : (cs : List (Node V)) (i : ℕ) (c : (Node V)) → get_elem? cs i ≡ Some c → fill_at cs i ≡ c.fill
   fill-at = G.fill-at nat_laws counts
 
-  pub allfull-set : (cs : List (Node V)) (j : ℕ) (x : (Node V)) → AllFull cs → 32 ≤ x.fill → AllFull (set cs j x)
+  pub allfull-set : (cs : List (Node V)) (j : ℕ) (x : (Node V)) → AllFull cs → 16 ≤ x.fill → AllFull (set cs j x)
   allfull-set = G.allfull-set nat_laws counts
 
   -- A child that got no smaller keeps its branch full.
@@ -657,17 +657,17 @@ mod _ {V : Type 0} where
       → Full (set cs j x)
   full-set = G.full-set nat_laws counts
 
-  pub allfull-set-any : (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → Full cs → get_elem? cs j ≡ Some c → 32 ≤ x.fill
+  pub allfull-set-any : (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → Full cs → get_elem? cs j ≡ Some c → 16 ≤ x.fill
       → AllFull (set cs j x)
   allfull-set-any = G.allfull-set-any nat_laws counts
 
   -- A child that split into two full halves keeps its branch full.
-  pub full-split : (cs : List (Node V)) (j : ℕ) (c x r : (Node V)) → Full cs → get_elem? cs j ≡ Some c → 32 ≤ x.fill
-      → 32 ≤ r.fill → Full (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
+  pub full-split : (cs : List (Node V)) (j : ℕ) (c x r : (Node V)) → Full cs → get_elem? cs j ≡ Some c → 16 ≤ x.fill
+      → 16 ≤ r.fill → Full (take (suc j) (set cs j x) ++ r ∷ drop (suc j) (set cs j x))
   full-split = G.full-split nat_laws counts
 
   pub short-set : (cs : List (Node V)) (j : ℕ) (c x : (Node V)) → AllFull cs → get_elem? cs j ≡ Some c → c.fill ≤ x.fill + 1
-      → AllFull (take j (set cs j x)) × AllFull (drop (suc j) (set cs j x)) × (32 ≤ fill_at (set cs j x) j + 1)
+      → AllFull (take j (set cs j x)) × AllFull (drop (suc j) (set cs j x)) × (16 ≤ fill_at (set cs j x) j + 1)
   short-set = G.short-set nat_laws counts
 
   pub set-one : (d x : (Node V)) (j : ℕ) → length (set (d ∷ []) j x) ≡ 1
@@ -678,17 +678,17 @@ mod _ {V : Type 0} where
       → Short j (set cs j x)
   short-of = G.short-of nat_laws counts
 
-  pub full-around : (cs : List (Node V)) (j : ℕ) → AllFull (take j cs) → AllFull (drop (suc j) cs) → 32 ≤ fill_at cs j
+  pub full-around : (cs : List (Node V)) (j : ℕ) → AllFull (take j cs) → AllFull (drop (suc j) cs) → 16 ≤ fill_at cs j
       → AllFull cs
   full-around = G.full-around nat_laws counts
 
-  pub short-full : (cs : List (Node V)) (j : ℕ) → Short j cs → 32 ≤ fill_at cs j → Full cs
+  pub short-full : (cs : List (Node V)) (j : ℕ) → Short j cs → 16 ≤ fill_at cs j → Full cs
   short-full = G.short-full nat_laws counts
 
-  pub allfull-drop-head : (n : ℕ) (cs : List (Node V)) → AllFull (drop n cs) → n < length cs → 32 ≤ fill_at cs n
+  pub allfull-drop-head : (n : ℕ) (cs : List (Node V)) → AllFull (drop n cs) → n < length cs → 16 ≤ fill_at cs n
   allfull-drop-head = G.allfull-drop-head nat_laws counts
 
-  pub allfull-take-last : (n : ℕ) (cs : List (Node V)) → AllFull (take (suc n) cs) → n < length cs → 32 ≤ fill_at cs n
+  pub allfull-take-last : (n : ℕ) (cs : List (Node V)) → AllFull (take (suc n) cs) → n < length cs → 16 ≤ fill_at cs n
   allfull-take-last = G.allfull-take-last nat_laws counts
 
   pub allfull-take-less : (n : ℕ) (cs : List (Node V)) → AllFull (take (suc n) cs) → AllFull (take n cs)
@@ -705,9 +705,9 @@ mod _ {V : Type 0} where
   pub pair-left : (cs : List (Node V)) (k : ℕ) → Short (suc k) cs → suc k < length cs → Pair k cs
   pair-left = G.pair-left nat_laws counts
 
-  pub full-merge : (Q D : List (Node V)) (m : (Node V)) → AllFull Q → AllFull D → 32 ≤ m.fill → Full (Q ++ m ∷ D)
+  pub full-merge : (Q D : List (Node V)) (m : (Node V)) → AllFull Q → AllFull D → 16 ≤ m.fill → Full (Q ++ m ∷ D)
   full-merge = G.full-merge nat_laws counts
 
-  pub full-merge-split : (Q D : List (Node V)) (m u : (Node V)) → AllFull Q → AllFull D → 32 ≤ m.fill → 32 ≤ u.fill
+  pub full-merge-split : (Q D : List (Node V)) (m u : (Node V)) → AllFull Q → AllFull D → 16 ≤ m.fill → 16 ≤ u.fill
       → Full (Q ++ m ∷ u ∷ D)
   full-merge-split = G.full-merge-split nat_laws counts

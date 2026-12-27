@@ -1,0 +1,111 @@
+-- A row of numbers, padded with the largest: what finding a place among all of them says of the list.
+
+from RattleGenerated.Prelude use ThisTarget
+mod KeyRows ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌-◌, ◌<◌, ◌^◌
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, get_elem?-eq-none, length-append, length-replicate, length-set, lengths, replicate, set
+from std.Path use ap, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set_other, at_set_same, at_take, has_some, same_elements, same_or_not
+from Rattle.core.specs.Lemmas.Unsafe.Holes use filled_at
+from Rattle.core.specs.Unsafe.Slot use AreFull, filled
+from Rattle.bplustree.specs.Numbers use AtLeast, AtMost, Rising, RoutesTo, StartsAbove
+from Rattle.bplustree.specs.Row use IsFullTo, IsPadded, items
+from Rattle.bplustree.crate.proofs.Slots use below-or-not, items-at, items-length
+
+abbrev pub largest : ℕ
+largest = 18446744073709551615
+
+at-replicate : (n k x : ℕ) → k < n → get_elem? (replicate n x) k ≡ Some x
+unfolding replicate
+at-replicate zero _ _ below = absurd (omega only below)
+at-replicate (suc _) zero _ _ = refl
+at-replicate (suc n) (suc k) x below = at-replicate n k x (omega only below)
+
+pub are-full : (slots : List (Option ℕ)) (len : ℕ) → IsFullTo slots len → IsPadded slots len → AreFull slots
+are-full slots len full padded i empty = elim (below-or-not i len) [
+  | inl below ↦ full.1 i omega below empty
+  | inr past ↦ absurd (grind only (padded i past (at_bound slots i empty), empty))
+]
+
+-- All the slots are the items, and then the padding.
+pub with-padding : (slots : List (Option ℕ)) (len : ℕ) (all : List ℕ) → IsFullTo slots len → IsPadded slots len
+    → slots ≡ filled all → all ≡ items slots len ++ replicate (length slots - len) largest
+with-padding slots len all full padded is =
+  let ks = items slots len in
+  let pads = replicate (length slots - len) largest in
+  let long = items-length slots len full in
+  let size : length slots ≡ length all = grind only (is, lengths) in
+  let room = length-replicate (length slots - len) largest in
+  same_elements all (ks ++ pads) λ i. elim (below-or-not i len) [
+    | inl below ↦
+        let at = filled_at all i (ap (λ s. get_elem? s i) (sym is) ∙ items-at slots len full i below) in
+        let (x, there) = has_some ks i (omega only (below, long)) in
+        grind only (at.1, at.2, there, at_front ks pads i (omega only (below, long)))
+    | inr past ↦ elim (below-or-not i (length slots)) [
+      | inl inside ↦
+          let at = filled_at all i (ap (λ s. get_elem? s i) (sym is) ∙ padded i past inside) in
+          grind only (at.1, at.2, at_back ks pads i (i - len) (omega only (past, long)),
+            at-replicate (length slots - len) (i - len) largest (omega only (past, inside)))
+      | inr out ↦ grind only (get_elem?-eq-none all {n = i} (omega only (out, size)),
+          get_elem?-eq-none (ks ++ pads) {n = i} (omega only (length-append ks pads, out, long, room, full.0)))
+    ]
+  ]
+
+-- ---- The padding goes after every key.
+
+atleast-pads : (x n : ℕ) → x ≤ largest → AtLeast x (replicate n largest)
+unfolding replicate
+atleast-pads _ zero _ = tt
+atleast-pads x (suc n) most = (most, atleast-pads x n most)
+
+atleast-padded : (x : ℕ) (ks : List ℕ) (n : ℕ) → x ≤ largest → AtLeast x ks → AtLeast x (ks ++ replicate n largest)
+atleast-padded x [] n most _ = atleast-pads x n most
+atleast-padded x (_ ∷ ks) n most least = (least.0, atleast-padded x ks n most least.1)
+
+rising-pads : (n : ℕ) → Rising (replicate n largest)
+unfolding replicate
+rising-pads zero = tt
+rising-pads (suc n) = (atleast-pads largest n omega, rising-pads n)
+
+pub rising-padded : (ks : List ℕ) (n : ℕ) → AtMost largest ks → Rising ks → Rising (ks ++ replicate n largest)
+rising-padded [] n _ _ = rising-pads n
+rising-padded (k ∷ ks) n most rising =
+  (atleast-padded k ks n most.0 rising.0, rising-padded ks n most.1 rising.1)
+
+-- A place among all the slots is a place among the items: the key is less than the padding.
+pub routes-padded : (key : ℕ) (ks : List ℕ) (n i : ℕ) → key < largest → RoutesTo key (ks ++ replicate n largest) i
+    → RoutesTo key ks i
+unfolding replicate
+routes-padded _ [] _ zero _ _ = (omega, tt, tt)
+routes-padded _ [] zero (suc _) _ route = absurd (omega only (route.0))
+routes-padded _ [] (suc _) (suc _) less route = absurd (omega only (less, route.1.0))
+routes-padded _ (_ ∷ _) _ zero _ route = (omega, tt, route.2)
+routes-padded key (_ ∷ ks) n (suc i) less route =
+  let rest = routes-padded key ks n i less (omega only (route.0), route.1.1, route.2) in
+  (omega only (rest.0), (route.1.0, rest.1), rest.2)
+
+pub atmost-largest : (all : List ℕ) (ks pads : List ℕ) → all ≡ ks ++ pads → AtMost largest all → AtMost largest ks
+atmost-largest all [] _ _ _ = tt
+atmost-largest [] (_ ∷ _) _ is _ = absurd (grind only is)
+atmost-largest (a ∷ all) (k ∷ ks) pads is most =
+  (grind only (is, most), atmost-largest all ks pads (grind only is) most.1)
+
+pub routes-last : (key : ℕ) (ks : List ℕ) → key ≡ largest → AtMost largest ks → RoutesTo key ks (length ks)
+routes-last _ [] _ _ = (omega, tt, tt)
+routes-last key (k ∷ ks) is most =
+  let rest = routes-last key ks is most.1 in
+  (omega only (rest.0), (omega only (is, most.0), rest.1), rest.2)
+
+pub each-small : (all : List ℕ) → ((i x : ℕ) → get_elem? all i ≡ Some x → x < 2 ^ 64) → AtMost largest all
+each-small [] _ = tt
+each-small (x ∷ rest) small = (omega only (small 0 x refl), each-small rest λ i. small (suc i))
+
+pub filled-replicate : (n x k : ℕ) → k < n → get_elem? (filled (replicate n x)) k ≡ Some (Some x)
+unfolding replicate
+filled-replicate zero _ _ below = absurd (omega only below)
+filled-replicate (suc _) _ zero _ = refl
+filled-replicate (suc n) x (suc k) below = filled-replicate n x k (omega only below)
