@@ -877,6 +877,7 @@ fn one_more(count: usize) -> usize
 #[cfg(test)]
 mod tests {
     use super::{BPlusTreeMap, MOST_ENTRIES};
+    use core::cell::Cell;
 
     #[test]
     fn empty_has_nothing() {
@@ -1286,6 +1287,50 @@ mod tests {
             assert!(map.is_empty());
             most += 1;
         }
+    }
+
+    // Counts how often it is dropped. The contracts don't speak of drops.
+    struct Counted<'a> {
+        drops: &'a Cell<usize>,
+        // Too large to be shifted a chunk at a time.
+        more: [u64; 3],
+    }
+
+    impl<'a> Drop for Counted<'a> {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get().wrapping_add(1));
+        }
+    }
+
+    #[test]
+    fn each_value_is_dropped_once() {
+        let drops = Cell::new(0);
+        {
+            let mut map: BPlusTreeMap<Counted<'_>> = BPlusTreeMap::new();
+            let mut n: u64 = 0;
+            while n < 5000 {
+                map.insert(n.wrapping_mul(7919) % 5000, Counted { drops: &drops, more: [n, 0, 0] });
+                n += 1;
+            }
+            assert!(drops.get() == 0);
+            n = 0;
+            while n < 1000 {
+                map.insert(n, Counted { drops: &drops, more: [n, 1, 0] });
+                n += 1;
+            }
+            assert!(drops.get() == 1000);
+            n = 0;
+            while n < 4000 {
+                match map.remove(n) {
+                    Some(it) => assert!(it.more[1] == (n < 1000) as u64),
+                    None => assert!(false),
+                }
+                n += 1;
+            }
+            assert!(drops.get() == 5000);
+            assert!(map.len() == 1000);
+        }
+        assert!(drops.get() == 6000);
     }
 
     #[test]
