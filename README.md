@@ -17,6 +17,8 @@ It is ordered as `&[u8]` is. It has `new`, `len`, `is_empty`, `get`, `insert`, `
 
 It is a tree of nodes, each a leaf or a branch. A leaf is one 4 KiB page of bytes that holds its entries in key order, with no pointers in it. A branch keeps its children in order with a separator between each pair. The separators are in one 4 KiB page of bytes too, each cut to the shortest string that tells its two neighbours apart when it is made, and the children are in a `Vec`. A node whose entries or separators no longer fit its page splits in two: its parent takes the new half, and a root that splits gets a new root above it, so the tree grows to any depth. When a node below the root is left with fewer than 1024 bytes of entries or separators, it merges with a neighbour, splitting the result again if it is too full; a root branch left with one child gives way to it, so the tree shrinks too. A removal can also split a branch, when a merge below it swaps a separator for a longer one.
 
+Beside each page is a row of guesses: four bytes of each of its keys, taken after the bytes that the keys share. A search looks there first, side by side in a line or two of memory, and then checks the guess against the keys in the page. No contract relies on a guess, so a wrong one costs time and never a wrong answer. Keys that don't share a beginning, or that differ later than those four bytes, make the guesses less use.
+
 A key and its value may take at most 1014 bytes together. `insert` requires this in its contract, so a caller must prove it, and nothing is checked at run time.
 
 Contracts see the map as the list of its entries, `(key, value)`, in ascending key order:
@@ -24,7 +26,7 @@ Contracts see the map as the list of its entries, `(key, value)`, in ascending k
 - `get(k)` lends the value at `k` in that list, as an `Option<&[u8]>`.
 - `insert(k, v)` copies `k` and `v` in and returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
 - `remove(k)` returns the removed value, leaves exactly the old list without `k`'s entry, and shrinks `len` by one exactly when `k` was there.
-- `range(lo, hi)` is an `Iterator` that lends exactly the entries with `lo ≤ key < hi`, in key order, one at a time, as `(&[u8], &[u8])`; nothing is copied. It goes down to the leaf where `lo` belongs and keeps the path it came down as a stack: for each branch above its leaf, its separators and a slice of the children after the one it went into. When its leaf runs out it pops a level, pushes back the rest of it, and goes down that level's first child to its leftmost leaf. It stops at the first key that isn't below `hi`. Its contract is std's iterator contract: each `next` returns the first entry still in range, and `None` once there are none.
+- `range(lo, hi)` is an `Iterator` that lends exactly the entries with `lo ≤ key < hi`, in key order, one at a time, as `(&[u8], &[u8])`; nothing is copied. It goes down to the leaf where `lo` belongs and keeps the path it came down as a stack: for each branch above its leaf, its separators and a slice of the children after the one it went into. When its leaf runs out it pops a level, pushes back the rest of it, and goes down that level's first child to its leftmost leaf. It compares the last key of each leaf with `hi`: if that is in range, so is the whole leaf, and no other key is compared. Its contract is std's iterator contract: each `next` returns the first entry still in range, and `None` once there are none.
 - `len()` is the list's length, and `is_empty()` says whether it's zero.
 
 Invariants that hold after every operation:
@@ -42,18 +44,26 @@ A node is one block of memory. A leaf has a row of 64 slots for keys and one of 
 
 ## Speed
 
-Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with one million random keys and 8-byte values, in nanoseconds (the best of three runs on a shared machine, so read them as rough):
+Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with random keys and 8-byte values, in nanoseconds (the best of 4 interleaved runs at a million keys and of 15 at 100,000, on a shared machine, so read them as rough):
 
-| | 8-byte keys: this map | `BTreeMap` | 72-byte keys: this map | `BTreeMap` |
+| 1,000,000 keys | 8-byte keys: this map | `BTreeMap` | 72-byte keys: this map | `BTreeMap` |
 |---|---|---|---|---|
-| insert | 485 | 726 | 1454 | 1162 |
-| get | 547 | 973 | 1497 | 1150 |
-| remove | 662 | 885 | 1346 | 1085 |
-| range of 100 | 1137 | 2691 | 4043 | 2789 |
-| range of 10,000 | 95,309 | 127,144 | 384,794 | 82,352 |
-| memory per entry | 32 bytes | 100 bytes | 132 bytes | 214 bytes |
+| insert | 308 | 598 | 670 | 894 |
+| get | 275 | 659 | 541 | 1038 |
+| remove | 394 | 617 | 712 | 975 |
+| range of 100 | 801 | 2006 | 2530 | 2686 |
+| range of 10,000 | 54,259 | 100,394 | 186,794 | 78,354 |
+| memory of the whole process | 46 MB | 107 MB | 143 MB | 213 MB |
 
-The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. With 100,000 keys, `BTreeMap` is level or ahead except on short ranges of short keys. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
+| 100,000 keys | 8-byte keys: this map | `BTreeMap` | 72-byte keys: this map | `BTreeMap` |
+|---|---|---|---|---|
+| insert | 157 | 283 | 323 | 437 |
+| get | 89 | 203 | 209 | 431 |
+| remove | 177 | 223 | 326 | 376 |
+| range of 100 | 412 | 697 | 1156 | 1219 |
+| range of 10,000 | 25,517 | 32,132 | 55,294 | 29,927 |
+
+The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys, where `BTreeMap` takes about half the time. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
 With random `u64` keys and `u64` values, in nanoseconds (medians of 14 interleaved runs, 21 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 

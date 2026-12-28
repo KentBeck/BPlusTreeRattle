@@ -18,7 +18,7 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 - `src/slots.rt`, `src/row.rt`, `src/keys.rt`: the rows that the `u64` map's nodes are made of. `slots` shifts and deals `Slot`s; `Row<T>` is a list of up to 64 items, `Keys` one of `u64`s whose unused slots hold the largest number, with the search. Contracts see both as lists. Specs in `specs/Row.antt`; proofs in `proofs/Slots.antt`, `Rows.antt`, `KeyRows.antt` and `KeysGoals.antt`.
 - `proofs/Numbers/`: the map from `u64` keys. `Lookups`, `Entries`, `Sorted`, `Leaf`, `Ranges`, `Branch` and `Cursor` are the `K` lemmas at `nat_laws`; `Insert`, `Split` (a leaf that splits), `Absorb` (two neighbours made one, or dealt out again), `Quick` and `Goals` answer its goals, with `Shares` and `Deals` on what dealing out a row gives and `Cut` on cutting a cursor's leaf at `hi`; `Shapes` shows that its invariants don't depend on the values' type. `LookupsK` and `LeafK`, on leaves kept as two parallel lists, serve only this map, as do the lemmas named `zip-…` and `…-first`.
 - `proofs/Cells.antt`: what a leaf does to its list of entries.
-- Goal answers, by what they are about: `Nodes`, `Split` (`divide`), `Settle` (`settle` and a branch's `insert` and `remove`), `Merge` and `Scan` for `src/lib.rt`; `LeafPage` for `src/leaf.rt`; `Seps` for `src/seps.rt`; `Page` and `Page*` for `src/page.rt`. `proofs/Lib.antt` only lists the modules and the default tactic.
+- Goal answers, by what they are about: `Nodes`, `Split` (`divide`), `Settle` (`settle` and a branch's `insert` and `remove`), `Merge` and `Scan` for `src/lib.rt`; `LeafPage` for `src/leaf.rt`; `Seps` for `src/seps.rt`; `Page`, `Page*` and `Moves` for `src/page.rt`. `proofs/Lib.antt` only lists the modules and the default tactic.
 - A node's model is a record, not a tree: its entries, the separators below it (`marks`), and how many nodes are below it (`size`, the measure for recursion). Fences bound separators as well as keys, so a separator that moves up from a split still fits between its new neighbors. Keys are strictly below the upper fence; separators may equal it, since the fences may repeat.
 - `divide` proves `Fits`: any fence that held the branch holds its two halves and the separator between them. `narrower-fits` and `stays-fits` chain that with what happened to the children before.
 - When a branch's separators split, its children stay together until `divide`. Until then contracts speak of `specs.seps.whole seps split`: all the separators, as if one page held them.
@@ -133,8 +133,30 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
 
    - Memory per entry at 1M to 2M keys, ours / `BTreeMap`: 8-byte keys 32 / 100 bytes, 72-byte keys 132 / 214.
    - Page size, tried both ways on the proved tree (8 KiB is fully proved with only constants changed: `PAGE`, the first `top`, and 1024, 1020, 1014 and what follows from them doubled). At 1M keys 8 KiB scans 18 to 23% faster, but with 72-byte keys inserts, gets and removes are 13 to 27% slower; memory differs by 1 to 5%. **Kept at 4 KiB.**
-   - Weakest spot: long scans over long keys, over four times `BTreeMap`'s time. `next` compares every key with `hi`. Comparing a leaf's last key once on entering it would avoid that; not tried.
+   - Weakest spot: long scans over long keys, over four times `BTreeMap`'s time. `next` compares every key with `hi`. Comparing a leaf's last key once on entering it avoids that: done in 10g.
    - Tests: ranges between any two bounds, over keys that share 40 bytes and then take every byte value. Mutation checks, all refused: `compare` swapped, `cmp_key` on the wrong key or on the value.
+
+- 10g (done). Speed. Three steps, each proved, with the map's contracts unchanged.
+   - Heads (`src/heads.rt`): beside its bytes a page keeps four bytes of each key, after the first `skip`, which the keys share. A search halves those with no branch, looks at the cell guessed, then its neighbour, and halves the page only if both are wrong. They are outside a page's model, and no contract speaks of them: `pick` keeps any guess within the cells left. One key that doesn't share the prefix makes `skip` shorter for its whole page.
+     - So the proofs accept heads that are wrong; the test `guesses_stay_right` is what guards them. Four such mutations, all caught by it and by nothing else: a head put in the wrong place, one never removed, bytes read backwards, `last` one high.
+   - The cut: `Range` keeps `end`, where its leaf's keys reach `hi`, found by `Leaf::until` from the last key alone when that is in range. `next` compares no keys. The invariant `cut` is `Cut` in `specs/Lib.antt`; its lemmas are in `proofs/Scan.antt`.
+   - Moves: slots, keys and values are copied with `copy_within` and `clone_from_slice`, not in loops. `shift`, `unshift` and `overwrite` still say what happens slot by slot and byte by byte, and `proofs/Moves.antt` shows that one copy does it. The slots need every byte to be below 256, which comes from the bytes' type.
+   - Results, ns, best of 15 interleaved runs at 100,000 keys and of 4 at 1M, before / now / `BTreeMap`:
+
+     | | 8-byte keys, 100,000 | 72-byte keys, shared prefix, 100,000 | 8-byte keys, 1M | 72-byte keys, shared prefix, 1M |
+     |---|---|---|---|---|
+     | insert | 264 / 157 / 283 | 481 / 323 / 437 | 429 / 308 / 598 | 1037 / 670 / 894 |
+     | get | 213 / 89 / 203 | 420 / 209 / 431 | 400 / 275 / 659 | 1164 / 541 / 1038 |
+     | remove | 274 / 177 / 223 | 477 / 326 / 376 | 473 / 394 / 617 | 1093 / 712 / 975 |
+     | range of 100 | 552 / 412 / 697 | 1676 / 1156 / 1219 | 705 / 801 / 2006 | 3227 / 2530 / 2686 |
+     | range of 10,000 | 38,658 / 25,517 / 32,132 | 125,409 / 55,294 / 29,927 | 50,313 / 54,259 / 100,394 | 285,145 / 186,794 / 78,354 |
+
+   - At 1M, ranges over 8-byte keys gained nothing: the wait is for memory, not for comparisons. 80-byte keys that differ first, 100,000: insert 398 / 252 / 306, get 290 / 175 / 342, remove 373 / 286 / 287, range of 100 1118 / 997 / 1056, of 10,000 74,053 / 56,531 / 25,207.
+   - Memory of the whole process at 1M entries, before / now / `BTreeMap`, MB: 41 / 46 / 107 with 8-byte keys, 135 / 143 / 213 with 72-byte ones.
+   - Tried and dropped: reading the next leaf ahead (no steady gain), and giving the heads their room at once.
+   - Weakest spot still: long ranges over long keys, about twice `BTreeMap`'s time. A page keeps each value next to its key, so a scan that wants values pulls the keys through the cache too.
+   - Refused mutations, 12: slots moved one short or to the wrong place; `seek` that keeps a cell it has ruled out or says "not found"; `lower` that doesn't step past a cell; `pick` past the end; `range` and `next` going on past a cut leaf, `next` with no cut or stopping one early; `until` that takes a last key equal to `hi`, or looks at the first key.
+   - The `u64` map's code is untouched. In these builds its sum of 10,000 at 100,000 keys reads 10% slower (5843 and 6489), with the same instructions, starting at another place in a cache line; at 1M it is level. Differences of that size between two builds need this check.
 
 ### Fixed-size nodes, prototyped
 
