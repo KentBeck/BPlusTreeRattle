@@ -164,7 +164,7 @@ mod _ {V : Type 0} where
 pub stop-above : (cap : Option ℕ) (k hi : ℕ) (xs : List ℕ) → BelowCap cap (k ∷ []) → hi ≤ k → Past cap xs → AtLeast hi xs
 stop-above = G.stop-above nat_laws
 
-below-at : (c : ℕ) (ks : List ℕ) (i k : ℕ) → Below c ks → get_elem? ks i ≡ Some k → k < c
+pub below-at : (c : ℕ) (ks : List ℕ) (i k : ℕ) → Below c ks → get_elem? ks i ≡ Some k → k < c
 below-at _ [] _ _ _ at = absurd (grind only at)
 below-at c (x ∷ _) zero k b at = let same : x ≡ k = grind at in subst (λ y. y < c) same b.0
 below-at c (_ ∷ xs) (suc i) k b at = below-at c xs i k b.1 at

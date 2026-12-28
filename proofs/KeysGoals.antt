@@ -4,13 +4,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod KeysGoals ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use min, ◌*◌, ◌-◌, ◌<◌
-from RattleGenerated.Prelude use List, Option, Some, inl, inr, length, ℕ, ◌+◌, ◌++◌, ◌≡◌
-from native.List use get_elem?, length-set, lengths, replicate, set, take-replicate
-from std.Path use ap, subst, subst⁻¹, ◌∙◌
+from RattleGenerated.Prelude use List, Option, Some, inl, inr, length, ℕ, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, length-set, lengths, replicate, set, take-replicate, take_of_length-le
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_set_other, at_set_same, same_or_not
 from Rattle.core.specs.Unsafe.Slot use filled
-from Rattle.bplustree.specs.Numbers use AtMost, BelongsAt, Rising, RoutesTo, atmost_count
+from Rattle.bplustree.specs.Numbers use AtMost, BelongsAt, Rising, RoutesTo, atmost_count, below_count
 from Rattle.bplustree.specs.Row use IsFullTo, IsPadded, items
+from Rattle.bplustree.crate.proofs.Numbers.Cut use belongs-one
 from Rattle.bplustree.crate.proofs.Numbers.Sorted use atmost-count-length, belongs-over, probe-high, probe-low, routes-count
 from Rattle.bplustree.crate.proofs.KeyRows use
     are-full, atmost-largest, each-small, filled-replicate, largest, rising-padded, routes-last, routes-padded, with-padding
@@ -44,6 +45,8 @@ from Rattle.bplustree.crate.needs use
     keys-impl-Keys-share-returns-clause-back-goal,
     keys-impl-Keys-share-returns-clause-front-goal,
     keys-pad-returns-clause-padded-goal,
+    keys-impl-Keys-until-returns-goal,
+    keys-impl-Keys-until-returns-then-all-hi-goal,
     keys-probe-loop-i-init-goal,
     keys-probe-loop-i-preserved-goal,
     keys-probe-loop-k-preserved-goal,
@@ -319,6 +322,33 @@ keys-impl-Keys-place-returns known =
   let ks = known.args.self.now in
   let back : key ≡ (key - 1) + 1 = grind in
   subst⁻¹ (λ k. BelongsAt k ks known.route.result) back (belongs-over (key - 1) known.route.result ks known.route.ensures.value)
+
+pub keys-impl-Keys-until-returns-then-all-hi {𝓁} : keys-impl-Keys-until-returns-then-all-hi-goal {𝓁}
+keys-impl-Keys-until-returns-then-all-hi known =
+  let hi = known.args.hi in
+  let ks = known.args.self.now in
+  let all_is : known.items-all.result.now ≡ ks = known.items-all.ensures.value in
+  let long : known.len-len.result ≡ length ks = grind (known.len-len.ensures.value, all_is) in
+  let every : length ks ≤ below_count hi ks = elim known.after-if-len-eq0-2.branch [
+    | inl way ↦ omega only (long, way.if-len-eq0.is)
+    | inr way ↦
+        let last = known.len-len.result - 1 in
+        let at : get_elem? ks last ≡ Some way.element-all.value =
+              subst (λ xs. get_elem? xs last ≡ Some way.element-all.value) all_is way.element-all.is in
+        let less = way.if-all-hi.is in
+        let past = probe-low (hi - 1) last way.element-all.value ks known.requires at (omega only less) in
+        let route = belongs-over (hi - 1) (atmost_count (hi - 1) ks) ks (routes-count (hi - 1) ks known.requires) in
+        let back : (hi - 1) + 1 ≡ hi = omega only less in
+        let one = belongs-one hi (atmost_count (hi - 1) ks) ks known.requires
+              (subst (λ k. BelongsAt k ks (atmost_count (hi - 1) ks)) back route) in
+        omega only (one, past, long, way.if-len-eq0.is)
+  ] in
+  all_is ∙ sym (take_of_length-le ks every)
+
+pub keys-impl-Keys-until-returns {𝓁} : keys-impl-Keys-until-returns-goal {𝓁}
+keys-impl-Keys-until-returns known =
+  let one = belongs-one known.args.hi known.place.result known.args.self.now known.requires known.place.ensures.value in
+  grind (known.index.ensures.value, known.items-all.ensures.value, one)
 
 pub keys-probe-loop-k-preserved {𝓁} : keys-probe-loop-k-preserved-goal {𝓁}
 keys-probe-loop-k-preserved known =

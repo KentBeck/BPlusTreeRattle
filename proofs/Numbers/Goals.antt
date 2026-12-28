@@ -5,7 +5,7 @@ mod Goals ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌-◌, ◌/◌, suc
 from RattleGenerated.Prelude use
-    List, None, Some, ◌≡◌, ◌≤◌, [], drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≢◌, ◌++◌, refl
+    List, None, Some, ◌≡◌, ◌≤◌, [], drop, inl, inr, length, take, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≢◌, ◌++◌, ◌⊎◌, refl
 from native.List use elements, get_elem?, lengths, set, drop-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
@@ -13,11 +13,11 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_back, at_front, at_set_other, at_set_same, at_take, at_bound, at_drop, take_at
 from Rattle.bplustree.specs.Numbers use
-    BelowCap, Capped, Node, UnderCap, cap_after, cap_of, trail, AtLeast, between, Ascending, Below, zip, keys_of,
+    BelowCap, Capped, Node, UnderCap, cap_after, cap_of, trail, AtLeast, between, Ascending, Below, below_count, zip, keys_of,
     until, AllCoherent, Coherent, Full, Short, Merged, Fits, Narrower, Over, Under, glue, Even, Tall, top, Fenced,
     Splits, Stays, branch_node, entries_of, joined, leaf_node, Leads, put, without
 from Rattle.bplustree.crate.proofs.Numbers.Branch use
-    keys-append, atleast-join, keys-zip, between-below, branch-narrower, branch-over, branch-under, entries-take-drop,
+    ascending-take, keys-append, atleast-join, keys-zip, between-below, branch-narrower, branch-over, branch-under, entries-take-drop,
     fenced-allover, fenced-drop, fenced-left, fenced-lower, fenced-seps, fenced-take, stays-narrower, fenced-rising,
     allfull-full, full-allfull, allfull-take, allfull-drop, fill-at, short-of, full-merge, full-merge-split,
     pair-right, pair-left, short-full, full-one, entries-single, around, set-middle, insert-next, insert-at,
@@ -27,11 +27,14 @@ from Rattle.bplustree.crate.proofs.Numbers.Branch use
     fenced-length, fenced-set, fenced-without, find-some-length, leaf-splits, shrunk-swap, size-at, splits-at,
     stays-at, stays-put, stays-without
 from Rattle.bplustree.crate.proofs.Numbers.Cursor use
-    leaf-stop, belowcap-at, stop-above, trail-past, leaf-next, belowcap-leaf, entries-first, enter-level, rung-length,
+    below-at, leaf-next, belowcap-leaf, entries-first, enter-level, rung-length,
     leaf-start, leaf-done, pop-split, rung-none, capped-unsnoc, around-child, cap-branch-child, cap-child, cap-ok,
     cap-snoc, capped-snoc, rung-drop, trail-snoc
 from Rattle.bplustree.crate.proofs.Numbers.Shares use kept, one-less, passed
+from Rattle.bplustree.crate.proofs.Numbers.Cut use cut, cut-below
 from Rattle.bplustree.crate.needs use
+    numbers-impl-BPlusTreeMap-V-range-until-keys-requires-goal,
+    numbers-impl-Iterator-for-Range-a-V-next-until-keys-requires-goal,
     numbers-impl-BPlusTreeMap-V-range-place-i-requires-goal, numbers-impl-BPlusTreeMap-V-range-invariant_of-result-goal,
     numbers-impl-Branch-V-insert-invariant_of-self-goal,
     numbers-merge_children-overflow_add-right-goal, numbers-merge_children-overflow_add-i-goal, numbers-merge_children-remove-right-requires-goal, numbers-merge_children-insert-requires-goal, numbers-merge_children-insert-in-Some-requires-goal, numbers-insert_below-at_mut-requires-goal, numbers-insert_below-insert-in-Some-requires-goal, numbers-impl-Branch-V-remove-at_mut-requires-goal, numbers-impl-Branch-V-quick_insert-at_mut-requires-goal, numbers-impl-Branch-V-quick_remove-at_mut-requires-goal, numbers-impl-Branch-V-quick_insert-route-j-requires-goal, numbers-impl-Branch-V-quick_remove-route-j-requires-goal, numbers-impl-Node-V-get-route-j-requires-goal,
@@ -39,7 +42,6 @@ from Rattle.bplustree.crate.needs use
     numbers-split_branch-returns-clause-halves-goal,
     numbers-impl-Branch-V-remove-returns-clause-coherent-goal, numbers-split_branch-returns-clause-coherent-goal,
     numbers-merge_children-returns-clause-coherent-goal,
-    numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal,
     numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal,
     numbers-impl-Iterator-for-Range-a-V-next-returns-in-None-goal,
     numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-goal,
@@ -49,7 +51,7 @@ from Rattle.bplustree.crate.needs use
     numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal,
     numbers-impl-BPlusTreeMap-V-range-loop-node-init-goal, numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf-goal,
     numbers-impl-BPlusTreeMap-V-range-route-j-requires-goal,
-    numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires-goal,
+    numbers-impl-BPlusTreeMap-V-range-index-in-Branch-2-requires-goal,
     numbers-impl-BPlusTreeMap-V-range-in_bounds-value-goal,
     numbers-impl-BPlusTreeMap-V-range-loop-node-preserved-goal, numbers-impl-Leaf-V-insert-invariant_of-self-2-goal,
     numbers-impl-Leaf-V-len-returns-goal, numbers-impl-Leaf-V-insert-returns-then-items-key-clause-was-goal,
@@ -86,7 +88,7 @@ from Rattle.bplustree.crate.needs use
     numbers-impl-Branch-V-insert-returns-clause-coherent-goal
 from Rattle.bplustree.crate.proofs.Numbers.Leaf use
     above-from, hit-ascending, hit-put, hit-was, hit-without, miss-ascending, miss-put, miss-was
-from Rattle.bplustree.crate.proofs.Numbers.Sorted use ascending-rising
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use ascending-rising, below-count-length
 from Rattle.bplustree.crate.proofs.Numbers.Entries use find-zip, without-absent, zip-length
 from Rattle.bplustree.specs.Keyed use seps_in, counts
 from Rattle.bplustree.crate.proofs.CoherenceK use
@@ -1362,8 +1364,8 @@ numbers-impl-BPlusTreeMap-V-range-in_bounds-value _ known =
   grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
     known.items-node.ensures.value)
 
-pub numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires {𝓁} : numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires-goal {𝓁}
-numbers-impl-BPlusTreeMap-V-range-index-in-Branch-requires _ known =
+pub numbers-impl-BPlusTreeMap-V-range-index-in-Branch-2-requires {𝓁} : numbers-impl-BPlusTreeMap-V-range-index-in-Branch-2-requires-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-index-in-Branch-2-requires _ known =
   let it = known.fields_of-branch in
   grind (known.route-j.ensures.value.0, fenced-length 0 it.seps it.children known.invariant_of-branch.fenced,
     known.items-in-Branch-2.ensures.value)
@@ -1385,7 +1387,7 @@ numbers-impl-BPlusTreeMap-V-range-loop-node-preserved g known =
   let node_is : known.loop-node.node.now ≡ branch_node seps cs = grind (known.in-Branch.is) in
   let pushed : List ℕ × List (Node g.V.Value) = (drop j seps, drop (suc j) cs) in
   let stack_is : known.borrow-push.new ≡ S ++ pushed ∷ [] =
-        grind (known.push.ensures.value, known.index.ensures.value, known.index-in-Branch.ensures.value,
+        grind (known.push.ensures.value, known.index-in-Branch.ensures.value, known.index-in-Branch-2.ensures.value,
           known.items-in-Branch.ensures.value, known.items-in-Branch-2.ensures.value) in
   let around = around-child 0 lo seps cs j c f route found in
   let cap = cap_of None S in
@@ -1416,36 +1418,33 @@ numbers-impl-BPlusTreeMap-V-range-loop-node-init _ known =
 
 pub numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf {𝓁} : numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf-goal {𝓁}
 numbers-impl-BPlusTreeMap-V-range-returns-in-Leaf _ known =
-  let lo = known.args.lo in
-  let hi = known.args.hi in
   let inv = known.loop-node.invariant in
-  let S = known.loop-node.stack in
+  let hi = known.args.hi in
   let it = known.fields_of-leaf in
-  let start = leaf-start lo hi known.place-i.result it.keys it.values (trail S)
-        known.invariant_of-leaf.same_length known.invariant_of-leaf.ascending known.place-i.ensures.value inv.1 in
-  sym (inv.0 ∙ grind (known.in-Leaf.is, start))
+  let held = known.invariant_of-leaf in
+  let S = known.loop-node.stack in
+  let T = known.if-len-len.stack in
+  let c = below_count hi it.keys in
+  let node_is : known.loop-node.node.now ≡ leaf_node (zip it.keys it.values) = grind (known.in-Leaf.is, it.is) in
+  let under = subst (BelowCap (cap_of None S)) (keys-zip it.keys it.values held.same_length)
+        (belowcap-leaf (cap_of None S) (zip it.keys it.values) (subst (UnderCap (cap_of None S)) node_is inv.3)) in
+  let keys_is : known.until-keys.result.now ≡ take c it.keys = known.until-keys.ensures.value in
+  let short : length (take c it.keys) ≡ c = grind (lengths, below-count-length hi it.keys) in
+  let len_is : known.len-in-Leaf-2.result ≡ c = known.len-in-Leaf-2.ensures.value ∙ ap length keys_is ∙ short in
+  let values_is : known.index.result.now ≡ take c it.values = grind (known.index.ensures.value, known.items.ensures.value, len_is) in
+  let way : ((c < length it.keys) × (T ≡ [])) ⊎ ((length it.keys ≤ c) × (T ≡ S)) = elim known.if-len-len.branch [
+        | inl way ↦ inl (omega only (way.if-len-len.is, known.len.ensures.value, ap length keys_is, short, known.len-in-Leaf.ensures.value),
+            way.stack-is ∙ way.clear.ensures.empties)
+        | inr way ↦ inr (omega only (way.if-len-len.is, known.len.ensures.value, ap length keys_is, short, known.len-in-Leaf.ensures.value),
+            way.stack-is)
+      ] in
+  let done = cut hi it.keys it.values held.same_length held.ascending known.place-i.result S T inv.2 under way in
+  let start = leaf-start known.args.lo hi known.place-i.result it.keys it.values (trail S)
+        held.same_length held.ascending known.place-i.ensures.value inv.1 in
+  sym (inv.0 ∙ ap (λ l. between known.args.lo hi (l ++ trail S)) (ap (λ n. n.all) node_is) ∙ start ∙ done.0
+    ∙ grind (keys_is, values_is))
 
 -- ---- The cursor's next entry
-
-pub numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi-goal {𝓁}
-numbers-impl-Iterator-for-Range-a-V-next-returns-then-key-hi _ known =
-  let inv = known.loop-i.invariant in
-  let S = known.loop-i.self-stack in
-  let ks = known.loop-i.self-keys.now in
-  let vs = known.loop-i.self-values.now in
-  let same = inv.4 in
-  let i = known.loop-i.self-i in
-  let hi = known.fields_of-self.hi in
-  let k = known.element-self-keys.value in
-  let at_k : get_elem? ks i ≡ Some k = grind (known.element-self-keys.is) in
-  let le : hi ≤ k = grind (known.if-key-hi.is) in
-  let bc = belowcap-at (cap_of None S) ks i k inv.3 at_k in
-  let above = stop-above (cap_of None S) k hi (keys_of (trail S)) bc le (trail-past None S inv.2) in
-  let stop = leaf-stop hi i k ks vs (trail S) inv.5 at_k le above in
-  let done = leaf-done (length ks) ks vs same (omega) in
-  let now_is : until hi (drop i (zip ks vs) ++ trail S) ≡ [] = grind (stop) in
-  record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ now_is,
-    known.end-self ∙ grind (known.clear.ensures.empties, known.len-i.ensures.value, done)) }
 
 pub numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len-goal {𝓁}
 numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len _ known =
@@ -1458,7 +1457,7 @@ numbers-impl-Iterator-for-Range-a-V-next-returns-then-i-len _ known =
   let v = known.element-self-values.value in
   let step = leaf-next hi i k v ks vs (trail known.loop-i.self-stack)
         (grind (known.element-self-keys.is)) (grind (known.element-self-values.is))
-        (grind (known.if-key-hi.is)) in
+        (below-at hi ks i k inv.6 (grind (known.element-self-keys.is))) in
   let leaf = (zip ks vs) in
   let S = known.loop-i.self-stack in
   let now_is : until hi (drop i leaf ++ trail S) ≡ (k, v) ∷ until hi (drop (i + 1) leaf ++ trail S) =
@@ -1494,7 +1493,7 @@ numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved _ known =
   let trail_same : trail S ≡ trail S2 = ap trail split ∙ trail-snoc S2 r ∙ ap (λ k. entries_of k ++ trail S2) empty in
   let cap_same : cap_of None S ≡ cap_of None S2 = ap (cap_of None) split ∙ cap-snoc None S2 r ∙ ap (cap_after (cap_of None S2)) no_seps in
   (grind (inv.0, trail_same), inv.1, un.0, subst (λ c. BelowCap c known.loop-i.self-keys.now) cap_same inv.3,
-   inv.4, inv.5)
+   inv.4, inv.5, inv.6)
 
 pub numbers-impl-Iterator-for-Range-a-V-next-index-requires {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-index-requires-goal {𝓁}
 numbers-impl-Iterator-for-Range-a-V-next-index-requires _ known =
@@ -1549,7 +1548,7 @@ numbers-impl-Iterator-for-Range-a-V-next-loop-node-preserved g known =
   let pushed : List ℕ × List (Node g.V.Value) = (seps, drop 1 cs) in
   let stack_is : known.borrow-push-in-Branch.new ≡ S ++ pushed ∷ [] =
         grind (known.push-in-Branch.ensures.value, known.index-in-Branch.ensures.value,
-          known.items.ensures.value, known.items-in-Branch.ensures.value) in
+          known.items-in-Branch.ensures.value, known.items-in-Branch-2.ensures.value) in
   let cap = cap_of None S in
   let under : UnderCap cap (branch_node seps cs) = subst (UnderCap cap) node_is inv.3 in
   let tr : c.all ++ trail (S ++ pushed ∷ []) ≡ (branch_node seps cs).all ++ trail S =
@@ -1564,17 +1563,31 @@ numbers-impl-Iterator-for-Range-a-V-next-loop-node-preserved g known =
 pub numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2-goal {𝓁}
 numbers-impl-Iterator-for-Range-a-V-next-loop-i-preserved-2 _ known =
   let inv = known.loop-node.invariant in
+  let hi = known.fields_of-self.hi in
   let it = known.fields_of-next in
-  let same = known.invariant_of-next.same_length in
-  let keys_is : known.items-keys.result.now ≡ it.keys = known.items-keys.ensures.value in
-  let values_is : known.items-values.result.now ≡ it.values = known.items-values.ensures.value in
+  let held = known.invariant_of-next in
   let S = known.loop-node.self-stack in
+  let T = known.if-len-len.self-stack in
+  let c = below_count hi it.keys in
   let node_is : known.loop-node.node.now ≡ leaf_node (zip it.keys it.values) = grind (known.in-Leaf.is, it.is) in
-  let under = belowcap-leaf (cap_of None S) (zip it.keys it.values) (subst (UnderCap (cap_of None S)) node_is inv.3) in
-  (grind (node_is, inv.0, keys_is, values_is) ∙ known.fields_of-self.is, inv.1, inv.2,
-    subst⁻¹ (BelowCap (cap_of None S)) (keys_is ∙ sym (keys-zip it.keys it.values same)) under,
-    ap length keys_is ∙ same ∙ sym (ap length values_is),
-    subst⁻¹ Ascending keys_is known.invariant_of-next.ascending)
+  let under = subst (BelowCap (cap_of None S)) (keys-zip it.keys it.values held.same_length)
+        (belowcap-leaf (cap_of None S) (zip it.keys it.values) (subst (UnderCap (cap_of None S)) node_is inv.3)) in
+  let keys_is : known.until-keys.result.now ≡ take c it.keys = known.until-keys.ensures.value in
+  let short : length (take c it.keys) ≡ c = grind (lengths, below-count-length hi it.keys) in
+  let len_is : known.len-in-Leaf-3.result ≡ c = known.len-in-Leaf-3.ensures.value ∙ ap length keys_is ∙ short in
+  let values_is : known.index-values.result.now ≡ take c it.values = grind (known.index-values.ensures.value, known.items.ensures.value, len_is) in
+  let way : ((c < length it.keys) × (T ≡ [])) ⊎ ((length it.keys ≤ c) × (T ≡ S)) = elim known.if-len-len.branch [
+        | inl way ↦ inl (omega only (way.if-len-len.is, known.len-in-Leaf.ensures.value, ap length keys_is, short, known.len-in-Leaf-2.ensures.value),
+            way.self-stack-is ∙ way.clear.ensures.empties)
+        | inr way ↦ inr (omega only (way.if-len-len.is, known.len-in-Leaf.ensures.value, ap length keys_is, short, known.len-in-Leaf-2.ensures.value),
+            way.self-stack-is)
+      ] in
+  let done = cut hi it.keys it.values held.same_length held.ascending 0 S T inv.2 under way in
+  (grind (done.0, node_is, inv.0, keys_is, values_is) ∙ known.fields_of-self.is, inv.1, done.1,
+    subst⁻¹ (BelowCap (cap_of None T)) keys_is done.2,
+    grind (lengths, keys_is, values_is, held.same_length),
+    subst⁻¹ Ascending keys_is (ascending-take c it.keys held.ascending),
+    subst⁻¹ (Below hi) keys_is (cut-below hi it.keys it.values held.same_length held.ascending))
 
 -- ---- Coherence: each node's walk lists the keys it holds.
 
@@ -1759,18 +1772,33 @@ numbers-impl-BPlusTreeMap-V-range-place-i-requires _ known =
 
 pub numbers-impl-BPlusTreeMap-V-range-invariant_of-result {𝓁} : numbers-impl-BPlusTreeMap-V-range-invariant_of-result-goal {𝓁}
 numbers-impl-BPlusTreeMap-V-range-invariant_of-result _ known =
+  let inv = known.loop-node.invariant in
+  let hi = known.args.hi in
   let it = known.fields_of-leaf in
   let held = known.invariant_of-leaf in
-  let inv = known.loop-node.invariant in
   let S = known.loop-node.stack in
+  let T = known.if-len-len.stack in
+  let c = below_count hi it.keys in
   let node_is : known.loop-node.node.now ≡ leaf_node (zip it.keys it.values) = grind (known.in-Leaf.is, it.is) in
-  let under = belowcap-leaf (cap_of None S) (zip it.keys it.values) (subst (UnderCap (cap_of None S)) node_is inv.3) in
-  let keys_is : known.items.result.now ≡ it.keys = known.items.ensures.value in
+  let under = subst (BelowCap (cap_of None S)) (keys-zip it.keys it.values held.same_length)
+        (belowcap-leaf (cap_of None S) (zip it.keys it.values) (subst (UnderCap (cap_of None S)) node_is inv.3)) in
+  let keys_is : known.until-keys.result.now ≡ take c it.keys = known.until-keys.ensures.value in
+  let short : length (take c it.keys) ≡ c = grind (lengths, below-count-length hi it.keys) in
+  let len_is : known.len-in-Leaf-2.result ≡ c = known.len-in-Leaf-2.ensures.value ∙ ap length keys_is ∙ short in
+  let values_is : known.index.result.now ≡ take c it.values = grind (known.index.ensures.value, known.items.ensures.value, len_is) in
+  let way : ((c < length it.keys) × (T ≡ [])) ⊎ ((length it.keys ≤ c) × (T ≡ S)) = elim known.if-len-len.branch [
+        | inl way ↦ inl (omega only (way.if-len-len.is, known.len.ensures.value, ap length keys_is, short, known.len-in-Leaf.ensures.value),
+            way.stack-is ∙ way.clear.ensures.empties)
+        | inr way ↦ inr (omega only (way.if-len-len.is, known.len.ensures.value, ap length keys_is, short, known.len-in-Leaf.ensures.value),
+            way.stack-is)
+      ] in
+  let done = cut hi it.keys it.values held.same_length held.ascending known.place-i.result S T inv.2 under way in
   record {
-    capped = inv.2;
-    under = subst⁻¹ (BelowCap (cap_of None S)) (keys_is ∙ sym (keys-zip it.keys it.values held.same_length)) under;
-    same_length = ap length keys_is ∙ held.same_length ∙ sym (ap length known.items-in-Leaf.ensures.value);
-    ascending = subst⁻¹ Ascending keys_is held.ascending;
+    capped = done.1;
+    under = subst⁻¹ (BelowCap (cap_of None T)) keys_is done.2;
+    same_length = grind (lengths, keys_is, values_is, held.same_length);
+    ascending = subst⁻¹ Ascending keys_is (ascending-take c it.keys held.ascending);
+    below = subst⁻¹ (Below hi) keys_is (cut-below hi it.keys it.values held.same_length held.ascending);
   }
 
 pub numbers-impl-Branch-V-insert-invariant_of-self {𝓁} : numbers-impl-Branch-V-insert-invariant_of-self-goal {𝓁}
@@ -1785,3 +1813,9 @@ numbers-impl-Branch-V-insert-invariant_of-self _ known =
     coherent = ens.coherent.0;
     room = grind (ens.halves, long, grown.room, known.invariant_of-self.room);
   }
+
+pub numbers-impl-BPlusTreeMap-V-range-until-keys-requires {𝓁} : numbers-impl-BPlusTreeMap-V-range-until-keys-requires-goal {𝓁}
+numbers-impl-BPlusTreeMap-V-range-until-keys-requires _ known = ascending-rising known.fields_of-leaf.keys known.invariant_of-leaf.ascending
+
+pub numbers-impl-Iterator-for-Range-a-V-next-until-keys-requires {𝓁} : numbers-impl-Iterator-for-Range-a-V-next-until-keys-requires-goal {𝓁}
+numbers-impl-Iterator-for-Range-a-V-next-until-keys-requires _ known = ascending-rising known.fields_of-next.keys known.invariant_of-next.ascending

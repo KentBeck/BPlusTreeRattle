@@ -469,6 +469,7 @@ pub struct Range<'a, V> {
     ghost under: { specs.numbers.BelowCap (specs.numbers.cap_of None stack) keys.now },
     ghost same_length: { length keys.now ≡ length values.now },
     ghost ascending: { specs.numbers.Ascending keys.now },
+    ghost below: { specs.numbers.Below hi keys.now },
 }
 
 /// Contracts see a cursor as the entries it has left.
@@ -483,20 +484,14 @@ impl<'a, V: Drop> Iterator for Range<'a, V> {
     ghost next_gives = { specs.iter.Lifted (specs.iter.YieldsFirstBy specs.numbers.both_now) };
     ghost remaining = { specs.remaining.from_first specs.numbers.both_now };
 
-    /// The next entry in the leaf, or, once the leaf is done, the first entry of the next leaf. Stops at the first key
-    /// not below `hi`: every key after it, here or on the stack, is larger.
+    /// The next entry in the leaf, or, once the leaf is done, the first entry of the next leaf. The first leaf with a key
+    /// not below `hi` is cut there, and is the last: every key on the stack is larger.
     fn next(&mut self) -> Option<(&'a u64, &'a V)> {
         loop {
             let i = self.i;
             if i < self.keys.len() {
-                let key: &'a u64 = &self.keys[i];
-                if *key >= self.hi {
-                    self.i = self.keys.len();
-                    self.stack.clear();
-                    return None;
-                }
                 self.i = i + 1;
-                return Some((key, &self.values[i]));
+                return Some((&self.keys[i], &self.values[i]));
             }
             let rung = match self.stack.pop() {
                 Some(rung) => rung,
@@ -505,14 +500,19 @@ impl<'a, V: Drop> Iterator for Range<'a, V> {
             if rung.kids.len() == 0 {
                 continue;
             }
+            fetch_second(rung.kids);
             self.stack.push(Rung { seps: &rung.seps[1..], kids: &rung.kids[1..] });
             let mut node: &'a Node<V> = &rung.kids[0];
             loop {
                 match node {
                     Node::Leaf(next) => {
                         let next = &**next;
-                        self.keys = next.keys.items();
-                        self.values = next.values.items();
+                        let keys = next.keys.until(self.hi);
+                        if keys.len() < next.keys.len() {
+                            self.stack.clear();
+                        }
+                        self.keys = keys;
+                        self.values = &next.values.items()[..keys.len()];
                         self.i = 0;
                         break;
                     }
@@ -524,6 +524,17 @@ impl<'a, V: Drop> Iterator for Range<'a, V> {
                 }
             }
         }
+    }
+}
+
+/// Reads a little of the second child, if it's a leaf, so that the processor fetches it while a cursor is in the first.
+/// The lengths are beside the first keys and the first values.
+#[inline(always)]
+fn fetch_second<V>(kids: &[Node<V>]) {
+    if let Some(Node::Leaf(leaf)) = kids.get(1) {
+        let leaf = &**leaf;
+        core::hint::black_box(leaf.keys.len());
+        core::hint::black_box(leaf.values.len());
     }
 }
 
@@ -653,7 +664,11 @@ impl<V: Drop> BPlusTreeMap<V> {
                 Node::Leaf(leaf) => {
                     let leaf = &**leaf;
                     let i = leaf.keys.place(lo);
-                    return Range { stack, keys: leaf.keys.items(), values: leaf.values.items(), i, hi };
+                    let keys = leaf.keys.until(hi);
+                    if keys.len() < leaf.keys.len() {
+                        stack.clear();
+                    }
+                    return Range { stack, keys, values: &leaf.values.items()[..keys.len()], i, hi };
                 }
                 Node::Branch(branch) => {
                     let branch = &**branch;

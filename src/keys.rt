@@ -118,6 +118,21 @@ impl Keys {
         }
         self.route(key - 1)
     }
+
+    /// The keys below `hi`. Usually that's all of them, and only the last is read.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn until(&self, hi: u64) -> &[u64]
+        requires { specs.numbers.Rising self.now }
+        ensures { result.now ≡ take (specs.numbers.below_count hi self.now) self.now }
+    {
+        let all = self.items();
+        let len = all.len();
+        if len == 0 || all[len - 1] < hi {
+            return all;
+        }
+        &all[..self.place(hi)]
+    }
 }
 
 /// Fills the slots from `len` on with the largest number.

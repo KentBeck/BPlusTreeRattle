@@ -9,6 +9,7 @@ pub mod Cursor
 pub mod Shapes
 pub mod Shares
 pub mod Deals
+pub mod Cut
 pub mod Split
 pub mod Absorb
 pub mod Insert

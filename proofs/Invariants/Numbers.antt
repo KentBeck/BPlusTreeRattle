@@ -21,7 +21,7 @@ from Rattle.bplustree.crate.given use
     numbers-BPlusTreeMap-is_parametric-goal, numbers-impl-Node-V-get-size-settled-goal,
     numbers-impl-Iterator-for-Range-a-V-next-given, numbers-impl-BPlusTreeMap-V-range-given
 from Rattle.bplustree.specs.Numbers use
-    Ascending, BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, Node, between, leaf_node, until, zip
+    Ascending, Below, BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, Node, between, leaf_node, until, zip
 from Rattle.bplustree.contracts use
     numbers-Node-Value, numbers-Rung-read, numbers-Branch-Value, numbers-Branch-cases, numbers-Branch-ring-cases,
     numbers-Node-cases
@@ -52,7 +52,8 @@ numbers-impl-Iterator-for-Range-a-V-next _ = record {
     × Capped None now.fields_of-self.stack
     × BelowCap (cap_of None now.fields_of-self.stack) now.fields_of-self.keys.now
     × (length now.fields_of-self.keys.now ≡ length now.fields_of-self.values.now)
-    × Ascending now.fields_of-self.keys.now;
+    × Ascending now.fields_of-self.keys.now
+    × Below now.fields_of-self.hi now.fields_of-self.keys.now;
   loop-node = λ now.
     (until now.fields_of-self.hi (now.node.now.all ++ trail now.fields_of-self.stack) ≡ now.args.self.old)
     × (now.fields_of-self.hi ≡ now.fields_of-self-initial.hi)
@@ -178,5 +179,5 @@ numbers-Range-is_parametric D V e r m =
   let to_m = levels-alike rv rm
         (λ x. level-alike _ _ _ (strip-children _ _ (stripped-alike {𝓁} D V Model e e r (read_code {𝓁}) 1) _))
         (unlisted (left_of (right_of m))) in
-  (λ it. record { lower = record { ascending = it.lower.ascending; same_length = it.lower.same_length ∙ length-map _ _ ∙ sym (length-map _ _); capped = capped-alike _ _ _ to_v it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_v) refl it.lower.under } },
-    λ it. record { lower = record { ascending = it.lower.ascending; same_length = it.lower.same_length ∙ length-map _ _ ∙ sym (length-map _ _); capped = capped-alike _ _ _ to_m it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_m) refl it.lower.under } })
+  (λ it. record { lower = record { ascending = it.lower.ascending; below = it.lower.below; same_length = it.lower.same_length ∙ length-map _ _ ∙ sym (length-map _ _); capped = capped-alike _ _ _ to_v it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_v) refl it.lower.under } },
+    λ it. record { lower = record { ascending = it.lower.ascending; below = it.lower.below; same_length = it.lower.same_length ∙ length-map _ _ ∙ sym (length-map _ _); capped = capped-alike _ _ _ to_m it.lower.capped; under = belowcap-alike _ _ _ _ (cap-alike None _ _ to_m) refl it.lower.under } })

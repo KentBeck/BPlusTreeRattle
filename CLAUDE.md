@@ -16,7 +16,7 @@ This is a B+ tree map in Rattle, proved correct. Before writing Rattle or AnTT, 
 - `proofs/SortedK.antt`, `EntriesK.antt`, `RangesK.antt`, `BranchK.antt`, `CursorK.antt`, `WalkK.antt`, `CoherenceK.antt`: lemmas over any order with its `Laws`, by induction. The goal answers pass `bytes_laws` (imported as `laws`), and `page_fill` where a lemma weighs nodes.
 - `proofs/BranchK.antt`: lemmas on fenced children. `fenced-find`, `fenced-put` and `fenced-without` say the child that `route` picks answers for the whole branch; `fenced-set` and `fenced-split` say changing or splitting that child keeps the fences; `branch-stays-set` and `branch-stays-split` say the branch then stays inside its own parent's fences.
 - `src/slots.rt`, `src/row.rt`, `src/keys.rt`: the rows that the `u64` map's nodes are made of. `slots` shifts and deals `Slot`s; `Row<T>` is a list of up to 64 items, `Keys` one of `u64`s whose unused slots hold the largest number, with the search. Contracts see both as lists. Specs in `specs/Row.antt`; proofs in `proofs/Slots.antt`, `Rows.antt`, `KeyRows.antt` and `KeysGoals.antt`.
-- `proofs/Numbers/`: the map from `u64` keys. `Lookups`, `Entries`, `Sorted`, `Leaf`, `Ranges`, `Branch` and `Cursor` are the `K` lemmas at `nat_laws`; `Insert`, `Split` (a leaf that splits), `Absorb` (two neighbours made one, or dealt out again), `Quick` and `Goals` answer its goals, with `Shares` and `Deals` on what dealing out a row gives; `Shapes` shows that its invariants don't depend on the values' type. `LookupsK` and `LeafK`, on leaves kept as two parallel lists, serve only this map, as do the lemmas named `zip-…` and `…-first`.
+- `proofs/Numbers/`: the map from `u64` keys. `Lookups`, `Entries`, `Sorted`, `Leaf`, `Ranges`, `Branch` and `Cursor` are the `K` lemmas at `nat_laws`; `Insert`, `Split` (a leaf that splits), `Absorb` (two neighbours made one, or dealt out again), `Quick` and `Goals` answer its goals, with `Shares` and `Deals` on what dealing out a row gives and `Cut` on cutting a cursor's leaf at `hi`; `Shapes` shows that its invariants don't depend on the values' type. `LookupsK` and `LeafK`, on leaves kept as two parallel lists, serve only this map, as do the lemmas named `zip-…` and `…-first`.
 - `proofs/Cells.antt`: what a leaf does to its list of entries.
 - Goal answers, by what they are about: `Nodes`, `Split` (`divide`), `Settle` (`settle` and a branch's `insert` and `remove`), `Merge` and `Scan` for `src/lib.rt`; `LeafPage` for `src/leaf.rt`; `Seps` for `src/seps.rt`; `Page` and `Page*` for `src/page.rt`. `proofs/Lib.antt` only lists the modules and the default tactic.
 - A node's model is a record, not a tree: its entries, the separators below it (`marks`), and how many nodes are below it (`size`, the measure for recursion). Fences bound separators as well as keys, so a separator that moves up from a split still fits between its new neighbors. Keys are strictly below the upper fence; separators may equal it, since the fences may repeat.
@@ -254,6 +254,30 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - Its proof is one invariant a round: either every key probed so far is at most `key`, or the place was found. A round with a symbolic step would have to know that the step divides the distance, so the two rounds are written out.
      - `bench 0 flat` didn't check the proved map itself, only the prototypes (`bench 0 fixed 0` did). It does now, and it agrees with `BTreeMap`.
      - Refused mutations: each round one probe short, the wrong key of an eight, and `<` for `<=` in each round.
+  6. (done) Long scans (Kent said "speed up long scans").
+     - **Kept: a leaf is cut at `hi` once**, by `Keys::until`, as the cursor enters it, and `next` compares no keys. Usually the last key is below `hi`, and that is the only key read, so a scan that wants only values leaves the row of keys alone.
+     - **Kept: `fetch_second`** reads the two lengths of the next leaf as the cursor enters one, so that the processor fetches it early. `black_box` keeps the compiler from dropping the reads. It proves nothing and needs no proof: only speed depends on it.
+     - The cut alone took sums of 10,000 at 100,000 keys from 8481 to 7066 ns, the early read alone to 7654, and both to 6015; best of 15.
+     - Before / now / `BTreeMap`, best and median ns (31, 21 and 14 interleaved runs), and the map of `53cca55` with leaves of 127:
+
+       | | sum of 100 | sum of 10,000 |
+       |---|---|---|
+       | 10,000: before | 117, 124 | 6411, 6597 |
+       | now | 125, 137 | 4818, 5233 |
+       | `BTreeMap` | 135, 142 | 7816, 8063 |
+       | 100,000: before | 159, 239 | 8866, 11,786 |
+       | now | 165, 224 | 5882, 9116 |
+       | `BTreeMap` | 172, 297 | 8355, 14,613 |
+       | leaves of 127 | 173, 237 | 8232, 11,286 |
+       | 1M: before | 610, 754 | 23,469, 29,043 |
+       | now | 577, 749 | 16,805, 22,703 |
+       | `BTreeMap` | 837, 1014 | 35,365, 40,611 |
+       | leaves of 127 | 466, 557 | 18,739, 23,532 |
+
+     - So long scans at 1M are back level with the old leaves of 127. Short ones aren't, and cost 4 to 7% more than before at the smaller sizes: they pay for the cuts and gain little.
+     - No gain from: reading two or three leaves ahead, or changing the top of the stack in place.
+     - Proofs: `proofs/Numbers/Cut.antt`. `cut` says that what is left in range stays the same, and that nothing after a leaf that was cut is in range. `Range` has a new invariant, `below`.
+     - Refused mutations, 8: a last key equal to `hi`, the last key but one, a cut after `hi`, going on past a cut leaf (in `next` and in `range`), stopping after a whole one, skipping a leaf's first entry, and not cutting.
 
 ### Risks
 

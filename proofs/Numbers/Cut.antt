@@ -1,0 +1,95 @@
+-- Cutting a cursor's leaf where the keys reach `hi`: what is left in range stays the same.
+
+from Prim.Native.Nat use suc, zero, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, lengths, take-append-drop, take_of_length-le
+from std.List use append-nil
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.bplustree.specs.Numbers use
+    Ascending, AtLeast, BelongsAt, Below, BelowCap, Capped, Node, Rising, StartsAtLeast, below_count, cap_of, keys_of,
+    trail, until, zip
+from Rattle.bplustree.crate.proofs.Numbers.Cursor use belowcap-at, drop-zip, stop-above, trail-past
+from Rattle.bplustree.crate.proofs.Numbers.Deals use get-some
+from Rattle.bplustree.crate.proofs.Numbers.Entries use zip-append
+from Rattle.bplustree.crate.proofs.Numbers.Ranges use atleast-from, until-append, until-atleast, until-none-above
+from Rattle.bplustree.crate.proofs.Numbers.Sorted use
+    ascending-drop, ascending-rising, below-count-length, below-count-zero, belongs-count
+
+-- Only one place is where a key belongs.
+pub belongs-one : (k i : ℕ) (xs : List ℕ) → Rising xs → BelongsAt k xs i → i ≡ below_count k xs
+belongs-one _ i [] _ at = omega only at.0
+belongs-one k zero (x ∷ xs) rising at = sym (below-count-zero k x (x ∷ xs) at.2 (omega, rising.0))
+belongs-one k (suc i) (x ∷ xs) rising at =
+  let rest = belongs-one k i xs rising.1 (omega only at.0, at.1.1, at.2) in
+  grind (rest, at.1.0)
+
+drop-join : {A : Type 0} (i : ℕ) (xs ys : List A) → drop i (xs ++ ys) ≡ drop i xs ++ drop (i - length xs) ys
+drop-join _ [] _ = grind
+drop-join zero (_ ∷ _) _ = grind
+drop-join (suc i) (_ ∷ xs) ys = grind (drop-join i xs ys)
+
+atleast-drop : (k i : ℕ) (xs : List ℕ) → AtLeast k xs → AtLeast k (drop i xs)
+atleast-drop _ zero _ at = at
+atleast-drop _ (suc _) [] _ = tt
+atleast-drop k (suc i) (_ ∷ xs) at = atleast-drop k i xs at.1
+
+mod _ {V : Type 0} (hi : ℕ) (ks : List ℕ) (vs : List V) (same : length ks ≡ length vs) (asc : Ascending ks) where
+  count : ℕ
+  count = below_count hi ks
+
+  belongs : BelongsAt hi ks (below_count hi ks)
+  belongs = belongs-count hi ks (ascending-rising ks asc)
+
+  pub cut-below : Below hi (take (below_count hi ks) ks)
+  cut-below = belongs.1
+
+  high : AtLeast hi (drop (below_count hi ks) ks)
+  high = atleast-from hi (drop (below_count hi ks) ks) (ascending-drop (below_count hi ks) ks asc) belongs.2
+
+  cut-until : (i : ℕ) → until hi (drop i (zip ks vs))
+      ≡ until hi (drop i (zip (take (below_count hi ks) ks) (take (below_count hi ks) vs)))
+  cut-until i =
+    let c = below_count hi ks in
+    let a = zip (take c ks) (take c vs) in
+    let b = zip (drop c ks) (drop c vs) in
+    let whole : zip ks vs ≡ a ++ b =
+          grind (zip-append (take c ks) (take c vs) (drop c ks) (drop c vs) (grind (lengths, same)), take-append-drop c ks,
+            take-append-drop c vs) in
+    let m = i - length a in
+    let none : until hi (drop m b) ≡ [] =
+          ap (until hi) (drop-zip m (drop c ks) (drop c vs))
+          ∙ until-none-above hi (drop m (drop c ks)) (drop m (drop c vs)) (atleast-drop hi m (drop c ks) high) in
+    ap (λ l. until hi (drop i l)) whole ∙ ap (until hi) (drop-join i a b) ∙ until-append hi (drop i a) (drop m b)
+    ∙ ap (λ l. until hi (drop i a) ++ l) none ∙ append-nil (until hi (drop i a))
+
+  -- Past a leaf that is cut, every key is at least `hi`, so nothing after it is in range.
+  pub cut : (i : ℕ) (S T : List (List ℕ × List (Node V))) → Capped None S → BelowCap (cap_of None S) ks
+      → ((below_count hi ks < length ks) × (T ≡ [])) ⊎ ((length ks ≤ below_count hi ks) × (T ≡ S))
+      → (until hi (drop i (zip ks vs) ++ trail S)
+          ≡ until hi (drop i (zip (take (below_count hi ks) ks) (take (below_count hi ks) vs)) ++ trail T))
+        × Capped None T × BelowCap (cap_of None T) (take (below_count hi ks) ks)
+  cut i S T capped under (inl way) =
+    let c = below_count hi ks in
+    let at = get-some c ks way.0 in
+    let starts : hi ≤ at.0 = first-high c at.0 ks belongs.2 at.1 in
+    let above = stop-above (cap_of None S) at.0 hi (keys_of (trail S)) (belowcap-at (cap_of None S) ks c at.0 under at.1) starts
+          (trail-past None S capped) in
+    let short = zip (take c ks) (take c vs) in
+    subst⁻¹ (λ U. (until hi (drop i (zip ks vs) ++ trail S) ≡ until hi (drop i short ++ trail U))
+        × Capped None U × BelowCap (cap_of None U) (take c ks)) way.1
+      (until-append hi (drop i (zip ks vs)) (trail S)
+        ∙ ap (λ l. until hi (drop i (zip ks vs)) ++ l) (until-atleast hi (trail S) above)
+        ∙ append-nil (until hi (drop i (zip ks vs))) ∙ cut-until i ∙ ap (until hi) (sym (append-nil (drop i short))), tt, tt)
+    where
+      first-high : (c x : ℕ) (xs : List ℕ) → StartsAtLeast hi (drop c xs) → get_elem? xs c ≡ Some x → hi ≤ x
+      first-high _ _ [] _ at = absurd (grind only at)
+      first-high zero x (y ∷ _) starts at = let e : y ≡ x = grind only at in subst (λ z. hi ≤ z) e starts
+      first-high (suc c) x (_ ∷ xs) starts at = first-high c x xs starts at
+  cut i S T capped under (inr way) =
+    let c = below_count hi ks in
+    let ks_is : take c ks ≡ ks = take_of_length-le ks way.0 in
+    let vs_is : take c vs ≡ vs = take_of_length-le vs (omega only (way.0, same)) in
+    subst⁻¹ (λ U. (until hi (drop i (zip ks vs) ++ trail S) ≡ until hi (drop i (zip (take c ks) (take c vs)) ++ trail U))
+        × Capped None U × BelowCap (cap_of None U) (take c ks)) way.1
+      (grind (ks_is, vs_is), capped, subst⁻¹ (BelowCap (cap_of None S)) ks_is under)
