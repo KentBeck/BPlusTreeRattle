@@ -13,10 +13,8 @@ mod row;
 mod seps;
 mod slots;
 
-use core::cmp::Ordering;
 use core::marker::Model;
 use crate::leaf::Leaf;
-use crate::page::compare;
 use crate::seps::Seps;
 
 /// A node below the root merges with a neighbour when its cells take fewer bytes than this.
@@ -199,21 +197,24 @@ impl<'a> Model for Rung<'a> {
     ghost Rung = { λ seps kids. specs.last_rung seps.now kids.now };
 }
 
-/// A cursor over the entries whose keys are in a range, in key order. It keeps the path from the root to its leaf.
+/// A cursor over the entries whose keys are in a range, in key order. It keeps the path from the root to its leaf, and
+/// where the leaf's keys reach `hi`. If they do, nothing after the leaf is in range, and the path is empty.
 #[derive(Drop)]
 pub struct Range<'a> {
     stack: Vec<Rung<'a>>,
     leaf: &'a Leaf,
     i: usize,
+    end: usize,
     hi: &'a [u8],
     ghost capped: { specs.Capped None stack },
     ghost under: { specs.BelowCap (specs.cap_of None stack) (specs.keys_of leaf.now) },
+    ghost cut: { specs.Cut hi.now leaf.now end stack },
 }
 
 /// Contracts see a cursor as the entries it has left.
 impl<'a> Model for Range<'a> {
     ghost Value = { List (List ℕ × List ℕ) };
-    ghost Range = { λ stack leaf i hi. specs.until hi.now (drop i leaf.now ++ specs.trail stack) };
+    ghost Range = { λ stack leaf i end hi. specs.until hi.now (drop i leaf.now ++ specs.trail stack) };
 }
 
 impl<'a> Iterator for Range<'a> {
@@ -222,21 +223,14 @@ impl<'a> Iterator for Range<'a> {
     ghost next_gives = { specs.iter.Lifted (specs.iter.YieldsFirstBy specs.both_now) };
     ghost remaining = { specs.remaining.from_first specs.both_now };
 
-    /// The next entry in the leaf, or, once the leaf is done, the first entry of the next leaf. Stops at the first key
-    /// not below `hi`: every key after it, here or on the stack, is larger.
+    /// The next entry in the leaf, or, once the leaf is done, the first entry of the next leaf.
     fn next(&mut self) -> Option<(&'a [u8], &'a [u8])> {
         loop {
             let leaf: &'a Leaf = self.leaf;
             let i = self.i;
-            if i < leaf.len() {
-                let key: &'a [u8] = leaf.key(i);
-                if compare(key, self.hi) != Ordering::Less {
-                    self.i = leaf.len();
-                    self.stack.clear();
-                    return None;
-                }
+            if i < self.end {
                 self.i = i + 1;
-                return Some((key, leaf.value(i)));
+                return Some((leaf.key(i), leaf.value(i)));
             }
             let rung = match self.stack.pop() {
                 Some(rung) => rung,
@@ -250,8 +244,13 @@ impl<'a> Iterator for Range<'a> {
             loop {
                 match node {
                     Node::Leaf(next) => {
+                        let end = next.until(self.hi);
+                        if end < next.len() {
+                            self.stack.clear();
+                        }
                         self.leaf = next;
                         self.i = 0;
+                        self.end = end;
                         break;
                     }
                     Node::Branch(branch) => {
@@ -358,7 +357,11 @@ impl BPlusTreeMap {
             match node {
                 Node::Leaf(leaf) => {
                     let i = leaf.lower(lo);
-                    return Range { stack, leaf, i, hi };
+                    let end = leaf.until(hi);
+                    if end < leaf.len() {
+                        stack.clear();
+                    }
+                    return Range { stack, leaf, i, end, hi };
                 }
                 Node::Branch(branch) => {
                     let j = branch.seps.route(lo);
@@ -1221,5 +1224,37 @@ mod tests {
             i += 1;
         }
         assert!(map.len() == 4000);
+    }
+
+    #[test]
+    fn ranges_of_bytes_end_anywhere() {
+        // The even numbers below 800, in several leaves.
+        let mut map = BPlusTreeMap::new();
+        let mut n: usize = 0;
+        while n < 400 {
+            let i = n * 37 % 400 * 2;
+            assert!(map.insert(&[(i / 256) as u8, (i % 256) as u8], b"some value").is_none());
+            n += 1;
+        }
+        let mut lo: usize = 0;
+        while lo < 800 {
+            let mut hi: usize = 0;
+            while hi < 803 {
+                let start = [(lo / 256) as u8, (lo % 256) as u8];
+                let end = [(hi / 256) as u8, (hi % 256) as u8];
+                let mut range = map.range(&start, &end);
+                let mut i = lo + lo % 2;
+                while i < hi && i < 800 {
+                    assert!(range.next().is_some_and(|(key, value)| {
+                        key == &[(i / 256) as u8, (i % 256) as u8] && value == b"some value"
+                    }));
+                    i += 2;
+                }
+                assert!(range.next().is_none());
+                assert!(range.next().is_none());
+                hi += 1;
+            }
+            lo += 97;
+        }
     }
 }

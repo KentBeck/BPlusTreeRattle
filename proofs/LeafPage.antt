@@ -13,7 +13,7 @@ from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use
-    Above, AllBelow, Ascending, Below, find, grown, keys_of, put, shrunk, without
+    Above, AllBelow, Ascending, Below, find, grown, keys_of, put, shrunk, without, StartsAtLeast
 from Rattle.bplustree.specs.Leaf use around, both, Dealt, Divides, Halved, Parted, Sits, SmallSep
 from Rattle.bplustree.specs.Page use Fits, HDR, LARGEST, Modest, PAGE, insert_at, key_of_cell, page_fill, remove_at, run, value_of_cell, weight
 from Rattle.bplustree.crate.proofs.BranchK use ascending-below-at
@@ -29,6 +29,7 @@ from Rattle.bplustree.crate.proofs.PageAppend use run-none, run-snoc, weight-run
 from Rattle.bplustree.crate.proofs.PageInsert use count-cells, insert-end, weight-snoc
 from Rattle.bplustree.crate.proofs.PageWrite use weight-app
 from Rattle.bplustree.crate.needs use
+    leaf-impl-Leaf-until-returns-then-eq-clause-belongs-goal,
     page-impl-Page-seek-loop-lo-init-goal,
     page-impl-Page-seek-loop-lo-preserved-goal,
     page-impl-Page-seek-returns-in-Equal-goal,
@@ -161,6 +162,29 @@ page-impl-Page-note-key_in-2-requires known =
   let bs = known.fields_of-self.bytes in
   (known.invariant_of-self.formed,
     grind (known.loop-k-test.is, known.len-count.ensures.value, known.fields_of-self.is, count-cells bs))
+
+pub leaf-impl-Leaf-until-returns-then-eq-clause-belongs {𝓁} : leaf-impl-Leaf-until-returns-then-eq-clause-belongs-goal {𝓁}
+leaf-impl-Leaf-until-returns-then-eq-clause-belongs known =
+  let cs = known.args.self.now in
+  let ks = keys_of cs in
+  let hi = known.args.hi.now in
+  let n = known.len-len.result in
+  let len : n ≡ length ks = grind (known.len-len.ensures.value, known.fields_of-self.is, length-keys cs) in
+  let ends : StartsAtLeast bytes_keys hi (drop n ks) =
+        subst⁻¹ (StartsAtLeast bytes_keys hi) (drop-all ks n (omega only len)) tt in
+  let below : Below bytes_keys hi (take n ks) = elim known.after-if-len-eq0-2.branch [
+        | inl way ↦ subst⁻¹ (λ m. Below bytes_keys hi (take m ks)) {x = n} {y = 0} (omega only way.if-len-eq0.is) tt
+        | inr way ↦
+            let m = n - 1 in
+            let one : suc m ≡ n = omega only way.if-len-eq0.is in
+            let x = key_of_cell cs m in
+            let at : get_elem? ks m ≡ Some x = keys-elem cs m (omega only (one, len, length-keys cs)) in
+            let lt : bytes_keys.lt x hi =
+                  grind (way.if-eq.is, way.eq.ensures.value, way.cmp_key.ensures.value, known.fields_of-self.is) in
+            subst (λ m. Below bytes_keys hi (take m ks)) one
+              (asc-below-take ks m x hi (subst⁻¹ (λ c. Ascending bytes_keys (keys_of c)) known.fields_of-self.is known.invariant_of-self.ascending) at lt)
+      ] in
+  (omega only len, below, ends)
 
 -- ---- Dealing cells to two pages
 

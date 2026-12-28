@@ -15,7 +15,7 @@ from Rattle.bplustree.crate.given use
     impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-impl-Page-note-given,
     heads-shared-given, heads-impl-Heads-below-given, page-put-given, page-insert_cell-given, page-compact-given, page-remove_cell-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
 from Rattle.bplustree.contracts use Node-Value
-from Rattle.bplustree.specs use BelowCap, Capped, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
+from Rattle.bplustree.specs use BelowCap, Capped, Cut, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
 from Rattle.bplustree.specs.Page use klen_at, key_at, overwrite, run, shift, unshift, WellFormed, cells_of, count_of, garbage_of
 from Rattle.bplustree.specs.Bytes use bytes_keys, common
 from Rattle.bplustree.specs.Leaf use Dealt
@@ -44,7 +44,8 @@ impl-Iterator-for-Range-a-next = record {
           (drop now.fields_of-self-initial.i now.fields_of-self-initial.leaf.now ++ trail now.fields_of-self-initial.stack))
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)
     × Capped None now.fields_of-self.stack
-    × BelowCap (cap_of None now.fields_of-self.stack) (keys_of now.fields_of-self.leaf.now);
+    × BelowCap (cap_of None now.fields_of-self.stack) (keys_of now.fields_of-self.leaf.now)
+    × Cut now.fields_of-self.hi.now now.fields_of-self.leaf.now now.fields_of-self.end now.fields_of-self.stack;
   loop-node = λ now.
     (until now.fields_of-self.hi.now (now.node.now.all ++ trail now.fields_of-self.stack) ≡ now.args.self.old)
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)

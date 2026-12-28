@@ -68,6 +68,20 @@ impl Leaf {
         self.page.lower(key)
     }
 
+    /// Where the keys below `hi` end. Usually that's after the last, and only that one is read.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn until(&self, hi: &[u8]) -> usize
+        ensures belongs { specs.bytes.BelongsAt hi.now (specs.bytes.keys self.now) result }
+        ensures sorted { specs.bytes.Ascending (specs.bytes.keys self.now) }
+    {
+        let len = self.page.len();
+        if len == 0 || self.page.cmp_key(len - 1, hi) == Ordering::Less {
+            return len;
+        }
+        self.page.lower(hi)
+    }
+
     /// The value of `key`, lent from the page.
     #[total]
     pub(crate) fn get(&self, key: &[u8]) -> Option<&[u8]>

@@ -313,6 +313,11 @@ Capped = KCapped bytes_keys
 abbrev pub cap_of : Option Key → List (List Key × List Node) → Option Key
 cap_of = Kcap_of
 
+-- The keys of the leaf `es` that are below `hi` end at `end`. If that isn't the end of the leaf, the path is empty.
+abbrev pub Cut : Key → List (Key × Key) → ℕ → List (List Key × List Node) → Type 0
+Cut hi es end stack =
+  bytes.Ascending (Kkeys_of es) × bytes.BelongsAt hi (Kkeys_of es) end × ((end ≡ length es) ⊎ (stack ≡ []))
+
 -- What a cursor lends: a key and its value.
 abbrev pub both_now : RefValue Key × RefValue Key → Key × Key
 both_now = Kboth_now
