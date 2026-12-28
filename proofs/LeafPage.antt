@@ -6,15 +6,14 @@ mod LeafPage ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from native.List use get_elem?
 from RattleGenerated.Prelude use
-    List, None, Option, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌/◌
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌/◌
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use
     Above, AllBelow, Ascending, Below, find, grown, keys_of, put, shrunk, without, StartsAtLeast
-from Rattle.bplustree.specs.Leaf use around, both, Dealt, Divides, Halved, Parted, Sits, SmallSep
+from Rattle.bplustree.specs.Leaf use around, both, Dealt, Divides, Halved, Parted, SmallSep
 from Rattle.bplustree.specs.Page use Fits, HDR, LARGEST, Modest, PAGE, insert_at, key_of_cell, page_fill, remove_at, run, value_of_cell, weight
 from Rattle.bplustree.crate.proofs.BranchK use ascending-below-at
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
@@ -29,61 +28,31 @@ from Rattle.bplustree.crate.proofs.PageAppend use run-none, run-snoc, weight-run
 from Rattle.bplustree.crate.proofs.PageInsert use count-cells, insert-end, weight-snoc
 from Rattle.bplustree.crate.proofs.PageWrite use weight-app
 from Rattle.bplustree.crate.needs use
-    leaf-impl-Leaf-until-returns-then-eq-clause-belongs-goal,
-    page-impl-Page-seek-loop-lo-init-goal,
-    page-impl-Page-seek-loop-lo-preserved-goal,
-    page-impl-Page-seek-returns-in-Equal-goal,
-    page-impl-Page-seek-returns-goal,
-    page-impl-Page-note-key_in-requires-goal,
-    page-impl-Page-note-key_in-2-requires-goal,
-    leaf-impl-Leaf-absorb-returns-clause-small-goal,
-    leaf-place-returns-clause-small-goal,
-    leaf-impl-Leaf-insert-returns-clause-small-goal,
-    leaf-divider-returns-goal,
-    leaf-impl-Leaf-remove-returns-then-found-clause-shrinks-goal,
-    leaf-impl-Leaf-remove-returns-clause-shrinks-goal,
-    leaf-impl-Leaf-insert-returns-clause-grows-goal,
-    leaf-impl-Leaf-insert-returns-clause-parts-goal,
-    leaf-impl-Leaf-absorb-returns-clause-parts-goal,
-    leaf-seek-returns-goal,
-    leaf-impl-Leaf-get-returns-then-found-goal,
-    leaf-impl-Leaf-get-returns-goal,
-    leaf-impl-Leaf-insert-place-requires-goal,
-    leaf-impl-Leaf-insert-invariant_of-result-goal,
-    leaf-impl-Leaf-insert-invariant_of-self-goal,
-    leaf-impl-Leaf-insert-returns-clause-was-goal,
-    leaf-impl-Leaf-insert-returns-clause-puts-goal,
-    leaf-impl-Leaf-insert-returns-clause-loses-goal,
-    leaf-impl-Leaf-remove-invariant_of-self-goal,
-    leaf-impl-Leaf-remove-returns-then-found-clause-was-goal,
+    leaf-impl-Leaf-until-returns-then-eq-clause-belongs-goal, page-impl-Page-seek-loop-lo-init-goal,
+    page-impl-Page-seek-loop-lo-preserved-goal, page-impl-Page-seek-returns-in-Equal-goal,
+    page-impl-Page-seek-returns-goal, page-impl-Page-note-key_in-requires-goal,
+    page-impl-Page-note-key_in-2-requires-goal, leaf-impl-Leaf-absorb-returns-clause-small-goal,
+    leaf-place-returns-clause-small-goal, leaf-impl-Leaf-insert-returns-clause-small-goal, leaf-divider-returns-goal,
+    leaf-impl-Leaf-remove-returns-then-found-clause-shrinks-goal, leaf-impl-Leaf-remove-returns-clause-shrinks-goal,
+    leaf-impl-Leaf-insert-returns-clause-grows-goal, leaf-impl-Leaf-insert-returns-clause-parts-goal,
+    leaf-impl-Leaf-absorb-returns-clause-parts-goal, leaf-seek-returns-goal,
+    leaf-impl-Leaf-get-returns-then-found-goal, leaf-impl-Leaf-get-returns-goal,
+    leaf-impl-Leaf-insert-place-requires-goal, leaf-impl-Leaf-insert-invariant_of-result-goal,
+    leaf-impl-Leaf-insert-invariant_of-self-goal, leaf-impl-Leaf-insert-returns-clause-was-goal,
+    leaf-impl-Leaf-insert-returns-clause-puts-goal, leaf-impl-Leaf-insert-returns-clause-loses-goal,
+    leaf-impl-Leaf-remove-invariant_of-self-goal, leaf-impl-Leaf-remove-returns-then-found-clause-was-goal,
     leaf-impl-Leaf-remove-returns-then-found-clause-takes-goal,
-    leaf-impl-Leaf-remove-returns-then-found-clause-loses-goal,
-    leaf-impl-Leaf-remove-returns-clause-was-goal,
-    leaf-impl-Leaf-remove-returns-clause-takes-goal,
-    leaf-impl-Leaf-absorb-append-requires-goal,
-    leaf-impl-Leaf-absorb-invariant_of-self-goal,
-    leaf-impl-Leaf-absorb-returns-then-total-le4096-clause-all-goal,
-    leaf-impl-Leaf-absorb-deal-requires-goal,
-    leaf-impl-Leaf-absorb-deal-2-requires-goal,
-    leaf-impl-Leaf-absorb-divider-sep-requires-goal,
-    leaf-impl-Leaf-absorb-invariant_of-result-goal,
-    leaf-impl-Leaf-absorb-invariant_of-self-2-goal,
-    leaf-impl-Leaf-absorb-returns-clause-all-goal,
-    leaf-impl-Leaf-absorb-returns-clause-halves-goal,
-    leaf-deal_one-returns-clause-all-goal,
-    leaf-deal_one-returns-clause-dealt-goal,
-    leaf-deal-loop-k-init-goal,
-    leaf-deal-deal_one-requires-goal,
-    leaf-deal-loop-k-preserved-goal,
-    leaf-share-deal-requires-goal,
-    leaf-share-deal_one-requires-goal,
-    leaf-share-deal-2-requires-goal,
-    leaf-share-returns-clause-all-goal,
-    leaf-share-returns-clause-heavy-goal,
-    leaf-place-share-lower-requires-goal,
-    leaf-place-divider-sep-requires-goal,
-    leaf-place-returns-clause-all-goal,
-    leaf-place-returns-clause-halves-goal
+    leaf-impl-Leaf-remove-returns-then-found-clause-loses-goal, leaf-impl-Leaf-remove-returns-clause-was-goal,
+    leaf-impl-Leaf-remove-returns-clause-takes-goal, leaf-impl-Leaf-absorb-append-requires-goal,
+    leaf-impl-Leaf-absorb-invariant_of-self-goal, leaf-impl-Leaf-absorb-returns-then-total-le4096-clause-all-goal,
+    leaf-impl-Leaf-absorb-deal-requires-goal, leaf-impl-Leaf-absorb-deal-2-requires-goal,
+    leaf-impl-Leaf-absorb-divider-sep-requires-goal, leaf-impl-Leaf-absorb-invariant_of-result-goal,
+    leaf-impl-Leaf-absorb-invariant_of-self-2-goal, leaf-impl-Leaf-absorb-returns-clause-all-goal,
+    leaf-impl-Leaf-absorb-returns-clause-halves-goal, leaf-deal_one-returns-clause-all-goal,
+    leaf-deal_one-returns-clause-dealt-goal, leaf-deal-loop-k-init-goal, leaf-deal-deal_one-requires-goal,
+    leaf-deal-loop-k-preserved-goal, leaf-share-deal-requires-goal, leaf-share-deal_one-requires-goal,
+    leaf-share-deal-2-requires-goal, leaf-share-returns-clause-all-goal, leaf-share-returns-clause-heavy-goal,
+    leaf-place-share-lower-requires-goal
 
 abbrev Key : Type 0
 Key = List ℕ

@@ -46,11 +46,25 @@ fn put(bytes: &mut Vec<u8>, at: usize, src: &[u8])
     requires { at + length src.now ≤ length bytes.old }
     ensures { bytes.new ≡ specs.page.overwrite bytes.old at src.now }
 {
-    let mut k = 0;
-    while k < src.len() {
-        bytes[at + k] = src[k];
-        k += 1;
-    }
+    bytes[at..at + src.len()].clone_from_slice(src);
+}
+
+/// Moves the slots from `i` up to `count` up one place.
+#[total]
+fn slots_up(bytes: &mut Vec<u8>, i: usize, count: usize)
+    requires { (i ≤ count) × (8 + 2 * (count + 1) ≤ length bytes.old) }
+    ensures { bytes.new ≡ specs.page.shift bytes.old i (count - i) }
+{
+    bytes.as_mut_slice().copy_within(HDR + 2 * i..HDR + 2 * count, HDR + 2 * i + 2);
+}
+
+/// Moves the slots after `i`, up to `last`, down one place.
+#[total]
+fn slots_down(bytes: &mut Vec<u8>, i: usize, last: usize)
+    requires { (i ≤ last) × (8 + 2 * (last + 1) ≤ length bytes.old) }
+    ensures { bytes.new ≡ specs.page.unshift bytes.old i (last - i) }
+{
+    bytes.as_mut_slice().copy_within(HDR + 2 * i + 2..HDR + 2 * last + 2, HDR + 2 * i);
 }
 
 /// Puts the cell `(key, value)` in the free bytes just below `top` and names it in slot `i`, moving the later slots
@@ -75,12 +89,7 @@ fn insert_cell(bytes: &mut Vec<u8>, i: usize, key: &[u8], value: &[u8])
     wr(bytes, t + 2, value.len());
     put(bytes, t + 4, key);
     put(bytes, t + 4 + key.len(), value);
-    let mut s = count;
-    while s > i {
-        let slot = rd(bytes, HDR + 2 * (s - 1));
-        wr(bytes, HDR + 2 * s, slot);
-        s -= 1;
-    }
+    slots_up(bytes, i, count);
     wr(bytes, HDR + 2 * i, t);
     wr(bytes, 2, t);
     wr(bytes, 0, count + 1);
@@ -99,12 +108,7 @@ fn remove_cell(bytes: &mut Vec<u8>, i: usize)
     let off = rd(bytes, HDR + 2 * i);
     let size = 4 + rd(bytes, off) + rd(bytes, off + 2);
     let garbage = rd(bytes, 4) + size;
-    let mut s = i;
-    while s < last {
-        let slot = rd(bytes, HDR + 2 * (s + 1));
-        wr(bytes, HDR + 2 * s, slot);
-        s += 1;
-    }
+    slots_down(bytes, i, last);
     wr(bytes, 4, garbage);
     wr(bytes, 0, last);
 }

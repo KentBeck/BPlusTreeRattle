@@ -18,6 +18,7 @@ pub mod Page
 pub mod PageWrite
 pub mod PageInsert
 pub mod PageRemove
+pub mod Moves
 pub mod PageRead
 pub mod PageAppend
 pub mod Cells

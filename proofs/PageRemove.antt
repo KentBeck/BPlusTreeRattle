@@ -4,20 +4,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod PageRemove ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use
-    List, [], drop, length, refl, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+from RattleGenerated.Prelude use List, [], drop, length, refl, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
 from std.List use map
 from std.Path use ap, sym, subst, subst⁻¹, ◌∙◌
 from Rattle.bplustree.specs.Page use
-    HDR, PAGE, Same, CellsIn, cell_of, cell_size, cells_of, count_of, garbage_of, key_at, klen_at, put16, remove_at,
-    slot_at, slots, top_of, u16_at, unshift, value_at, vlen_at, weight, WellFormed, without_cell
+    HDR, PAGE, Same, CellsIn, cell_of, cell_size, cells_of, count_of, garbage_of, klen_at, put16, remove_at, slot_at,
+    slots, top_of, u16_at, unshift, vlen_at, weight, WellFormed, without_cell
 from Rattle.bplustree.crate.proofs.Page use length-bytes-from, length-slots
 from Rattle.bplustree.crate.proofs.PageWrite use
     cells-same, cellsin-join, cellsin-split, length-map', length-put16, map-app, put16-read, same-put16,
     same-refl, same-trans, same-widen, slots-same, slots-split, take-app, u16-same, weight-app
 from Rattle.bplustree.crate.proofs.PageInsert use cell-in, count-cells
 from Rattle.bplustree.crate.needs use
-    page-remove_cell-rd-2-requires-goal, page-remove_cell-rd-3-requires-goal, page-remove_cell-wr-2-requires-goal,
+    page-remove_cell-rd-2-requires-goal, page-remove_cell-rd-3-requires-goal, page-remove_cell-wr-requires-goal, page-remove_cell-wr-2-requires-goal,
+    page-remove_cell-slots_down-requires-goal,
     page-remove_cell-returns-goal, page-impl-Page-remove-remove_cell-requires-goal
 
 -- ---- Moving slots down
@@ -166,32 +166,45 @@ adds-up bs off klen vlen size old garbage i o k v s g e =
   let c : cell_size bs off ≡ cell_size bs (slot_at bs i) = ap (cell_size bs) o in
   omega only (c, k, v, s, g, e)
 
-pub page-remove_cell-wr-2-requires {𝓁} : page-remove_cell-wr-2-requires-goal {𝓁}
-page-remove_cell-wr-2-requires known =
+pub page-remove_cell-slots_down-requires {𝓁} : page-remove_cell-slots_down-requires-goal {𝓁}
+page-remove_cell-slots_down-requires known =
+  let r : WellFormed known.args.bytes.old × (known.args.i < count_of known.args.bytes.old) = known.requires in
+  let last : known.last.result ≡ count_of known.args.bytes.old - 1 = known.last.is ∙ ap (λ c. c - 1) known.rd.ensures.value.0 in
+  (omega only (last, r.1), omega only (last, r.1, r.0.0, r.0.1, r.0.2))
+
+pub page-remove_cell-wr-requires {𝓁} : page-remove_cell-wr-requires-goal {𝓁}
+page-remove_cell-wr-requires known =
   let bs = known.args.bytes.old in
   let i = known.args.i in
   let r : WellFormed bs × (i < count_of bs) = known.requires in
   let g = adds-up bs known.rd-off.result known.rd-2.result known.rd-3.result known.size.result known.rd-4.result
             known.garbage.result i known.rd-off.ensures.value.0 known.rd-2.ensures.value.0 known.rd-3.ensures.value.0
             known.size.is known.rd-4.ensures.value.0 known.garbage.is in
-  (omega only (known.loop-s.invariant.1), omega only (g, garbage-fits bs i r.0 r.1))
+  let l = ap length known.slots_down.ensures.value ∙ (same-unshift bs i (known.last.result - i)).0 in
+  (omega only (l, r.0.0), omega only (g, garbage-fits bs i r.0 r.1))
+
+pub page-remove_cell-wr-2-requires {𝓁} : page-remove_cell-wr-2-requires-goal {𝓁}
+page-remove_cell-wr-2-requires known =
+  let bs = known.args.bytes.old in
+  let r : WellFormed bs × (known.args.i < count_of bs) = known.requires in
+  let l = ap length known.slots_down.ensures.value ∙ (same-unshift bs known.args.i (known.last.result - known.args.i)).0 in
+  let l2 = ap length known.wr.ensures.value ∙ length-put16 known.borrow-slots_down.new 4 known.garbage.result in
+  (omega only (l, l2, r.0.0), omega only (known.last.is, known.rd.ensures.value.1))
 
 pub page-remove_cell-returns {𝓁} : page-remove_cell-returns-goal {𝓁}
 page-remove_cell-returns known =
   let bs = known.args.bytes.old in
   let i = known.args.i in
-  let I = known.loop-s.invariant in
-  let lb = known.loop-s.bytes in
+  let lb = known.borrow-slots_down.new in
   let r : WellFormed bs × (i < count_of bs) = known.requires in
   let g = adds-up bs known.rd-off.result known.rd-2.result known.rd-3.result known.size.result known.rd-4.result
             known.garbage.result i known.rd-off.ensures.value.0 known.rd-2.ensures.value.0 known.rd-3.ensures.value.0
             known.size.is known.rd-4.ensures.value.0 known.garbage.is in
   let last : known.last.result ≡ count_of bs - 1 = known.last.is ∙ ap (λ c. c - 1) known.rd.ensures.value.0 in
-  let z : known.last.result - known.loop-s.s ≡ 0 = omega only (known.loop-s-test.is) in
   let b1 : lb ≡ unshift bs i (count_of bs - 1 - i) =
-        sym (ap (unshift lb known.loop-s.s) z) ∙ I.2 ∙ ap (λ l. unshift bs i (l - i)) last in
+        known.slots_down.ensures.value ∙ ap (λ l. unshift bs i (l - i)) last in
   let b3 : known.args.bytes.new ≡ without_cell bs i =
-        known.wr-3.ensures.value ∙ ap (λ b. put16 b 0 known.last.result) known.wr-2.ensures.value
+        known.wr-2.ensures.value ∙ ap (λ b. put16 b 0 known.last.result) known.wr.ensures.value
           ∙ (λ k. put16 (put16 (b1 k) 4 (g k)) 0 (last k)) in
   subst⁻¹ (λ b. WellFormed b × (cells_of b ≡ remove_at (cells_of bs) i)) b3 (without-cell bs i r.0 r.1)
 
