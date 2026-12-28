@@ -5,7 +5,7 @@ use core::slice::chunk_at_mut;
 use core::slot::{Slot, empty_array, move_from, move_within};
 
 /// The slots in each row: a node's room for entries, or for children. It is one more than a node may keep, so a node
-/// can take one too many and split then. A search looks at all of them, in rounds of probes that suit 64.
+/// can take one too many and split then. A search looks at all of them, in two rounds that suit 64.
 pub(crate) const ROOM: usize = 64;
 
 /// Items of at most this many bytes are shifted steadily.

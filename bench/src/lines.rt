@@ -373,6 +373,7 @@ pub fn boxed(n: u64, kind: &str) {
 pub fn flat(n: u64, kind: &str) {
     let keys = shuffled(n);
     if n == 0 {
+        check::<numbers::BPlusTreeMap<u64>>("now");
         check::<plain::BPlusTreeMap<u64, 7, 5, 0>>("sizes");
         check::<plain::BPlusTreeMap<u64, 127, 43, 0>>("sizes");
         check::<plain::BPlusTreeMap<u64, 127, 64, 2>>("search-2");

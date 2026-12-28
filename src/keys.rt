@@ -131,49 +131,30 @@ fn pad(slots: &mut [Slot<u64>; ROOM], len: usize)
     }
 }
 
-/// Finds the place in three rounds of three probes that don't wait for each other. No branch depends on the key.
+/// Finds the place in two rounds: among the last keys of the row's eights, and then in one of them. The probes of a round
+/// don't wait for each other, and no branch depends on the key. More rounds of fewer probes would be less work, but take
+/// longer when something waits for the place, as going down to a child does.
 #[total]
 #[inline(always)]
 fn probe(all: &[u64], key: u64) -> usize
     requires { specs.numbers.Rising all.now × (length all.now ≡ 64) }
     ensures { specs.numbers.RoutesTo key all.now result }
 {
-    let wide = quarter(all, 0, 16, key);
-    let near = quarter(all, wide, 4, key);
-    let low = quarter(all, near, 1, key);
-    if all[low] <= key {
-        low + 1
-    } else {
-        low
+    let mut eight = 0;
+    let mut k = 0;
+    while k < 7 {
+        if all[8 * k + 7] <= key {
+            eight += 8;
+        }
+        k += 1;
     }
-}
-
-/// Given that `key` goes no more than `4 * step` places after `low`, a place that it goes no more than `step` after.
-#[total]
-#[inline(always)]
-fn quarter(all: &[u64], low: usize, step: usize, key: u64) -> usize
-    requires {
-        specs.numbers.Rising all.now × (low + 3 * step < length all.now)
-            × (low ≤ specs.numbers.atmost_count key all.now)
-            × (specs.numbers.atmost_count key all.now ≤ low + 4 * step)
+    let mut place = eight;
+    let mut i = 0;
+    while i < 8 {
+        if all[eight + i] <= key {
+            place += 1;
+        }
+        i += 1;
     }
-    ensures {
-        (result ≤ low + 3 * step) × (result ≤ specs.numbers.atmost_count key all.now)
-            × (specs.numbers.atmost_count key all.now ≤ result + step)
-    }
-{
-    let one = low + step;
-    let two = one + step;
-    let three = two + step;
-    let mut next = low;
-    if all[one] <= key {
-        next = one;
-    }
-    if all[two] <= key {
-        next = two;
-    }
-    if all[three] <= key {
-        next = three;
-    }
-    next
+    place
 }

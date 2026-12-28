@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Slots ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, max, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, ℕ, ◌≡◌, ◌∷◌
+from Prim.Native.Nat use suc, zero, max, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, ℕ, ◌≡◌, ◌⊎◌, ◌∷◌
 from RattleGenerated.Logic.Types.Forms use at_any_ends, read_code
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Model use Model, number, pair
@@ -11,7 +11,8 @@ from std.List use map
 from std.Path use ap
 from native.List use get_elem?, length-map
 from Rattle.bplustree.crate.given use
-    row-Row-is_parametric-goal, row-impl-Drop-for-Row-T-drop-given, slots-lower-given, slots-raise-given
+    keys-probe-given, row-Row-is_parametric-goal, row-impl-Drop-for-Row-T-drop-given, slots-lower-given, slots-raise-given
+from Rattle.bplustree.specs.Numbers use atmost_count
 from Rattle.bplustree.specs.Row use IsFullTo, Lowered, Raised, Same
 
 -- The first chunk after `i` may have been written over: it's kept aside.
@@ -31,6 +32,20 @@ slots-lower _ = record {
     × Same it.args.slots.old it.slots.old 0 it.args.i
     × Lowered it.args.slots.old it.slots.old (it.args.i + 16) it.place
     × ((k : ℕ) → it.args.i + 16 < k → it.place < k → get_elem? it.slots.old k ≡ get_elem? it.args.slots.old k);
+}
+
+-- Either every key probed so far is at most `key`, or the place was found.
+abbrev pub keys-probe {𝓁} : keys-probe-given {𝓁, _}
+keys-probe = record {
+  loop-k = λ it.
+    let count = atmost_count it.key it.all.now in
+    (it.k ≤ 7) × (it.eight ≤ 8 * it.k) × (it.eight ≤ count) × ((it.eight ≡ 8 * it.k) ⊎ (count < it.eight + 8));
+  loop-k-measure = λ it. 7 - it.k;
+  loop-i-measure = λ it. 8 - it.i;
+  loop-i = λ it.
+    let count = atmost_count it.key it.all.now in
+    (it.i ≤ 8) × (it.eight ≤ 56) × (it.place ≤ it.eight + it.i) × (it.place ≤ count) × (count ≤ it.eight + 8)
+      × ((it.place ≡ it.eight + it.i) ⊎ (count ≤ it.place));
 }
 
 abbrev pub row-impl-Drop-for-Row-T-drop {𝓁} : (generics : _) → row-impl-Drop-for-Row-T-drop-given {𝓁, _} generics

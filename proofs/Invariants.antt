@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 pub mod Numbers
 pub mod Slots
 pub from Rattle.bplustree.crate.invariants.Slots use
-    row-Row-is_parametric, row-impl-Drop-for-Row-T-drop, slots-lower, slots-raise
+    keys-probe, row-Row-is_parametric, row-impl-Drop-for-Row-T-drop, slots-lower, slots-raise
 pub from Rattle.bplustree.crate.invariants.Numbers use
     numbers-impl-BPlusTreeMap-V-range,
     numbers-impl-Iterator-for-Range-a-V-next, numbers-impl-Node-V-get-size, numbers-impl-Node-V-get-size-settled,

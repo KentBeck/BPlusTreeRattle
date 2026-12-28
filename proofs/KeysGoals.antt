@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod KeysGoals ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use min, ◌-◌, ◌<◌
+from Prim.Native.Nat use min, ◌*◌, ◌-◌, ◌<◌
 from RattleGenerated.Prelude use List, Option, Some, inl, inr, length, ℕ, ◌+◌, ◌++◌, ◌≡◌
 from native.List use get_elem?, length-set, lengths, replicate, set, take-replicate
 from std.Path use ap, subst, subst⁻¹, ◌∙◌
@@ -44,9 +44,10 @@ from Rattle.bplustree.crate.needs use
     keys-impl-Keys-share-returns-clause-back-goal,
     keys-impl-Keys-share-returns-clause-front-goal,
     keys-pad-returns-clause-padded-goal,
-    keys-probe-quarter-wide-requires-goal,
-    keys-probe-returns-goal,
-    keys-quarter-returns-goal
+    keys-probe-loop-i-init-goal,
+    keys-probe-loop-i-preserved-goal,
+    keys-probe-loop-k-preserved-goal,
+    keys-probe-returns-goal
 
 pub keys-impl-Keys-len-returns {𝓁} : keys-impl-Keys-len-returns-goal {𝓁}
 keys-impl-Keys-len-returns known =
@@ -319,54 +320,65 @@ keys-impl-Keys-place-returns known =
   let back : key ≡ (key - 1) + 1 = grind in
   subst⁻¹ (λ k. BelongsAt k ks known.route.result) back (belongs-over (key - 1) known.route.result ks known.route.ensures.value)
 
-pub keys-quarter-returns {𝓁} : keys-quarter-returns-goal {𝓁}
-keys-quarter-returns known =
+pub keys-probe-loop-k-preserved {𝓁} : keys-probe-loop-k-preserved-goal {𝓁}
+keys-probe-loop-k-preserved known =
   let xs = known.args.all.now in
   let key = known.args.key in
   let c = atmost_count key xs in
+  let inv = known.loop-k.invariant in
   let rising = known.requires.0 in
-  let at_1 : get_elem? xs known.one.result ≡ Some known.element-all.value =
-        known.element-all.is in
-  let at_2 : get_elem? xs known.two.result ≡ Some known.element-all-2.value =
-        known.element-all-2.is in
-  let at_3 : get_elem? xs known.three.result ≡ Some known.element-all-3.value =
-        known.element-all-3.is in
-  let low = probe-low key in
-  let high = probe-high key in
-  elim known.if-all-key-3.branch [
-    | inl w3 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
-        w3.next-is, low known.three.result _ xs rising at_3 w3.if-all-key-3.is)
-    | inr w3 ↦
-        let up_3 = high known.three.result _ xs rising at_3 w3.if-all-key-3.is in
-        elim known.if-all-key-2.branch [
-          | inl w2 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
-              w3.next-is, w2.next-is, up_3, low known.two.result _ xs rising at_2 w2.if-all-key-2.is)
-          | inr w2 ↦
-              let up_2 = high known.two.result _ xs rising at_2 w2.if-all-key-2.is in
-              elim known.if-all-key.branch [
-                | inl w1 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
-                    w3.next-is, w2.next-is, w1.next-is, up_2, low known.one.result _ xs rising at_1 w1.if-all-key.is)
-                | inr w1 ↦ omega only (known.one.is, known.two.is, known.three.is, known.requires,
-                    w3.next-is, w2.next-is, w1.next-is, high known.one.result _ xs rising at_1 w1.if-all-key.is)
-              ]
-        ]
+  let at : get_elem? xs ((8 * known.loop-k.k) + 7) ≡ Some known.element-all.value = known.element-all.is in
+  let step = known.k.is in
+  let below = known.loop-k-test.is in
+  elim known.if-all-key.branch [
+    | inl way ↦
+        let low = probe-low key _ _ xs rising at way.if-all-key.is in
+        let new = way.eight-is ∙ way.eight.is in
+        let every : known.loop-k.eight ≡ 8 * known.loop-k.k = omega only (inv.1, inv.3, low) in
+        (omega only (step, below), omega only (new, step, every), omega only (new, every, low), inl (omega only (new, step, every)))
+    | inr way ↦
+        let high = probe-high key _ _ xs rising at way.if-all-key.is in
+        let new = way.eight-is in
+        (omega only (step, below), omega only (new, step, inv.1), omega only (new, inv.2),
+          inr (omega only (new, inv.3, high)))
   ]
 
-pub keys-probe-quarter-wide-requires {𝓁} : keys-probe-quarter-wide-requires-goal {𝓁}
-keys-probe-quarter-wide-requires known =
-  (known.requires.0, omega only (known.requires.1), omega,
-    omega only (atmost-count-length known.args.key known.args.all.now, known.requires.1))
+pub keys-probe-loop-i-init {𝓁} : keys-probe-loop-i-init-goal {𝓁}
+keys-probe-loop-i-init known =
+  let inv = known.loop-k.invariant in
+  let count = atmost-count-length known.args.key known.args.all.now in
+  let done = known.loop-k-test.is in
+  let within = known.requires.1 in
+  (omega, omega only (inv.0, inv.1), omega, omega only inv.2, omega only (inv.0, inv.3, count, done, within), inl omega)
+
+pub keys-probe-loop-i-preserved {𝓁} : keys-probe-loop-i-preserved-goal {𝓁}
+keys-probe-loop-i-preserved known =
+  let xs = known.args.all.now in
+  let key = known.args.key in
+  let c = atmost_count key xs in
+  let inv = known.loop-i.invariant in
+  let rising = known.requires.0 in
+  let at : get_elem? xs (known.loop-k.eight + known.loop-i.i) ≡ Some known.element-all.value = known.element-all.is in
+  let step = known.i.is in
+  let below = known.loop-i-test.is in
+  elim known.if-all-key-2.branch [
+    | inl way ↦
+        let low = probe-low key _ _ xs rising at way.if-all-key-2.is in
+        let new = way.place-is ∙ way.place.is in
+        let every : known.loop-i.place ≡ known.loop-k.eight + known.loop-i.i = omega only (inv.2, inv.5, low) in
+        (omega only (step, below), inv.1, omega only (new, step, every), omega only (new, every, low), inv.4,
+          inl (omega only (new, step, every)))
+    | inr way ↦
+        let high = probe-high key _ _ xs rising at way.if-all-key-2.is in
+        let new = way.place-is in
+        (omega only (step, below), inv.1, omega only (new, step, inv.2), omega only (new, inv.3), inv.4,
+          inr (omega only (new, inv.5, high)))
+  ]
 
 pub keys-probe-returns {𝓁} : keys-probe-returns-goal {𝓁}
 keys-probe-returns known =
   let key = known.args.key in
   let xs = known.args.all.now in
-  let i = known.quarter-low.result in
-  let near = known.quarter-low.ensures.value in
-  let at : get_elem? xs i ≡ Some known.element-all.value =
-        known.element-all.is in
-  let same : known.if-all-key.value ≡ atmost_count key xs = elim known.if-all-key.branch [
-    | inl way ↦ omega only (near, way.value-is, probe-low key i _ xs known.requires.0 at way.if-all-key.is)
-    | inr way ↦ omega only (near, way.value-is, probe-high key i _ xs known.requires.0 at way.if-all-key.is)
-  ] in
+  let inv = known.loop-i.invariant in
+  let same : known.loop-i.place ≡ atmost_count key xs = omega only (inv, known.loop-i-test.is) in
   subst⁻¹ (RoutesTo key xs) same (routes-count key xs known.requires.0)

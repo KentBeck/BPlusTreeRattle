@@ -233,6 +233,27 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - `PROBED` and counting are gone: one search serves every size.
      - Reborrow a box once (`let other = &mut *more;`) before changing two of its fields: otherwise the node's invariant is checked between the two changes, when it doesn't hold.
      - Refused mutations, 16: a shift or a deal that forgets items, a slot not padded after a removal or a deal, no case for the largest key, a strict probe, lengths swapped, a leaf split at a quarter, one that keeps 64, values dealt unlike keys, the wrong separator out of a branch, and quick changes to a leaf that is full or has 16. Accepted, 1: a row that forgets to drop its last item. Contracts don't speak of drops; the test `each_value_is_dropped_once` catches it.
+  5. (done) Remove at 100,000 keys, which was 9 ns behind `BTreeMap` (Kent said "speed up remove").
+     - It wasn't the shifting. `remove` was behind by about as much as a chained `get`, at 10,000 keys and at 100,000: it waits for the search in each node, which had four steps that each waited for the last.
+     - **Kept: `probe` in two rounds**, seven probes at the ends of the eights and then all of one eight. More probes, but fewer steps in a row. Before / now / `BTreeMap`, best and median ns of 31 interleaved runs, 7 at 1M:
+
+       | | insert | get | chained get | sum of 100 | sum of 10,000 | remove |
+       |---|---|---|---|---|---|---|
+       | 10,000: before | 48, 56 | 14, 15 | 43, 45 | 124, 127 | 6427, 6587 | 43, 47 |
+       | now | 44, 52 | 18, 20 | 37, 41 | 116, 122 | 6413, 6566 | 40, 43 |
+       | `BTreeMap` | 46, 54 | 14, 16 | 38, 41 | 132, 139 | 7714, 7946 | 38, 40 |
+       | 100,000: before | 66, 72 | 26, 28 | 70, 76 | 167, 181 | 8415, 8982 | 64, 70 |
+       | now | 60, 65 | 31, 34 | 61, 67 | 156, 195 | 8413, 10,394 | 57, 62 |
+       | `BTreeMap` | 67, 70 | 29, 31 | 64, 70 | 156, 185 | 8188, 8527 | 57, 62 |
+       | 1M: before | 141, 175 | 104, 127 | 296, 336 | 568, 773 | 18,512, 27,613 | 158, 203 |
+       | now | 131, 150 | 101, 142 | 201, 295 | 411, 645 | 17,193, 27,395 | 131, 185 |
+       | `BTreeMap` | 142, 151 | 119, 140 | 231, 277 | 503, 666 | 17,412, 26,049 | 138, 153 |
+
+     - The price is a `get` that nothing waits for: 4 to 5 ns slower, as the processor overlaps such gets and then only the number of probes counts.
+     - No gain at remove from: taking the value before the key, shifting half a row when the rest is empty, `move_within` for every shift (worse at 10,000), merging under 8, rows that begin a cache line, or the count without a branch. Counting all 64 keys, or three probes and then 16 keys, was slower than two rounds of eight.
+     - Its proof is one invariant a round: either every key probed so far is at most `key`, or the place was found. A round with a symbolic step would have to know that the step divides the distance, so the two rounds are written out.
+     - `bench 0 flat` didn't check the proved map itself, only the prototypes (`bench 0 fixed 0` did). It does now, and it agrees with `BTreeMap`.
+     - Refused mutations: each round one probe short, the wrong key of an eight, and `<` for `<=` in each round.
 
 ### Risks
 

@@ -55,18 +55,18 @@ Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with one million random keys 
 
 The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. With 100,000 keys, `BTreeMap` is level or ahead except on short ranges of short keys. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
-With random `u64` keys and `u64` values, in nanoseconds (medians of 7 interleaved runs, 13 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
+With random `u64` keys and `u64` values, in nanoseconds (medians of 7 interleaved runs, 31 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 
 | | 1,000,000 keys: map from `u64` | `BTreeMap<u64, u64>` | 100,000 keys: map from `u64` | `BTreeMap<u64, u64>` |
 |---|---|---|---|---|
-| insert | 139 | 168 | 67 | 68 |
-| get | 97 | 111 | 27 | 30 |
-| get, each depending on the last | 254 | 238 | 71 | 67 |
-| sum of 100 in a row | 496 | 615 | 178 | 165 |
-| sum of 10,000 in a row | 18,927 | 19,568 | 9024 | 8381 |
-| remove | 159 | 150 | 66 | 58 |
+| insert | 150 | 151 | 65 | 70 |
+| get | 142 | 140 | 34 | 31 |
+| get, each depending on the last | 295 | 277 | 67 | 70 |
+| sum of 100 in a row | 645 | 666 | 195 | 185 |
+| sum of 10,000 in a row | 27,395 | 26,049 | 10,394 | 8527 |
+| remove | 185 | 153 | 62 | 62 |
 
-The machine is noisy: read these as rough, above all at 1,000,000 keys, where the best runs put `BTreeMap` level at `insert` and sums of 100 and 9% ahead at sums of 10,000. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. A search looks at a whole row of 64, whose unused slots hold the largest number, in three rounds of three probes that don't wait for each other, and no branch depends on the key. Making room in a row for a small item takes the same steps wherever the item goes, so the processor has nothing to guess wrong there either.
+The machine is noisy, and was busier than usual in this sitting: read these as rough, above all at 1,000,000 keys. Against `BTreeMap` in the best runs, at 100,000 keys, `insert` took 60 to 67, chained `get` 61 to 64, `remove` 57 to 57, and `get` 31 to 29. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. A search looks at a whole row of 64, whose unused slots hold the largest number, in two rounds of probes, the last key of each eight and then one eight. The probes of a round don't wait for each other, and no branch depends on the key. Making room in a row for a small item takes the same steps wherever the item goes, so the processor has nothing to guess wrong there either.
 
 See `CLAUDE.md` for the plan.
 
