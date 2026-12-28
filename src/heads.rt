@@ -1,0 +1,130 @@
+//! Guesses at where a key is among a page's keys: a few bytes of each key, in order and side by side, so that a search
+//! reads a line or two of memory and not a cell a step. No contract says that a guess is right. A search checks it
+//! against the keys themselves, so a wrong guess costs time and nothing else.
+
+/// Four bytes of each key, as a number that orders as they do: those after the first `skip`, which the keys share.
+#[derive(Drop)]
+pub(crate) struct Heads {
+    heads: Vec<u32>,
+    skip: usize,
+}
+
+/// The four bytes of `key` from `skip` on, highest first, with zeros past its end.
+#[total]
+#[inline(always)]
+fn head(key: &[u8], skip: usize) -> u32 {
+    if skip < key.len() && 4 <= key.len() - skip {
+        let four = &key[skip..skip + 4];
+        return (four[0] as u32) << 24 | (four[1] as u32) << 16 | (four[2] as u32) << 8 | four[3] as u32;
+    }
+    let mut head: u32 = 0;
+    if skip < key.len() {
+        head = (key[skip] as u32) << 24;
+        if 1 < key.len() - skip {
+            head = head | (key[skip + 1] as u32) << 16;
+            if 2 < key.len() - skip {
+                head = head | (key[skip + 2] as u32) << 8;
+            }
+        }
+    }
+    head
+}
+
+impl Heads {
+    #[total]
+    pub(crate) fn new() -> Heads {
+        Heads { heads: Vec::new(), skip: 0 }
+    }
+
+    /// How many heads are below `h`, if they ascend. No branch depends on `h`.
+    #[total]
+    #[inline(always)]
+    fn below(&self, h: u32) -> usize {
+        let heads = self.heads.as_slice();
+        let mut left = heads.len();
+        if left == 0 {
+            return 0;
+        }
+        let mut at = 0;
+        while left > 1 {
+            let half = left / 2;
+            at += if heads[at + half - 1] < h { half } else { 0 };
+            left -= half;
+        }
+        if heads[at] < h { at + 1 } else { at }
+    }
+
+    /// Where the first key that isn't below `key` may be.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn first(&self, key: &[u8]) -> usize {
+        self.below(head(key, self.skip))
+    }
+
+    /// Where the last key that is at most `key` may be.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn last(&self, key: &[u8]) -> usize {
+        let h = head(key, self.skip);
+        let count = if h == u32::MAX { self.heads.len() } else { self.below(h + 1) };
+        if count == 0 { 0 } else { count - 1 }
+    }
+
+    /// Forgets the heads, to start again with `key`'s alone.
+    #[total]
+    pub(crate) fn start(&mut self, key: &[u8]) {
+        self.heads.clear();
+        self.skip = if key.len() > 4 { key.len() - 4 } else { 0 };
+        self.push(key);
+    }
+
+    /// Puts `key`'s head after the others.
+    #[total]
+    pub(crate) fn push(&mut self, key: &[u8]) {
+        let h = head(key, self.skip);
+        self.heads.push(h);
+    }
+
+    /// Puts `key`'s head at `i`, next to that of `near`. False if `key` doesn't share the bytes that the others share:
+    /// then there are no heads any more, and fewer bytes to skip, and the caller pushes every key's.
+    #[total]
+    pub(crate) fn insert(&mut self, i: usize, key: &[u8], near: &[u8]) -> bool {
+        if self.skip <= key.len() && self.skip <= near.len() && &key[..self.skip] == &near[..self.skip] {
+            if i <= self.heads.len() {
+                let h = head(key, self.skip);
+                self.heads.insert(i, h);
+            }
+            return true;
+        }
+        self.heads.clear();
+        self.skip = shared(key, near);
+        false
+    }
+
+    #[total]
+    pub(crate) fn remove(&mut self, i: usize) {
+        if i < self.heads.len() {
+            self.heads.remove(i);
+        }
+    }
+}
+
+/// How many bytes two strings share at the start.
+#[total]
+fn shared(a: &[u8], b: &[u8]) -> usize {
+    let mut p = 0;
+    while p < a.len() && p < b.len() && a[p] == b[p] {
+        p += 1;
+    }
+    p
+}
+
+/// The cell to look at next: `guess`, if it is one of those left, and otherwise the middle one.
+#[total]
+#[inline(always)]
+pub(crate) fn pick(guess: usize, lo: usize, hi: usize) -> usize
+    requires { lo < hi }
+    ensures { (lo ≤ result) × (result < hi) }
+{
+    if lo <= guess && guess < hi { guess } else { lo + (hi - lo) / 2 }
+}

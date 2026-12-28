@@ -4,6 +4,7 @@
 
 #![targets("x86_64-linux")]
 
+mod heads;
 mod keys;
 mod leaf;
 pub mod numbers;
@@ -1196,5 +1197,29 @@ mod tests {
         }
         assert!(split_by_remove > 0);
         assert!(most_branches > 20);
+    }
+
+    #[test]
+    fn a_wrong_guess_still_finds_the_child() {
+        // A page keeps four bytes of each key to guess by. Here a page's are often all equal, as its first keys share
+        // little with the rest.
+        let mut map = BPlusTreeMap::new();
+        let mut n: usize = 0;
+        while n < 4000 {
+            // 1237 and 4000 have no common factor, so this meets every number below 4000 once.
+            let i = n * 1237 % 4000;
+            let k = [b'a' + (i / 100) as u8, 0, 0, 0, 0, (i / 256) as u8, (i % 256) as u8];
+            assert!(map.insert(&k, &[(i % 251) as u8]).is_none());
+            n += 1;
+        }
+        let mut i: usize = 0;
+        while i < 4000 {
+            let k = [b'a' + (i / 100) as u8, 0, 0, 0, 0, (i / 256) as u8, (i % 256) as u8];
+            assert!(map.get(&k).is_some_and(|value| value == &[(i % 251) as u8]));
+            assert!(map.get(&k[..6]).is_none());
+            assert!(map.range(&k, &[255]).next().is_some_and(|(key, _)| key == &k));
+            i += 1;
+        }
+        assert!(map.len() == 4000);
     }
 }

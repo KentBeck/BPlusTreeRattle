@@ -221,14 +221,14 @@ page-impl-Page-lower-loop-lo-preserved known =
   let I = known.loop-lo.invariant in
   let cs = known.args.self.now in
   let key = known.args.key.now in
-  let mid = known.mid.result in
+  let mid = known.pick-mid.result in
   let x = key_of_cell cs mid in
-  let inside : mid < length cs = grind (known.mid.is, known.loop-lo-test.is, I.1) in
+  let inside : mid < length cs = omega only (known.pick-mid.ensures.value.1, I.1) in
   let at : get_elem? (keys_of cs) mid ≡ Some x = keys-elem cs mid inside in
   elim known.if-eq.branch [
     | inl way ↦
         let lt : bytes_keys.lt x key = grind (way.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value) in
-        (grind (way.lo-is, way.hi-is, way.lo.is, known.mid.is, known.loop-lo-test.is),
+        (grind (way.lo-is, way.hi-is, way.lo.is, known.pick-mid.ensures.value, known.loop-lo-test.is),
          grind (way.hi-is, I.1),
          let next : known.if-eq.lo ≡ suc mid = grind (way.lo-is, way.lo.is) in
          subst⁻¹ (λ n. Below bytes_keys key (take n (keys_of cs))) next
@@ -239,8 +239,8 @@ page-impl-Page-lower-loop-lo-preserved known =
           | inl lt ↦ absurd (grind (way.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value, lt))
           | inr le ↦ le
         ] in
-        (grind (way.lo-is, way.hi-is, known.mid.is, known.loop-lo-test.is),
-         grind (way.hi-is, known.mid.is, known.loop-lo-test.is, I.1),
+        (grind (way.lo-is, way.hi-is, known.pick-mid.ensures.value, known.loop-lo-test.is),
+         grind (way.hi-is, known.pick-mid.ensures.value, known.loop-lo-test.is, I.1),
          subst⁻¹ (λ n. Below bytes_keys key (take n (keys_of cs))) way.lo-is I.2,
          subst⁻¹ (λ n. AtLeast bytes_keys key (drop n (keys_of cs))) way.hi-is
            (asc-atleast-drop (keys_of cs) mid x key known.requires at le))

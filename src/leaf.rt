@@ -157,8 +157,7 @@ fn seek(page: &Page, key: &[u8]) -> (usize, bool)
     requires { specs.bytes.Ascending (specs.bytes.keys page.now) }
     ensures { specs.leaf.Sits key.now page.now result.0 result.1 }
 {
-    let i = page.lower(key);
-    (i, i < page.len() && page.cmp_key(i, key) == Ordering::Equal)
+    page.seek(key)
 }
 
 /// Puts `(key, value)` in the page at `i`. If it has no room, splits the cells at half their weight, and returns the
@@ -349,5 +348,27 @@ mod tests {
         assert!(split.is_some_and(|(sep, right)| sep.as_slice() == b"ci" && right.len() == 2));
         assert!(shortest(b"ab", b"abcd") == b"abc");
         assert!(shortest(b"", b"x") == b"x");
+    }
+
+    #[test]
+    fn a_wrong_guess_still_finds_the_place() {
+        let mut leaf = Leaf::new();
+        let mut i = 0;
+        // The page keeps four bytes of each key to guess by. Here they are equal in half the keys, so that most guesses are
+        // wrong.
+        while i < 100 {
+            let two = key(i * 2);
+            let k = [b'a' + (i / 50) as u8, 0, 0, 0, 0, two[0], two[1]];
+            assert!(leaf.insert(&k, b"v").1.is_none());
+            i += 1;
+        }
+        let mut i = 0;
+        while i < 200 {
+            let two = key(i);
+            let k = [b'a' + (i / 100) as u8, 0, 0, 0, 0, two[0], two[1]];
+            assert!(leaf.lower(&k) == i / 2 + i % 2);
+            assert!(leaf.get(&k).is_some() == (i % 2 == 0));
+            i += 1;
+        }
     }
 }

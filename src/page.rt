@@ -3,6 +3,7 @@
 
 use core::cmp::Ordering;
 use core::marker::Model;
+use crate::heads::{Heads, pick};
 
 pub(crate) const PAGE: usize = 4096;
 pub(crate) const HDR: usize = 8;
@@ -10,12 +11,14 @@ pub(crate) const HDR: usize = 8;
 #[derive(Drop)]
 pub(crate) struct Page {
     bytes: Vec<u8>,
+    /// Where to look first for a key. Contracts say nothing of it.
+    heads: Heads,
     ghost formed: { specs.page.WellFormed bytes },
 }
 
 impl Model for Page {
     ghost Value = { List (List ℕ × List ℕ) };
-    ghost Page = { λ bytes. specs.page.cells_of bytes };
+    ghost Page = { λ bytes heads. specs.page.cells_of bytes };
 }
 
 /// The two bytes at `at`, little endian.
@@ -167,6 +170,19 @@ pub(crate) fn shortest<'a>(left: &[u8], right: &'a [u8]) -> &'a [u8]
     right
 }
 
+/// The key of cell `i`, lent from the bytes.
+#[total]
+#[inline(always)]
+fn key_in(bytes: &Vec<u8>, i: usize) -> &[u8]
+    requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
+    ensures { result.now ≡ specs.page.key_of_cell (specs.page.cells_of bytes.now) i }
+{
+    let off = rd(bytes, HDR + 2 * i);
+    let start = off + 4;
+    let end = start + rd(bytes, off);
+    &bytes[start..end]
+}
+
 impl Page {
     /// A page with no cells.
     #[total]
@@ -174,7 +190,7 @@ impl Page {
         ensures { result ≡ [] }
     {
         let bytes = fresh();
-        Page { bytes }
+        Page { bytes, heads: Heads::new() }
     }
 
     /// Puts `(key, value)` at position `i`, compacting the page first if the free gap is too small but the garbage
@@ -201,7 +217,29 @@ impl Page {
             self.bytes = compact(&self.bytes);
         }
         insert_cell(&mut self.bytes, i, key, value);
+        self.note(i, key);
         true
+    }
+
+    /// Keeps the head of `key`, which is now cell `i`'s.
+    #[total]
+    fn note(&mut self, i: usize, key: &[u8])
+        ensures { self.new ≡ self.old }
+    {
+        let count = self.len();
+        if count == 1 {
+            self.heads.start(key);
+            return;
+        }
+        let near = if i == 0 { 1 } else { i - 1 };
+        if near >= count || self.heads.insert(i, key, key_in(&self.bytes, near)) {
+            return;
+        }
+        let mut k = 0;
+        while k < count {
+            self.heads.push(key_in(&self.bytes, k));
+            k += 1;
+        }
     }
 
     /// Takes out cell `i`.
@@ -211,6 +249,7 @@ impl Page {
         ensures { self.new ≡ specs.page.remove_at self.old i }
     {
         remove_cell(&mut self.bytes, i);
+        self.heads.remove(i);
     }
 
     /// How the key of cell `i` compares with `key`.
@@ -222,7 +261,7 @@ impl Page {
         compare(self.key(i), key)
     }
 
-    /// Where `key` belongs among the keys, which ascend: by halving.
+    /// Where `key` belongs among the keys, which ascend: at the first guess or next to it, or else by halving.
     #[total]
     pub(crate) fn lower(&self, key: &[u8]) -> usize
         requires { specs.bytes.Ascending (specs.bytes.keys self.now) }
@@ -230,18 +269,52 @@ impl Page {
     {
         let mut lo = 0;
         let mut hi = self.len();
+        let mut guess = self.heads.first(key);
+        let mut first = true;
         while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+            let mid = pick(guess, lo, hi);
             if self.cmp_key(mid, key) == Ordering::Less {
                 lo = mid + 1;
+                guess = hi;
             } else {
                 hi = mid;
+                guess = if first && mid > 0 { mid - 1 } else { hi };
             }
+            first = false;
         }
         lo
     }
 
-    /// In a branch's page, the child where `key` goes: how many keys are at or below it. By halving.
+    /// Where `key` is among the keys, or where it belongs, and whether it is there. As `lower` does, but it stops at `key`.
+    #[total]
+    pub(crate) fn seek(&self, key: &[u8]) -> (usize, bool)
+        requires { specs.bytes.Ascending (specs.bytes.keys self.now) }
+        ensures { specs.leaf.Sits key.now self.now result.0 result.1 }
+    {
+        let mut lo = 0;
+        let mut hi = self.len();
+        let mut guess = self.heads.first(key);
+        let mut first = true;
+        while lo < hi {
+            let mid = pick(guess, lo, hi);
+            match self.cmp_key(mid, key) {
+                Ordering::Less => {
+                    lo = mid + 1;
+                    guess = hi;
+                }
+                Ordering::Equal => return (mid, true),
+                Ordering::Greater => {
+                    hi = mid;
+                    guess = if first && mid > 0 { mid - 1 } else { hi };
+                }
+            }
+            first = false;
+        }
+        (lo, false)
+    }
+
+    /// In a branch's page, the child where `key` goes: how many keys are at or below it. By guessing first, as
+    /// `lower` does.
     #[total]
     pub(crate) fn route(&self, key: &[u8]) -> usize
         requires { specs.bytes.Rising (specs.bytes.keys self.now) }
@@ -249,13 +322,18 @@ impl Page {
     {
         let mut lo = 0;
         let mut hi = self.len();
+        let mut guess = self.heads.last(key);
+        let mut first = true;
         while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+            let mid = pick(guess, lo, hi);
             if self.cmp_key(mid, key) == Ordering::Greater {
                 hi = mid;
+                guess = hi;
             } else {
                 lo = mid + 1;
+                guess = if first { lo } else { hi };
             }
+            first = false;
         }
         lo
     }
@@ -266,10 +344,7 @@ impl Page {
         requires { i < length self.now }
         ensures { result.now ≡ specs.page.key_of_cell self.now i }
     {
-        let off = rd(&self.bytes, HDR + 2 * i);
-        let start = off + 4;
-        let end = start + rd(&self.bytes, off);
-        &self.bytes[start..end]
+        key_in(&self.bytes, i)
     }
 
     /// The value of cell `i`, lent from the page.
@@ -388,7 +463,7 @@ mod tests {
         let mut page = Page::new();
         assert!(page.insert(0, b"b", b"2"));
         assert!(page.insert(0, b"a", b"1"));
-        let again = Page { bytes: compact(&page.bytes) };
+        let again = Page { bytes: compact(&page.bytes), heads: Heads::new() };
         assert_eq!(again.len(), 2);
         assert!(again.cmp_key(0, b"a") == Ordering::Equal);
         assert!(again.cmp_key(1, b"b") == Ordering::Equal);
@@ -477,5 +552,50 @@ mod tests {
         assert!(page.lower(b"c") == 1 && page.route(b"c") == 1);
         assert!(page.lower(b"d") == 1 && page.route(b"d") == 2);
         assert!(page.lower(b"dd") == 2 && page.route(b"dd") == 2);
+    }
+
+    /// Whether each key's first and last guesses have its cell between them, and at most `spread` others.
+    fn guesses_are_right(page: &Page, spread: usize) -> bool {
+        let mut i = 0;
+        while i < page.len() {
+            let first = page.heads.first(page.key(i));
+            let last = page.heads.last(page.key(i));
+            if first > i || last < i || last - first > spread {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    // No contract says that the guesses are right, so only these tests notice if they go wrong.
+    #[test]
+    fn guesses_stay_right() {
+        let mut page = Page::new();
+        let mut i = 0;
+        while i < 101 {
+            let two = key(i * 37 % 101 * 5);
+            let long = [b'p', b'r', b'e', b'f', b'i', b'x', two[0], two[1], b'e', b'n', b'd'];
+            let at = place(&page, &long);
+            assert!(at <= page.len());
+            assert!(page.insert(at, &long, b"value"));
+            i += 1;
+            assert!(guesses_are_right(&page, 0));
+        }
+        while page.len() > 40 {
+            let at = page.len() % 7;
+            assert!(at < page.len());
+            page.remove(at);
+            assert!(guesses_are_right(&page, 0));
+        }
+        // These share less with the others, so that every head changes, and those of the first keys are equal.
+        assert!(page.insert(0, b"pea", b"value"));
+        assert!(guesses_are_right(&page, 40));
+        assert!(page.insert(0, b"", b"value"));
+        assert!(guesses_are_right(&page, 40));
+        let end = page.len();
+        assert!(page.insert(end, b"q", b"value"));
+        assert!(guesses_are_right(&page, 40));
+        assert!(page.len() == 43);
     }
 }
