@@ -109,6 +109,15 @@ impl Node {
         }
     }
 
+    /// Whether the node is a branch with one child. No contract says so: `lift` asks again.
+    #[total]
+    fn is_bare(&self) -> bool {
+        match self {
+            Node::Leaf(_) => false,
+            Node::Branch(branch) => branch.seps.len() == 0,
+        }
+    }
+
     /// Whether the node is too light to stand below a branch.
     fn is_light(&self) -> bool
         ensures { result ≡ ltb self.now.fill 1024 }
@@ -340,11 +349,19 @@ impl BPlusTreeMap {
         if was.is_some() {
             self.count -= 1;
         }
-        let root = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
-        self.root = match split {
-            Some((sep, right)) => Node::Branch(new_root(root, sep, right)),
-            None => lift(root),
-        };
+        match split {
+            Some((sep, right)) => {
+                let left = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
+                self.root = Node::Branch(new_root(left, sep, right));
+            }
+            None => {
+                // Rarely so. Taking the root out each time would make a page to stand in for it.
+                if self.root.is_bare() {
+                    let root = core::mem::replace(&mut self.root, Node::Leaf(Leaf::new()));
+                    self.root = lift(root);
+                }
+            }
+        }
         was
     }
 
@@ -938,6 +955,11 @@ mod tests {
             n += 1;
         }
         assert!(entries(&map, 0, 10000).len() == 10);
+        // No contract says that a branch with one child gives way to it. Ten small entries make one leaf.
+        assert!(match &map.map.root {
+            Node::Leaf(leaf) => leaf.len() == 10,
+            Node::Branch(_) => false,
+        });
         n = 9990;
         while n < 10000 {
             let key = n * 3777 % 10000;
