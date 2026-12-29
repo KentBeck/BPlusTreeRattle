@@ -1,7 +1,11 @@
--- A page: `PAGE` bytes, slotted. The header holds the count of cells, `top` (where the cells start) and the garbage
--- (bytes of cells no slot names any more). Then a slot of two bytes per cell, in key order, giving where the cell
--- starts. A cell is the key's length and the value's length (two bytes each), the key, the value. Cells grow down
--- from the end. Numbers are little endian. A page's model is its list of cells, (key, value).
+-- A page: `PAGE` bytes. Numbers are little endian, and most take 12 bits, two of them in three bytes.
+--
+-- The header holds the count of cells and the garbage (bytes of keys and values that no slot names any more), then how
+-- many bytes the keys take and the line where the values start, then where the values end. Then a slot of six bytes per
+-- cell, in key order: how far from the end of the page its key starts, the key's length, how far after the header its
+-- value starts, the value's length. Keys grow down from the end of the page. Values grow up from the line, side by side,
+-- so that a scan that reads them reads few lines of memory. Slots grow up to the line. Compacting a page moves the line.
+-- A page's model is its list of cells, (key, value).
 
 from Prim.Native.Nat use suc, zero
 from std.List use map
@@ -30,42 +34,54 @@ abbrev pub bytes_from : List ℕ → ℕ → ℕ → List ℕ
 bytes_from _ _ zero = []
 bytes_from bs from (suc n) = byte_at bs from ∷ bytes_from bs (suc from) n
 
-abbrev pub count_of : List ℕ → ℕ
-count_of bs = u16_at bs 0
+-- Two numbers of 12 bits in the three bytes at `at`.
+abbrev pub low_at : List ℕ → ℕ → ℕ
+low_at bs at = u16_at bs at % 4096
 
-abbrev pub top_of : List ℕ → ℕ
-top_of bs = u16_at bs 2
+abbrev pub high_at : List ℕ → ℕ → ℕ
+high_at bs at = u16_at bs (suc at) / 16
+
+abbrev pub count_of : List ℕ → ℕ
+count_of bs = low_at bs 0
 
 abbrev pub garbage_of : List ℕ → ℕ
-garbage_of bs = u16_at bs 4
+garbage_of bs = high_at bs 0
 
-abbrev pub slot_at : List ℕ → ℕ → ℕ
-slot_at bs i = u16_at bs (HDR + 2 * i)
+-- How many bytes at the end of the page the keys take.
+abbrev pub deep_of : List ℕ → ℕ
+deep_of bs = low_at bs 3
 
-abbrev pub klen_at : List ℕ → ℕ → ℕ
-klen_at bs off = u16_at bs off
+-- Where the values start.
+abbrev pub line_of : List ℕ → ℕ
+line_of bs = high_at bs 3
 
-abbrev pub vlen_at : List ℕ → ℕ → ℕ
-vlen_at bs off = u16_at bs (off + 2)
+-- Where the values end.
+abbrev pub end_of : List ℕ → ℕ
+end_of bs = u16_at bs 6
 
-abbrev pub key_at : List ℕ → ℕ → List ℕ
-key_at bs off = bytes_from bs (off + 4) (klen_at bs off)
+-- A slot: where its key starts, back from the end of the page, and the key's length; where its value starts, after the
+-- header, and the value's length.
+abbrev pub Slot : Type 0
+Slot = ℕ × ℕ × ℕ × ℕ
 
-abbrev pub value_at : List ℕ → ℕ → List ℕ
-value_at bs off = bytes_from bs (off + 4 + klen_at bs off) (vlen_at bs off)
+abbrev pub slot_at : List ℕ → ℕ → Slot
+slot_at bs i =
+  (low_at bs (HDR + 6 * i), high_at bs (HDR + 6 * i), low_at bs (HDR + 6 * i + 3), high_at bs (HDR + 6 * i + 3))
 
--- The bytes the cell at `off` takes.
-abbrev pub cell_size : List ℕ → ℕ → ℕ
-cell_size bs off = 4 + klen_at bs off + vlen_at bs off
+abbrev pub key_at : List ℕ → Slot → List ℕ
+key_at bs s = bytes_from bs (PAGE - s.0) s.1
 
--- The `n` slots from `i` on: where their cells start.
-abbrev pub slots : List ℕ → ℕ → ℕ → List ℕ
+abbrev pub value_at : List ℕ → Slot → List ℕ
+value_at bs s = bytes_from bs (HDR + s.2) s.3
+
+-- The `n` slots from `i` on.
+abbrev pub slots : List ℕ → ℕ → ℕ → List Slot
 slots _ _ zero = []
 slots bs i (suc n) = slot_at bs i ∷ slots bs (suc i) n
 
--- The cell at `off`.
-abbrev pub cell_of : List ℕ → ℕ → List ℕ × List ℕ
-cell_of bs off = (key_at bs off, value_at bs off)
+-- The cell that a slot names.
+abbrev pub cell_of : List ℕ → Slot → List ℕ × List ℕ
+cell_of bs s = (key_at bs s, value_at bs s)
 
 -- The `n` cells named by the slots from `i` on.
 abbrev pub cells_from : List ℕ → ℕ → ℕ → List (List ℕ × List ℕ)
@@ -108,18 +124,20 @@ Fits cells key value = HDR + weight cells + (6 + length key + length value) ≤ 
 abbrev pub run : List (List ℕ × List ℕ) → ℕ → ℕ → List (List ℕ × List ℕ)
 run cells from to = drop from (take to cells)
 
--- The cells at `offs` lie between `top` and the end of the page.
-abbrev pub CellsIn : List ℕ → ℕ → List ℕ → Type 0
-CellsIn _ _ [] = ⊤
-CellsIn bs top (off ∷ offs) = (top ≤ off) × (off + cell_size bs off ≤ PAGE) × CellsIn bs top offs
+-- The keys that the slots name lie in the last `deep` bytes of the page, and the values between `line` and `end`.
+abbrev pub CellsIn : ℕ → ℕ → ℕ → List Slot → Type 0
+CellsIn _ _ _ [] = ⊤
+CellsIn deep line end (s ∷ ss) =
+  (s.1 ≤ s.0) × (s.0 ≤ deep) × (line ≤ HDR + s.2) × (HDR + s.2 + s.3 ≤ end) × CellsIn deep line end ss
 
--- The bytes make a page: the slots end before the cells start, every cell lies in the cell area, and the garbage
--- counts what of that area no cell takes.
+-- The bytes make a page: the slots end before the values start, the values before the keys, every cell lies where it
+-- should, and the garbage counts what of the keys' and values' bytes no cell takes.
 abbrev pub WellFormed : List ℕ → Type 0
 WellFormed bs =
-  (length bs ≡ PAGE) × (HDR + 2 * count_of bs ≤ top_of bs) × (top_of bs ≤ PAGE)
-    × CellsIn bs (top_of bs) (slots bs 0 (count_of bs))
-    × (garbage_of bs + weight (cells_of bs) ≡ PAGE - top_of bs + 2 * count_of bs)
+  (length bs ≡ PAGE) × (HDR + 6 * count_of bs ≤ line_of bs) × (line_of bs ≤ end_of bs)
+    × (end_of bs + deep_of bs ≤ PAGE)
+    × CellsIn (deep_of bs) (line_of bs) (end_of bs) (slots bs 0 (count_of bs))
+    × (garbage_of bs + weight (cells_of bs) ≡ 6 * count_of bs + deep_of bs + (end_of bs - line_of bs))
 
 -- The key and value of cell `i`, or nothing past the end.
 abbrev pub key_of_cell : List (List ℕ × List ℕ) → ℕ → List ℕ
@@ -138,37 +156,46 @@ value_of_cell (_ ∷ cs) (suc i) = value_of_cell cs i
 abbrev pub put16 : List ℕ → ℕ → ℕ → List ℕ
 put16 bs at x = set (set bs at (x % 256)) (suc at) (x / 256)
 
+-- `x` and `y`, of 12 bits each, written in the three bytes at `at`.
+abbrev pub put24 : List ℕ → ℕ → ℕ → ℕ → List ℕ
+put24 bs at x y = set (set (set bs at (x % 256)) (suc at) (x / 256 + 16 * (y % 16))) (suc (suc at)) (y / 16)
+
 -- `src` written over the bytes from `at` on.
 abbrev pub overwrite : List ℕ → ℕ → List ℕ → List ℕ
 overwrite bs _ [] = bs
 overwrite bs at (x ∷ xs) = overwrite (set bs at x) (suc at) xs
 
+-- The `m` bytes from `s` on, copied over those from `t` on.
+abbrev pub copied : List ℕ → ℕ → ℕ → ℕ → List ℕ
+copied bs s t m = take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)
+
 -- The bytes agree, but perhaps between `lo` and `hi`.
 abbrev pub Same : List ℕ → List ℕ → ℕ → ℕ → Type 0
 Same bs cs lo hi = (length cs ≡ length bs) × ((j : ℕ) → (j < lo) ⊎ (hi ≤ j) → byte_at cs j ≡ byte_at bs j)
 
--- The slots from `i + 1` to `i + n` moved up one place: slot `p` takes slot `p - 1`, the highest first.
+-- The `n` slots from `i` on moved up one place.
 abbrev pub shift : List ℕ → ℕ → ℕ → List ℕ
-shift bs _ zero = bs
-shift bs i (suc n) = shift (put16 bs (HDR + 2 * suc (i + n)) (slot_at bs (i + n))) i n
+shift bs i n = copied bs (HDR + 6 * i) (HDR + 6 * i + 6) (6 * n)
 
--- The bytes after `insert_cell` puts `key` and `value` at position `i`, the cell at `t`.
-abbrev pub with_cell : List ℕ → ℕ → ℕ → List ℕ → List ℕ → List ℕ
-with_cell bs i t key value =
-  let count = count_of bs in
-  let b4 = overwrite (overwrite (put16 (put16 bs t (length key)) (t + 2) (length value)) (t + 4) key)
-             (t + 4 + length key) value in
-  put16 (put16 (put16 (shift b4 i (count - i)) (HDR + 2 * i) t) 2 t) 0 (suc count)
-
--- The slots from `i + 1` to `i + n` moved down one place: slot `p` takes slot `p + 1`, the lowest first.
+-- The `n` slots after slot `i` moved down one place.
 abbrev pub unshift : List ℕ → ℕ → ℕ → List ℕ
-unshift bs _ zero = bs
-unshift bs i (suc n) = unshift (put16 bs (HDR + 2 * i) (slot_at bs (suc i))) (suc i) n
+unshift bs i n = copied bs (HDR + 6 * i + 6) (HDR + 6 * i) (6 * n)
 
--- The bytes after `remove_cell` takes out slot `i`; its cell becomes garbage.
+-- The bytes after `insert_cell` puts `key` and `value` at position `i`.
+abbrev pub with_cell : List ℕ → ℕ → List ℕ → List ℕ → List ℕ
+with_cell bs i key value =
+  let count = count_of bs in
+  let deep = deep_of bs + length key in
+  let b2 = overwrite (overwrite bs (PAGE - deep) key) (end_of bs) value in
+  let b3 = shift b2 i (count - i) in
+  let b5 = put24 (put24 b3 (HDR + 6 * i) deep (length key)) (HDR + 6 * i + 3) (end_of bs - HDR) (length value) in
+  put16 (put24 (put24 b5 0 (suc count) (garbage_of bs)) 3 deep (line_of bs)) 6 (end_of bs + length value)
+
+-- The bytes after `remove_cell` takes out slot `i`; its key and value become garbage.
 abbrev pub without_cell : List ℕ → ℕ → List ℕ
 without_cell bs i =
-  put16 (put16 (unshift bs i (count_of bs - 1 - i)) 4 (garbage_of bs + cell_size bs (slot_at bs i))) 0 (count_of bs - 1)
+  let s = slot_at bs i in
+  put24 (unshift bs i (count_of bs - 1 - i)) 0 (count_of bs - 1) (garbage_of bs + s.1 + s.3)
 
 mod _ {A : Type 0} where
   abbrev pub remove_at : List A → ℕ → List A

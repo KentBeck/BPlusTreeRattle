@@ -89,7 +89,7 @@ Phases, each leaving the build green:
 
 ### Step 10: nodes are pages of bytes
 
-Goal: every node is a page of bytes, opaque from outside, with no pointers inside it but a branch's children. Keys and values are byte strings (a page can't hold a value of any type `V`, so 9a's generic values give way). Layout as in `bench/src/pages.rt`: slots of cell offsets in key order, cells of length, key and value growing down from the end, branch separators cut to the shortest prefix that still divides. Each sub-step leaves the build green:
+Goal: every node is a page of bytes, opaque from outside, with no pointers inside it but a branch's children. Keys and values are byte strings (a page can't hold a value of any type `V`, so 9a's generic values give way). Layout as in `bench/src/pages.rt`: slots of cell offsets in key order, cells of length, key and value growing down from the end (10h packs the values apart from the keys), branch separators cut to the shortest prefix that still divides. Each sub-step leaves the build green:
 
 - 10a (done). Byte-string order: keys are `List u8` under core's `list_cmp`, whose `IsTotalOrder` core proves (`list-total`), so `cmp_laws` gives its `Laws`. The separator lemma: the shortest prefix of `right` above `left` lies above `left` and at or below `right`. In the model a byte is a ℕ, so a key is `List ℕ` and the order is core's `text_cmp`: `bytes_keys` and `common`/`shortest` in `specs/Bytes.antt`, `bytes_laws`, `shortest-above` and `shortest-atmost` in `proofs/Bytes.antt`. Mutation check: a separator one byte shorter is refused.
 - 10b (done). Fill by weight. `Fill K V` in `specs/Keyed.antt` says how a tree weighs its nodes: the weight of a leaf's entries, the weight of a branch (from its separators and its number of children), `low` (what a node below a branch weighs at least) and `slack` (what one removal takes at most). The fill specs (`Enough`, `Near`, `Full`, `Short`, `Pair`, `Grows`, `Loses`, `Merged`), `leaf_node`, `branch_node` and their proofs in `BranchK`, `CursorK` and `WalkK` take it as a parameter. The tree uses `counts` (entries and children, 32 and 1), so its code is unchanged. What bytes needed beyond new numbers:
@@ -140,7 +140,7 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
    - Heads (`src/heads.rt`): beside its bytes a page keeps four bytes of each key, after the first `skip`, which the keys share. A search halves those with no branch, looks at the cell guessed, then its neighbour, and halves the page only if both are wrong. They are outside a page's model, and no contract speaks of them: `pick` keeps any guess within the cells left. One key that doesn't share the prefix makes `skip` shorter for its whole page.
      - So the proofs accept heads that are wrong; the test `guesses_stay_right` is what guards them. Four such mutations, all caught by it and by nothing else: a head put in the wrong place, one never removed, bytes read backwards, `last` one high.
    - The cut: `Range` keeps `end`, where its leaf's keys reach `hi`, found by `Leaf::until` from the last key alone when that is in range. `next` compares no keys. The invariant `cut` is `Cut` in `specs/Lib.antt`; its lemmas are in `proofs/Scan.antt`.
-   - Moves: slots, keys and values are copied with `copy_within` and `clone_from_slice`, not in loops. `shift`, `unshift` and `overwrite` still say what happens slot by slot and byte by byte, and `proofs/Moves.antt` shows that one copy does it. The slots need every byte to be below 256, which comes from the bytes' type.
+   - Moves: slots, keys and values are copied with `copy_within` and `clone_from_slice`, not in loops. `shift`, `unshift` and `overwrite` still say what happens slot by slot and byte by byte, and `proofs/Moves.antt` shows that one copy does it. The slots need every byte to be below 256, which comes from the bytes' type. (10h defines `shift` and `unshift` as the copy, and that need is gone.)
    - Results, ns, best of 15 interleaved runs at 100,000 keys and of 4 at 1M, before / now / `BTreeMap`:
 
      | | 8-byte keys, 100,000 | 72-byte keys, shared prefix, 100,000 | 8-byte keys, 1M | 72-byte keys, shared prefix, 1M |
@@ -154,11 +154,11 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
    - At 1M, ranges over 8-byte keys gained nothing: the wait is for memory, not for comparisons. 80-byte keys that differ first, 100,000: insert 398 / 252 / 306, get 290 / 175 / 342, remove 373 / 286 / 287, range of 100 1118 / 997 / 1056, of 10,000 74,053 / 56,531 / 25,207.
    - Memory of the whole process at 1M entries, before / now / `BTreeMap`, MB: 41 / 46 / 107 with 8-byte keys, 135 / 143 / 213 with 72-byte ones.
    - Tried and dropped: reading the next leaf ahead (no steady gain), and giving the heads their room at once.
-   - Weakest spot still: long ranges over long keys, about twice `BTreeMap`'s time. A page keeps each value next to its key, so a scan that wants values pulls the keys through the cache too.
+   - Weakest spot then (closed in 10h): long ranges over long keys, about twice `BTreeMap`'s time. A page keeps each value next to its key, so a scan that wants values pulls the keys through the cache too.
    - Refused mutations, 12: slots moved one short or to the wrong place; `seek` that keeps a cell it has ruled out or says "not found"; `lower` that doesn't step past a cell; `pick` past the end; `range` and `next` going on past a cut leaf, `next` with no cut or stopping one early; `until` that takes a last key equal to `hi`, or looks at the first key.
    - The `u64` map's code is untouched. In these builds its sum of 10,000 at 100,000 keys reads 10% slower (5843 and 6489), with the same instructions, starting at another place in a cache line; at 1M it is level. Differences of that size between two builds need this check.
 
-- 10h. Long ranges over long keys. One step done, one prototyped.
+- 10h (done). Long ranges over long keys, in two steps, each proved, with the maps' contracts unchanged.
    - Done and proved: `next` asks the parent's separator first (`Seps::reached`). If the separator after a child is at most `hi`, every key of the child is below `hi`, and its leaf's last key isn't read. The loop's flag `whole` carries that down, with the invariant that the node is then `Under` `hi`.
      - By itself it gains little: 10% on ranges of 10,000 short keys in the prototype, 3 to 6% in best times, with no gain in medians, in a noisier sitting of the proved one. It is what lets packed values draw level, below.
      - Refused mutations, 5: a comparison the wrong way, the wrong separator, the wrong count of children, `whole` without asking in `next` and in `range`.
@@ -174,9 +174,23 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
      | values packed together, separators asked | 767, 815 | 29,612, 34,730 |
      | `BTreeMap` | 1220, 1382 | 27,350, 33,830 |
 
-   - Packed values: a page has two heaps, values growing up from a line set when it is compacted, keys growing down from the end. Slots are 8 bytes (where the key and the value are, and their lengths), so an entry takes 2 bytes more, and the header 4.
-     - Costs: inserts and removes of 8-byte keys 4 to 7% slower, 2 MB more at 1M entries, no gain when the keys are read, and `Page`'s proofs done again for the new layout. The limit of 1014 bytes for a key and its value would drop by a few bytes, unless offsets and lengths are packed into fewer bits.
-     - Not decided.
+   - **Kept: packed values** (Kent said "prove packed values"). Keys grow down from the end of the page; values grow up, side by side, from a line set when the page is compacted; slots grow up to the line. A slot is four numbers of 12 bits: where the key starts, its length, where the value starts, its length. The table's prototype had slots of 8 bytes; with 12-bit numbers an entry still takes 6 bytes more than its key and value, the header is still 8 bytes, and the limit is still 1014.
+     - The line: when either gap is too small and the entry fits, `compact` rebuilds the page with a line from `line_for`, which leaves room for as many slots as there is room for more cells of the same average size. A page filled with cells of 10 and 8 bytes moves its line at most twice. No contract speaks of it; the test `equal_cells_move_the_line_seldom` does.
+     - Proofs: `Page`'s model, weight and public contracts are as before, so nothing outside the page changed. `proofs/PageBytes.antt` has the lemmas on bytes: what a write or a block copy changes, and what 12-bit pairs read back as. `shift` and `unshift` are now defined as one block copy, and `shift-slots` and `unshift-slots` say what that does to slots. The heart is `with-cell`, `without-cell` and `room-next`.
+     - Results, ns, before / now / `BTreeMap`, best of 25 interleaved runs at 100,000 keys and of 3 at 1M:
+
+       | | 8-byte keys, 100,000 | 72-byte keys, shared prefix, 100,000 | 72-byte keys, differing first, 100,000 | 8-byte keys, 1M | 72-byte keys, shared prefix, 1M |
+       |---|---|---|---|---|---|
+       | insert | 164 / 179 / 293 | 350 / 351 / 468 | 253 / 281 / 310 | 310 / 338 / 597 | 712 / 743 / 1004 |
+       | get | 90 / 94 / 234 | 208 / 207 / 433 | 161 / 166 / 352 | 253 / 301 / 688 | 532 / 530 / 1064 |
+       | remove | 187 / 193 / 222 | 329 / 345 / 383 | 269 / 302 / 303 | 402 / 417 / 567 | 782 / 819 / 926 |
+       | range of 100 | 429 / 401 / 752 | 1093 / 822 / 1236 | 919 / 669 / 1059 | 771 / 808 / 1765 | 2543 / 1413 / 2875 |
+       | range of 10,000 | 24,094 / 24,530 / 32,418 | 57,449 / 32,484 / 29,798 | 56,374 / 26,946 / 26,665 | 51,078 / 51,252 / 76,858 | 204,385 / 81,519 / 86,115 |
+
+     - Costs: inserts up to 11% and removes up to 12% slower, most where long keys differ first, and gets of 8-byte keys at 1M 19% slower in the best of 3 runs. Memory is the same, 46 and 143 MB at 1M.
+     - A caller that reads the keys too gains nothing, and the lead there is gone: ranges of 10,000 at 100,000 keys, best and median of 9 (the prototype, reading keys), 61,753 and 82,054 against 73,360 and 83,748 with a shared prefix, 68,826 and 81,500 against 66,850 and 73,098 with keys that differ first.
+     - Refused mutations, 14: a 12-bit number written or read wrong, a key or a value put one place off, slots not moved, garbage that forgets the value, the end not moved, each of the two gaps checked one short, a page refused one byte early, `line_for` with the wrong count or too far, `compact` that leaves out a cell, and a fresh page whose values start past the line.
+     - Not tried: setting the line in place, with no new page, when a page has no cells.
 
 ### Fixed-size nodes, prototyped
 

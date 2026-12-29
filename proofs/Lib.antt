@@ -15,6 +15,7 @@ pub mod CoherenceK
 pub mod Fill
 pub mod Bytes
 pub mod Page
+pub mod PageBytes
 pub mod PageWrite
 pub mod PageInsert
 pub mod PageRemove

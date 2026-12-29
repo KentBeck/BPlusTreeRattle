@@ -1,0 +1,316 @@
+-- The bytes of a page: what a write or a copy changes, what it leaves alone, and what reads back.
+
+from RattleGenerated.Prelude use ThisTarget
+mod PageBytes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, [], drop, length, refl, take, ℕ, ◌%◌, ◌/◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from native.List use set, length-set, lengths
+from std.List use map
+from std.Path use ap, sym, subst, ◌∙◌
+from Rattle.bplustree.specs.Page use
+    HDR, PAGE, Same, byte_at, bytes_from, cell_of, copied, high_at, low_at, overwrite, put16, put24, shift, slot_at, slots,
+    u16_at, unshift, CellsIn, Slot
+
+-- ---- One byte
+
+pub byte-set-same : (bs : List ℕ) (i x : ℕ) → i < length bs → byte_at (set bs i x) i ≡ x
+byte-set-same [] _ _ lt = absurd (omega only lt)
+byte-set-same (_ ∷ _) zero _ _ = refl
+byte-set-same (_ ∷ bs) (suc i) x lt = byte-set-same bs i x (omega only lt)
+
+pub byte-set-other : (bs : List ℕ) (i j x : ℕ) → (j ≡ i → ⊥) → byte_at (set bs i x) j ≡ byte_at bs j
+byte-set-other [] _ _ _ _ = refl
+byte-set-other (_ ∷ _) zero zero _ ne = absurd (ne refl)
+byte-set-other (_ ∷ _) zero (suc _) _ _ = refl
+byte-set-other (_ ∷ _) (suc _) zero _ _ = refl
+byte-set-other (_ ∷ bs) (suc i) (suc j) x ne = byte-set-other bs i j x (λ e. ne (ap suc e))
+
+pub length-put16 : (bs : List ℕ) (at x : ℕ) → length (put16 bs at x) ≡ length bs
+length-put16 bs at x = length-set (set bs at (x % 256)) (suc at) (x / 256) ∙ length-set bs at (x % 256)
+
+pub length-put24 : (bs : List ℕ) (at x y : ℕ) → length (put24 bs at x y) ≡ length bs
+length-put24 bs at x y =
+  let b1 = set bs at (x % 256) in
+  length-set (set b1 (suc at) (x / 256 + 16 * (y % 16))) (suc (suc at)) (y / 16)
+    ∙ length-set b1 (suc at) (x / 256 + 16 * (y % 16)) ∙ length-set bs at (x % 256)
+
+-- ---- Bytes that agree outside a window
+
+pub same-refl : (bs : List ℕ) (lo hi : ℕ) → Same bs bs lo hi
+same-refl bs lo hi = (refl, λ j _. refl)
+
+pub same-widen : (a b : List ℕ) (lo hi lo' hi' : ℕ) → Same a b lo hi → lo' ≤ lo → hi ≤ hi' → Same a b lo' hi'
+same-widen a b lo hi lo' hi' s l h =
+  (s.0, λ j out. s.1 j (elim out [ | inl x ↦ inl (omega only (x, l)) | inr x ↦ inr (omega only (x, h)) ]))
+
+pub same-trans : (a b c : List ℕ) (lo hi : ℕ) → Same a b lo hi → Same b c lo hi → Same a c lo hi
+same-trans a b c lo hi s t = (t.0 ∙ s.0, λ j out. t.1 j out ∙ s.1 j out)
+
+pub same-set : (bs : List ℕ) (i x lo hi : ℕ) → lo ≤ i → i < hi → Same bs (set bs i x) lo hi
+same-set bs i x lo hi l h =
+  (length-set bs i x,
+   λ j out. byte-set-other bs i j x (λ e. elim out [ | inl y ↦ omega only (y, e, l) | inr y ↦ omega only (y, e, h) ]))
+
+pub same-put16 : (bs : List ℕ) (at x lo hi : ℕ) → lo ≤ at → at + 2 ≤ hi → Same bs (put16 bs at x) lo hi
+same-put16 bs at x lo hi l h =
+  same-trans bs (set bs at (x % 256)) (put16 bs at x) lo hi (same-set bs at (x % 256) lo hi l (omega only h))
+    (same-set (set bs at (x % 256)) (suc at) (x / 256) lo hi (omega only l) (omega only h))
+
+pub same-overwrite : (bs : List ℕ) (at : ℕ) (src : List ℕ) (lo hi : ℕ) → lo ≤ at → at + length src ≤ hi
+    → Same bs (overwrite bs at src) lo hi
+same-overwrite bs at [] lo hi _ _ = same-refl bs lo hi
+same-overwrite bs at (x ∷ xs) lo hi l h =
+  same-trans bs (set bs at x) (overwrite (set bs at x) (suc at) xs) lo hi (same-set bs at x lo hi l (grind only h))
+    (same-overwrite (set bs at x) (suc at) xs lo hi (omega only l) (grind only h))
+
+pub same-put24 : (bs : List ℕ) (at x y lo hi : ℕ) → lo ≤ at → at + 3 ≤ hi → Same bs (put24 bs at x y) lo hi
+same-put24 bs at x y lo hi l h =
+  let b1 = set bs at (x % 256) in
+  let b2 = set b1 (suc at) (x / 256 + 16 * (y % 16)) in
+  same-trans bs b1 (put24 bs at x y) lo hi (same-set bs at (x % 256) lo hi l (omega only h))
+    (same-trans b1 b2 (put24 bs at x y) lo hi
+      (same-set b1 (suc at) (x / 256 + 16 * (y % 16)) lo hi (omega only l) (omega only h))
+      (same-set b2 (suc (suc at)) (y / 16) lo hi (omega only l) (omega only h)))
+
+-- ---- Bytes of a list made of others
+
+pub bytes-equal : (a b : List ℕ) → length a ≡ length b → ((j : ℕ) → j < length a → byte_at a j ≡ byte_at b j) → a ≡ b
+bytes-equal [] [] _ _ = refl
+bytes-equal [] (_ ∷ _) len _ = absurd (omega only len)
+bytes-equal (_ ∷ _) [] len _ = absurd (omega only len)
+bytes-equal (x ∷ a) (y ∷ b) len same =
+  let first : x ≡ y = same 0 (omega) in
+  let rest = bytes-equal a b (omega only len) (λ j lt. same (suc j) (omega only lt)) in
+  λ k. first k ∷ rest k
+
+pub byte-left : (a b : List ℕ) (j : ℕ) → j < length a → byte_at (a ++ b) j ≡ byte_at a j
+byte-left [] _ _ lt = absurd (omega only lt)
+byte-left (_ ∷ _) _ zero _ = refl
+byte-left (_ ∷ a) b (suc j) lt = byte-left a b j (omega only lt)
+
+pub byte-right : (a b : List ℕ) (j : ℕ) → byte_at (a ++ b) (length a + j) ≡ byte_at b j
+byte-right [] _ _ = grind
+byte-right (_ ∷ a) b j = grind (byte-right a b j)
+
+pub byte-take : (n : ℕ) (a : List ℕ) (j : ℕ) → j < n → byte_at (take n a) j ≡ byte_at a j
+byte-take zero _ _ lt = absurd (omega only lt)
+byte-take (suc _) [] _ _ = refl
+byte-take (suc _) (_ ∷ _) zero _ = refl
+byte-take (suc n) (_ ∷ a) (suc j) lt = byte-take n a j (omega only lt)
+
+pub byte-drop : (n : ℕ) (a : List ℕ) (j : ℕ) → byte_at (drop n a) j ≡ byte_at a (n + j)
+byte-drop zero _ _ = grind
+byte-drop (suc _) [] _ = refl
+byte-drop (suc n) (_ ∷ a) j = grind (byte-drop n a j)
+
+-- ---- Copying within a list
+
+mod _ (bs : List ℕ) (s t m : ℕ) (from : s + m ≤ length bs) (to : t + m ≤ length bs) where
+  pub length-copied : length (copied bs s t m) ≡ length bs
+  length-copied = grind (lengths, from, to)
+
+  len-t : length (take t bs) ≡ t
+  len-t = grind (lengths, to)
+
+  len-m : length (take m (drop s bs)) ≡ m
+  len-m = grind (lengths, from)
+
+  pub copied-low : (j : ℕ) → j < t → byte_at (copied bs s t m) j ≡ byte_at bs j
+  copied-low j lt = byte-left (take t bs) _ j (omega only (lt, len-t)) ∙ byte-take t bs j lt
+
+  pub copied-mid : (j : ℕ) → j < m → byte_at (copied bs s t m) (t + j) ≡ byte_at bs (s + j)
+  copied-mid j lt =
+    let c = copied bs s t m in
+    ap (byte_at c) {x = t + j} {y = length (take t bs) + j} (omega only len-t)
+      ∙ byte-right (take t bs) _ j ∙ byte-left (take m (drop s bs)) _ j (omega only (lt, len-m))
+      ∙ byte-take m (drop s bs) j lt ∙ byte-drop s bs j
+
+  pub copied-high : (j : ℕ) → byte_at (copied bs s t m) (t + m + j) ≡ byte_at bs (t + m + j)
+  copied-high j =
+    let c = copied bs s t m in
+    ap (byte_at c) {x = t + m + j} {y = length (take t bs) + (length (take m (drop s bs)) + j)} (omega only (len-t, len-m))
+      ∙ byte-right (take t bs) _ (length (take m (drop s bs)) + j) ∙ byte-right (take m (drop s bs)) _ j
+      ∙ byte-drop (t + m) bs j
+
+  pub same-copied : Same bs (copied bs s t m) t (t + m)
+  same-copied = (length-copied, each)
+    where
+      each : (j : ℕ) → (j < t) ⊎ (t + m ≤ j) → byte_at (copied bs s t m) j ≡ byte_at bs j
+      each j (inl low) = copied-low j low
+      each j (inr high) =
+        subst (λ n. byte_at (copied bs s t m) n ≡ byte_at bs n) {x = t + m + (j - (t + m))} {y = j} (omega only high)
+          (copied-high (j - (t + m)))
+
+-- ---- Reads outside the window
+
+outside : (at n lo hi j : ℕ) → (at + n ≤ lo) ⊎ (hi ≤ at) → j < n → (at + j < lo) ⊎ (hi ≤ at + j)
+outside at n lo hi j (inl x) lt = inl (omega only (x, lt))
+outside at n lo hi j (inr x) lt = inr (omega only x)
+
+pub u16-same : (a b : List ℕ) (lo hi at : ℕ) → Same a b lo hi → (at + 2 ≤ lo) ⊎ (hi ≤ at) → u16_at b at ≡ u16_at a at
+u16-same a b lo hi at s out =
+  let o0 : (at < lo) ⊎ (hi ≤ at) = elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr x ] in
+  let o1 : (suc at < lo) ⊎ (hi ≤ suc at) = elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr (omega only x) ] in
+  λ k. s.1 at o0 k + 256 * s.1 (suc at) o1 k
+
+-- Both numbers at `at`.
+pub low-same : (a b : List ℕ) (lo hi at : ℕ) → Same a b lo hi → (at + 3 ≤ lo) ⊎ (hi ≤ at) → low_at b at ≡ low_at a at
+low-same a b lo hi at s out =
+  ap (λ n. n % 4096) (u16-same a b lo hi at s (elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr x ]))
+
+pub high-same : (a b : List ℕ) (lo hi at : ℕ) → Same a b lo hi → (at + 3 ≤ lo) ⊎ (hi ≤ at) → high_at b at ≡ high_at a at
+high-same a b lo hi at s out =
+  ap (λ n. n / 16)
+    (u16-same a b lo hi (suc at) s (elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr (omega only x) ]))
+
+pub bytes-from-eq : (a b : List ℕ) (from n : ℕ) → ((j : ℕ) → from ≤ j → j < from + n → byte_at b j ≡ byte_at a j)
+    → bytes_from b from n ≡ bytes_from a from n
+bytes-from-eq _ _ _ zero _ = refl
+bytes-from-eq a b from (suc n) eq =
+  λ k. eq from (omega) (omega) k ∷ bytes-from-eq a b (suc from) n (λ j l h. eq j (omega only l) (omega only h)) k
+
+pub bytes-from-same : (a b : List ℕ) (lo hi from n : ℕ) → Same a b lo hi → (from + n ≤ lo) ⊎ (hi ≤ from)
+    → bytes_from b from n ≡ bytes_from a from n
+bytes-from-same a b lo hi from n s out =
+  bytes-from-eq a b from n (λ j l h. s.1 j (elim out [ | inl x ↦ inl (omega only (x, h)) | inr x ↦ inr (omega only (x, l)) ]))
+
+pub slot-same : (a b : List ℕ) (lo hi i : ℕ) → Same a b lo hi → (HDR + 6 * i + 6 ≤ lo) ⊎ (hi ≤ HDR + 6 * i)
+    → slot_at b i ≡ slot_at a i
+slot-same a b lo hi i s out =
+  let p = HDR + 6 * i in
+  let o0 : (p + 3 ≤ lo) ⊎ (hi ≤ p) = elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr x ] in
+  let o1 : (p + 3 + 3 ≤ lo) ⊎ (hi ≤ p + 3) = elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr (omega only x) ] in
+  λ k. (low-same a b lo hi p s o0 k, high-same a b lo hi p s o0 k, low-same a b lo hi (p + 3) s o1 k,
+    high-same a b lo hi (p + 3) s o1 k)
+
+pub slots-same : (a b : List ℕ) (lo hi j n : ℕ) → Same a b lo hi → (HDR + 6 * (j + n) ≤ lo) ⊎ (hi ≤ HDR + 6 * j)
+    → slots b j n ≡ slots a j n
+slots-same _ _ _ _ _ zero _ _ = refl
+slots-same a b lo hi j (suc n) s out =
+  let here : (HDR + 6 * j + 6 ≤ lo) ⊎ (hi ≤ HDR + 6 * j) =
+        elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr x ] in
+  let rest : (HDR + 6 * (suc j + n) ≤ lo) ⊎ (hi ≤ HDR + 6 * suc j) =
+        elim out [ | inl x ↦ inl (omega only x) | inr x ↦ inr (omega only x) ] in
+  λ k. slot-same a b lo hi j s here k ∷ slots-same a b lo hi (suc j) n s rest k
+
+-- The cells that some slots name are the same if their bytes are, and those are in two places.
+pub cells-same : (a b : List ℕ) (deep line end : ℕ) (ss : List Slot)
+    → ((j : ℕ) → line ≤ j → j < end → byte_at b j ≡ byte_at a j)
+    → ((j : ℕ) → PAGE - deep ≤ j → byte_at b j ≡ byte_at a j)
+    → CellsIn deep line end ss → map (cell_of b) ss ≡ map (cell_of a) ss
+cells-same _ _ _ _ _ [] _ _ _ = refl
+cells-same a b deep line end (s ∷ ss) values keys c =
+  let key = bytes-from-eq a b (PAGE - s.0) s.1 (λ j l _. keys j (omega only (l, c.1))) in
+  let value = bytes-from-eq a b (HDR + s.2) s.3 (λ j l h. values j (omega only (l, c.2)) (omega only (h, c.3))) in
+  λ k. (key k, value k) ∷ cells-same a b deep line end ss values keys c.4 k
+
+-- ---- Reads after a write
+
+pub put16-read : (bs : List ℕ) (at x : ℕ) → suc at < length bs → u16_at (put16 bs at x) at ≡ x
+put16-read bs at x lt =
+  let lo : byte_at (put16 bs at x) at ≡ x % 256 =
+        byte-set-other (set bs at (x % 256)) (suc at) at (x / 256) (λ e. omega only e)
+          ∙ byte-set-same bs at (x % 256) (omega only lt) in
+  let hi : byte_at (put16 bs at x) (suc at) ≡ x / 256 =
+        byte-set-same (set bs at (x % 256)) (suc at) (x / 256) (grind (length-set bs at (x % 256), lt)) in
+  grind (lo, hi)
+
+pub overwrite-read : (bs : List ℕ) (at : ℕ) (src : List ℕ) → at + length src ≤ length bs
+    → bytes_from (overwrite bs at src) at (length src) ≡ src
+overwrite-read bs at [] _ = refl
+overwrite-read bs at (x ∷ xs) le =
+  let c = set bs at x in
+  let first : byte_at (overwrite c (suc at) xs) at ≡ x =
+        (same-overwrite c (suc at) xs (suc at) (suc at + length xs) (omega) (omega)).1 at (inl (omega))
+          ∙ byte-set-same bs at x (grind only le) in
+  let rest = overwrite-read c (suc at) xs (grind (length-set bs at x, le)) in
+  grind only (first, rest)
+
+-- Two numbers of 12 bits read back.
+pub put24-read : (bs : List ℕ) (at x y : ℕ) → suc (suc at) < length bs → x < 4096 → y < 4096
+    → (low_at (put24 bs at x y) at ≡ x) × (high_at (put24 bs at x y) at ≡ y)
+put24-read bs at x y lt sx sy =
+  let m = x / 256 + 16 * (y % 16) in
+  let b1 = set bs at (x % 256) in
+  let b2 = set b1 (suc at) m in
+  let c = put24 bs at x y in
+  let l1 : length b1 ≡ length bs = length-set bs at (x % 256) in
+  let l2 : length b2 ≡ length bs = length-set b1 (suc at) m ∙ l1 in
+  let r0 : byte_at c at ≡ x % 256 =
+        byte-set-other b2 (suc (suc at)) at (y / 16) (λ e. omega only e) ∙ byte-set-other b1 (suc at) at m (λ e. omega only e)
+          ∙ byte-set-same bs at (x % 256) (omega only lt) in
+  let r1 : byte_at c (suc at) ≡ m =
+        byte-set-other b2 (suc (suc at)) (suc at) (y / 16) (λ e. omega only e) ∙ byte-set-same b1 (suc at) m (omega only (lt, l1)) in
+  let r2 : byte_at c (suc (suc at)) ≡ y / 16 = byte-set-same b2 (suc (suc at)) (y / 16) (omega only (lt, l2)) in
+  (omega only (r0, r1, sx, sy), omega only (r1, r2, sx, sy))
+
+-- ---- Moving slots
+
+-- Slots whose bytes are those of others.
+slots-moved : (a b : List ℕ) (i j n : ℕ)
+    → ((d : ℕ) → d < 6 * n → byte_at b (HDR + 6 * j + d) ≡ byte_at a (HDR + 6 * i + d)) → slots b j n ≡ slots a i n
+slots-moved _ _ _ _ zero _ = refl
+slots-moved a b i j (suc n) eq =
+  let at : (d : ℕ) → d < 6 → byte_at b (HDR + 6 * j + d) ≡ byte_at a (HDR + 6 * i + d) = λ d lt. eq d (omega only lt) in
+  let word : (d : ℕ) → d < 5 → u16_at b (HDR + 6 * j + d) ≡ u16_at a (HDR + 6 * i + d) =
+        λ d lt.
+          let next : byte_at b (suc (HDR + 6 * j + d)) ≡ byte_at a (suc (HDR + 6 * i + d)) =
+                ap (byte_at b) {y = HDR + 6 * j + suc d} (omega) ∙ at (suc d) (omega only lt)
+                  ∙ ap (byte_at a) {x = HDR + 6 * i + suc d} (omega) in
+          λ k. at d (omega only lt) k + 256 * next k in
+  let read : (d p q : ℕ) → d < 5 → HDR + 6 * j + d ≡ p → HDR + 6 * i + d ≡ q → u16_at b p ≡ u16_at a q =
+        λ d p q lt x y. sym (ap (u16_at b) x) ∙ word d lt ∙ ap (u16_at a) y in
+  let w0 = read 0 (HDR + 6 * j) (HDR + 6 * i) (omega) (omega) (omega) in
+  let w1 = read 1 (suc (HDR + 6 * j)) (suc (HDR + 6 * i)) (omega) (omega) (omega) in
+  let w3 = read 3 (HDR + 6 * j + 3) (HDR + 6 * i + 3) (omega) (omega) (omega) in
+  let w4 = read 4 (suc (HDR + 6 * j + 3)) (suc (HDR + 6 * i + 3)) (omega) (omega) (omega) in
+  let first : slot_at b j ≡ slot_at a i = λ k. (w0 k % 4096, w1 k / 16, w3 k % 4096, w4 k / 16) in
+  let rest = slots-moved a b (suc i) (suc j) n
+        (λ d lt. subst (λ p. byte_at b p ≡ byte_at a (HDR + 6 * suc i + d)) {x = HDR + 6 * j + (6 + d)} (omega)
+          (subst (λ p. byte_at b (HDR + 6 * j + (6 + d)) ≡ byte_at a p) {x = HDR + 6 * i + (6 + d)} (omega)
+            (eq (6 + d) (omega only lt)))) in
+  λ k. first k ∷ rest k
+
+-- `shift` writes only slots `i + 1` to `i + n`, which then hold what slots `i` to `i + n - 1` held.
+pub same-shift : (bs : List ℕ) (i n : ℕ) → HDR + 6 * suc (i + n) ≤ length bs
+    → Same bs (shift bs i n) (HDR + 6 * i + 6) (HDR + 6 * i + 6 + 6 * n)
+same-shift bs i n le = same-copied bs (HDR + 6 * i) (HDR + 6 * i + 6) (6 * n) (omega only le) (omega only le)
+
+pub shift-slots : (bs : List ℕ) (i n : ℕ) → HDR + 6 * suc (i + n) ≤ length bs → slots (shift bs i n) (suc i) n ≡ slots bs i n
+shift-slots bs i n le =
+  slots-moved bs (shift bs i n) i (suc i) n
+    (λ d lt. ap (byte_at (shift bs i n)) {x = HDR + 6 * suc i + d} {y = HDR + 6 * i + 6 + d} (omega)
+      ∙ copied-mid bs (HDR + 6 * i) (HDR + 6 * i + 6) (6 * n) (omega only le) (omega only le) d lt)
+
+-- `unshift` writes only slots `i` to `i + n - 1`, which then hold what slots `i + 1` to `i + n` held.
+pub same-unshift : (bs : List ℕ) (i n : ℕ) → HDR + 6 * suc (i + n) ≤ length bs
+    → Same bs (unshift bs i n) (HDR + 6 * i) (HDR + 6 * i + 6 * n)
+same-unshift bs i n le = same-copied bs (HDR + 6 * i + 6) (HDR + 6 * i) (6 * n) (omega only le) (omega only le)
+
+pub unshift-slots : (bs : List ℕ) (i n : ℕ) → HDR + 6 * suc (i + n) ≤ length bs → slots (unshift bs i n) i n ≡ slots bs (suc i) n
+unshift-slots bs i n le =
+  slots-moved bs (unshift bs i n) (suc i) i n
+    (λ d lt. copied-mid bs (HDR + 6 * i + 6) (HDR + 6 * i) (6 * n) (omega only le) (omega only le) d lt
+      ∙ ap (byte_at bs) {x = HDR + 6 * i + 6 + d} {y = HDR + 6 * suc i + d} (omega))
+
+pub slots-snoc : (bs : List ℕ) (j n : ℕ) → slots bs j (suc n) ≡ slots bs j n ++ (slot_at bs (j + n) ∷ [])
+slots-snoc bs j zero = ap (λ m. slot_at bs m ∷ []) (omega)
+slots-snoc bs j (suc n) =
+  ap (λ l. slot_at bs j ∷ l) (slots-snoc bs (suc j) n ∙ ap (λ m. slots bs (suc j) n ++ slot_at bs m ∷ []) (omega))
+
+pub slots-split : (bs : List ℕ) (j a b : ℕ) → slots bs j (a + b) ≡ slots bs j a ++ slots bs (j + a) b
+slots-split bs j zero b = (λ k. slots bs j (z0 b k)) ∙ (λ k. slots bs (z1 j k) b)
+  where
+    z0 : (b : ℕ) → 0 + b ≡ b
+    z0 b = omega
+    z1 : (j : ℕ) → j ≡ j + 0
+    z1 j = omega
+slots-split bs j (suc a) b =
+  ap (slots bs j) {x = suc a + b} {y = suc (a + b)} (omega)
+    ∙ ap (λ l. slot_at bs j ∷ l) (slots-split bs (suc j) a b ∙ ap (λ m. slots bs (suc j) a ++ slots bs m b) (omega))
+
+-- From the first slot on.
+pub slots-parts : (bs : List ℕ) (a b : ℕ) → slots bs 0 (a + b) ≡ slots bs 0 a ++ slots bs a b
+slots-parts bs a b = slots-split bs 0 a b ∙ ap (λ m. slots bs 0 a ++ slots bs m b) {x = 0 + a} {y = a} (omega)

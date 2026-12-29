@@ -3,50 +3,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod PageRemove ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, [], drop, length, refl, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use
+    List, [], drop, length, refl, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
 from std.List use map
 from std.Path use ap, sym, subst, subst⁻¹, ◌∙◌
 from Rattle.bplustree.specs.Page use
-    HDR, PAGE, Same, CellsIn, cell_of, cell_size, cells_of, count_of, garbage_of, klen_at, put16, remove_at, slot_at,
-    slots, top_of, u16_at, unshift, vlen_at, weight, WellFormed, without_cell
+    HDR, PAGE, Same, Slot, byte_at, CellsIn, cell_of, cells_of, count_of, deep_of, end_of, garbage_of, line_of, put24,
+    remove_at, slot_at, slots, unshift, weight, WellFormed, without_cell
 from Rattle.bplustree.crate.proofs.Page use length-bytes-from, length-slots
-from Rattle.bplustree.crate.proofs.PageWrite use
-    cells-same, cellsin-join, cellsin-split, length-map', length-put16, map-app, put16-read, same-put16,
-    same-refl, same-trans, same-widen, slots-same, slots-split, take-app, u16-same, weight-app
-from Rattle.bplustree.crate.proofs.PageInsert use cell-in, count-cells
+from Rattle.bplustree.crate.proofs.PageBytes use
+    cells-same, high-same, low-same, put24-read, same-put24, same-unshift, slots-same, slots-parts, u16-same,
+    unshift-slots
+from Rattle.bplustree.crate.proofs.PageWrite use cellsin-join, cellsin-split, length-map', map-app, take-app, weight-app
+from Rattle.bplustree.crate.proofs.PageInsert use count-cells
 from Rattle.bplustree.crate.needs use
-    page-remove_cell-rd-2-requires-goal, page-remove_cell-rd-3-requires-goal, page-remove_cell-wr-requires-goal, page-remove_cell-wr-2-requires-goal,
-    page-remove_cell-slots_down-requires-goal,
-    page-remove_cell-returns-goal, page-impl-Page-remove-remove_cell-requires-goal
-
--- ---- Moving slots down
-
--- `unshift` writes only slots `i` to `i + n - 1`.
-pub same-unshift : (bs : List ℕ) (i n : ℕ) → Same bs (unshift bs i n) (HDR + 2 * i) (HDR + 2 * (i + n))
-same-unshift bs i zero = same-refl bs _ _
-same-unshift bs i (suc n) =
-  let c = put16 bs (HDR + 2 * i) (slot_at bs (suc i)) in
-  same-trans bs c (unshift c (suc i) n) (HDR + 2 * i) (HDR + 2 * (i + suc n))
-    (same-put16 bs (HDR + 2 * i) (slot_at bs (suc i)) _ _ (omega) (omega))
-    (same-widen c (unshift c (suc i) n) _ _ _ _ (same-unshift c (suc i) n) (omega) (omega))
-
--- After `unshift`, slots `i` to `i + n - 1` hold what slots `i + 1` to `i + n` held.
-pub unshift-slots : (bs : List ℕ) (i n : ℕ) → HDR + 2 * (i + n) < length bs
-    → slots (unshift bs i n) i n ≡ slots bs (suc i) n
-unshift-slots bs i zero _ = refl
-unshift-slots bs i (suc n) lt =
-  let at = HDR + 2 * i in
-  let c = put16 bs at (slot_at bs (suc i)) in
-  let lc : length c ≡ length bs = length-put16 bs at (slot_at bs (suc i)) in
-  let first : slot_at (unshift c (suc i) n) i ≡ slot_at bs (suc i) =
-        u16-same c (unshift c (suc i) n) _ _ at (same-unshift c (suc i) n) (inl (omega))
-          ∙ put16-read bs at (slot_at bs (suc i)) (omega only lt) in
-  let rest : slots (unshift c (suc i) n) (suc i) n ≡ slots bs (suc (suc i)) n =
-        unshift-slots c (suc i) n (omega only (lt, lc))
-          ∙ slots-same bs c at (at + 2) (suc (suc i)) n (same-put16 bs at (slot_at bs (suc i)) _ _ (omega) (omega))
-              (inr (omega)) in
-  λ k. first k ∷ rest k
+    page-remove_cell-returns-goal, page-remove_cell-wr2-requires-goal, page-impl-Page-remove-remove_cell-requires-goal
 
 -- ---- One cell among the others
 
@@ -62,25 +34,32 @@ pub slots-around : (bs : List ℕ) (i : ℕ) → i < count_of bs
     → slots bs 0 (count_of bs) ≡ slots bs 0 i ++ slot_at bs i ∷ slots bs (suc i) (count_of bs - 1 - i)
 slots-around bs i lt =
   let en : count_of bs ≡ i + suc (count_of bs - 1 - i) = omega only lt in
-  ap (slots bs 0) en ∙ grind only (slots-split bs 0 i (suc (count_of bs - 1 - i)))
+  ap (slots bs 0) en ∙ slots-parts bs i (suc (count_of bs - 1 - i))
 
 -- The weight of the page with cell `i` counted apart.
 pub weight-around : (bs : List ℕ) (i : ℕ) → i < count_of bs
     → weight (cells_of bs) ≡ weight (map (cell_of bs) (slots bs 0 i))
-        + (2 + cell_size bs (slot_at bs i) + weight (map (cell_of bs) (slots bs (suc i) (count_of bs - 1 - i))))
+        + (6 + (slot_at bs i).1 + (slot_at bs i).3 + weight (map (cell_of bs) (slots bs (suc i) (count_of bs - 1 - i))))
 weight-around bs i lt =
-  let off = slot_at bs i in
+  let s = slot_at bs i in
   let A = slots bs 0 i in
-  let B = slots bs (suc i) (count_of bs - 1 - i) in
-  let w = ap (λ s. weight (map (cell_of bs) s)) (slots-around bs i lt) ∙ ap weight (map-app (cell_of bs) A (off ∷ B))
-            ∙ weight-app (map (cell_of bs) A) (map (cell_of bs) (off ∷ B)) in
-  omega only (w, length-bytes-from bs (off + 4) (klen_at bs off),
-    length-bytes-from bs (off + 4 + klen_at bs off) (vlen_at bs off))
+  let D = slots bs (suc i) (count_of bs - 1 - i) in
+  let w = ap (λ l. weight (map (cell_of bs) l)) (slots-around bs i lt) ∙ ap weight (map-app (cell_of bs) A (s ∷ D))
+            ∙ weight-app (map (cell_of bs) A) (map (cell_of bs) (s ∷ D)) in
+  omega only (w, length-bytes-from bs (PAGE - s.0) s.1, length-bytes-from bs (HDR + s.2) s.3)
 
--- The page's garbage and one of its cells still count in two bytes.
+-- The slots alone weigh six bytes a cell.
+pub weight-slots : (bs : List ℕ) (ss : List Slot) → 6 * length ss ≤ weight (map (cell_of bs) ss)
+weight-slots _ [] = omega
+weight-slots bs (_ ∷ ss) = omega only (weight-slots bs ss)
+
+-- The page's garbage and one of its cells still take 12 bits.
 pub garbage-fits : (bs : List ℕ) (i : ℕ) → WellFormed bs → i < count_of bs
-    → garbage_of bs + cell_size bs (slot_at bs i) ≤ PAGE
-garbage-fits bs i wf lt = omega only (weight-around bs i lt, wf.1, wf.2, wf.4)
+    → garbage_of bs + (slot_at bs i).1 + (slot_at bs i).3 < 4096
+garbage-fits bs i wf lt =
+  let n = count_of bs - 1 - i in
+  omega only (weight-around bs i lt, weight-slots bs (slots bs 0 i), weight-slots bs (slots bs (suc i) n),
+    length-slots bs 0 i, length-slots bs (suc i) n, wf.1, wf.2, wf.3, wf.5, lt)
 
 -- ---- Taking a cell out
 
@@ -88,125 +67,85 @@ pub without-cell : (bs : List ℕ) (i : ℕ) → WellFormed bs → i < count_of 
     → WellFormed (without_cell bs i) × (cells_of (without_cell bs i) ≡ remove_at (cells_of bs) i)
 without-cell bs i wf lt =
   let count = count_of bs in
-  let top = top_of bs in
-  let off = slot_at bs i in
+  let line = line_of bs in
+  let end = end_of bs in
+  let deep = deep_of bs in
+  let s = slot_at bs i in
   let n = count - 1 - i in
   let b1 = unshift bs i n in
-  let g = garbage_of bs + cell_size bs off in
-  let b2 = put16 b1 4 g in
-  let b3 = put16 b2 0 (count - 1) in
-  let f1 : Same bs b1 (HDR + 2 * i) (HDR + 2 * (i + n)) = same-unshift bs i n in
-  let f2 : Same b1 b2 4 6 = same-put16 b1 4 g 4 6 (omega) (omega) in
-  let f3 : Same b2 b3 0 2 = same-put16 b2 0 (count - 1) 0 2 (omega) (omega) in
+  let g = garbage_of bs + s.1 + s.3 in
+  let b2 = put24 b1 0 (count - 1) g in
+  let inside : HDR + 6 * suc (i + n) ≤ length bs = omega only (wf.0, wf.1, wf.2, wf.3, lt) in
+  let f1 : Same bs b1 (HDR + 6 * i) (HDR + 6 * i + 6 * n) = same-unshift bs i n inside in
+  let f2 : Same b1 b2 0 3 = same-put24 b1 0 (count - 1) g 0 3 (omega) (omega) in
   let l1 : length b1 ≡ PAGE = f1.0 ∙ wf.0 in
   let l2 : length b2 ≡ PAGE = f2.0 ∙ l1 in
-  let l3 : length b3 ≡ PAGE = f3.0 ∙ l2 in
-  let whole : Same bs b3 0 top =
-        same-trans bs b1 b3 0 top (same-widen bs b1 _ _ 0 top f1 (omega) (omega only (wf.1, lt)))
-          (same-trans b1 b2 b3 0 top (same-widen b1 b2 _ _ 0 top f2 (omega) (omega only wf.1))
-             (same-widen b2 b3 _ _ 0 top f3 (omega) (omega only wf.1))) in
   -- The header.
-  let c3 : count_of b3 ≡ count - 1 = put16-read b2 0 (count - 1) (omega only l2) in
-  let top3 : top_of b3 ≡ top =
-        u16-same b2 b3 0 2 2 f3 (inr (omega)) ∙ u16-same b1 b2 4 6 2 f2 (inl (omega))
-          ∙ u16-same bs b1 _ _ 2 f1 (inl (omega)) in
-  let g3 : garbage_of b3 ≡ g = u16-same b2 b3 0 2 4 f3 (inr (omega)) ∙ put16-read b1 4 g (omega only l1) in
+  let r = put24-read b1 0 (count - 1) g (omega only l1) (omega only (wf.1, wf.2, wf.3)) (garbage-fits bs i wf lt) in
+  let d2 : deep_of b2 ≡ deep = low-same b1 b2 0 3 3 f2 (inr (omega)) ∙ low-same bs b1 _ _ 3 f1 (inl (omega)) in
+  let n2 : line_of b2 ≡ line = high-same b1 b2 0 3 3 f2 (inr (omega)) ∙ high-same bs b1 _ _ 3 f1 (inl (omega)) in
+  let e2 : end_of b2 ≡ end = u16-same b1 b2 0 3 6 f2 (inr (omega)) ∙ u16-same bs b1 _ _ 6 f1 (inl (omega)) in
   -- The slots.
   let A = slots bs 0 i in
-  let B = slots bs (suc i) n in
-  let low : slots b3 0 i ≡ A =
-        slots-same b2 b3 0 2 0 i f3 (inr (omega)) ∙ slots-same b1 b2 4 6 0 i f2 (inr (omega))
-          ∙ slots-same bs b1 _ _ 0 i f1 (inl (omega)) in
-  let high : slots b3 i n ≡ B =
-        slots-same b2 b3 0 2 i n f3 (inr (omega)) ∙ slots-same b1 b2 4 6 i n f2 (inr (omega))
-          ∙ unshift-slots bs i n (omega only (wf.0, wf.1, wf.2, lt)) in
-  let newS : slots b3 0 (count_of b3) ≡ A ++ B =
-        let en : count_of b3 ≡ i + n = c3 ∙ omega only lt in
-        ap (slots b3 0) en ∙ slots-split b3 0 i n ∙ grind only (low, high) in
-  let oldS : slots bs 0 count ≡ A ++ off ∷ B = slots-around bs i lt in
+  let D = slots bs (suc i) n in
+  let front : slots b2 0 i ≡ A = slots-same b1 b2 0 3 0 i f2 (inr (omega)) ∙ slots-same bs b1 _ _ 0 i f1 (inl (omega)) in
+  let back : slots b2 i n ≡ D = slots-same b1 b2 0 3 i n f2 (inr (omega)) ∙ unshift-slots bs i n inside in
+  let newS : slots b2 0 (count_of b2) ≡ A ++ D =
+        ap (slots b2 0) {y = i + n} (r.0 ∙ omega only lt) ∙ slots-parts b2 i n ∙ (λ k. front k ++ back k) in
+  let oldS : slots bs 0 count ≡ A ++ s ∷ D = slots-around bs i lt in
   -- The cells.
-  let olds = cellsin-split bs top A (off ∷ B) (subst (λ s. CellsIn bs top s) oldS wf.3) in
-  let sa = cells-same bs b3 0 top top A whole (omega) olds.0 in
-  let sb = cells-same bs b3 0 top top B whole (omega) olds.1.2 in
+  let olds = cellsin-split deep line end A (s ∷ D) (subst (CellsIn deep line end) oldS wf.4) in
+  let values : (j : ℕ) → line ≤ j → j < end → byte_at b2 j ≡ byte_at bs j =
+        λ j l _. f2.1 j (inr (omega only (l, wf.1))) ∙ f1.1 j (inr (omega only (l, wf.1, lt))) in
+  let keys : (j : ℕ) → PAGE - deep ≤ j → byte_at b2 j ≡ byte_at bs j =
+        λ j l. f2.1 j (inr (omega only (l, wf.1, wf.2, wf.3))) ∙ f1.1 j (inr (omega only (l, wf.1, wf.2, wf.3, lt))) in
+  let sa = cells-same bs b2 deep line end A values keys olds.0 in
+  let sb = cells-same bs b2 deep line end D values keys olds.1.4 in
   let MA = map (cell_of bs) A in
-  let MB = map (cell_of bs) B in
-  let cellsNew : cells_of b3 ≡ MA ++ MB =
-        ap (map (cell_of b3)) newS ∙ map-app (cell_of b3) A B ∙ (λ k. sa.0 k ++ sb.0 k) in
-  let cellsOld : cells_of bs ≡ MA ++ cell_of bs off ∷ MB = ap (map (cell_of bs)) oldS ∙ map-app (cell_of bs) A (off ∷ B) in
+  let MB = map (cell_of bs) D in
+  let cellsNew : cells_of b2 ≡ MA ++ MB = ap (map (cell_of b2)) newS ∙ map-app (cell_of b2) A D ∙ (λ k. sa k ++ sb k) in
+  let cellsOld : cells_of bs ≡ MA ++ cell_of bs s ∷ MB = ap (map (cell_of bs)) oldS ∙ map-app (cell_of bs) A (s ∷ D) in
   let lenMA : length MA ≡ i = length-map' (cell_of bs) A ∙ length-slots bs 0 i in
   let out : remove_at (cells_of bs) i ≡ MA ++ MB =
-        ap (λ cs. remove_at cs i) cellsOld ∙ ap (remove_at (MA ++ cell_of bs off ∷ MB)) (sym lenMA)
-          ∙ remove-app MA MB (cell_of bs off) in
-  let w1 : weight (cells_of b3) ≡ weight MA + weight MB = ap weight cellsNew ∙ weight-app MA MB in
-  ((l3, omega only (c3, top3, wf.1), omega only (top3, wf.2),
-    subst⁻¹ (λ x. CellsIn b3 x (slots b3 0 (count_of b3))) top3
-      (subst⁻¹ (λ s. CellsIn b3 top s) newS (cellsin-join b3 top A B sa.1 sb.1)),
-    omega only (c3, top3, g3, w1, weight-around bs i lt, wf.4, lt, wf.2)),
+        ap (λ cs. remove_at cs i) cellsOld ∙ ap (remove_at (MA ++ cell_of bs s ∷ MB)) (sym lenMA)
+          ∙ remove-app MA MB (cell_of bs s) in
+  let w1 : weight (cells_of b2) ≡ weight MA + weight MB = ap weight cellsNew ∙ weight-app MA MB in
+  ((l2, omega only (r.0, n2, wf.1), omega only (n2, e2, wf.2), omega only (e2, d2, wf.3),
+    subst⁻¹ (λ x. CellsIn x (line_of b2) (end_of b2) (slots b2 0 (count_of b2))) d2
+      (subst⁻¹ (λ x. CellsIn deep x (end_of b2) (slots b2 0 (count_of b2))) n2
+        (subst⁻¹ (λ x. CellsIn deep line x (slots b2 0 (count_of b2))) e2
+          (subst⁻¹ (CellsIn deep line end) newS (cellsin-join deep line end A D olds.0 olds.1.4)))),
+    omega only (r.0, r.1, d2, e2, n2, w1, weight-around bs i lt, wf.5, lt)),
    cellsNew ∙ sym out)
 
 -- ---- The goals of `remove_cell` and `Page::remove`
 
-pub page-remove_cell-rd-2-requires {𝓁} : page-remove_cell-rd-2-requires-goal {𝓁}
-page-remove_cell-rd-2-requires known =
-  let bs = known.args.bytes.old in
-  let r : WellFormed bs × (known.args.i < count_of bs) = known.requires in
-  omega only (cell-in bs known.args.i r.0 r.1, known.rd-off.ensures.value.0)
-
-pub page-remove_cell-rd-3-requires {𝓁} : page-remove_cell-rd-3-requires-goal {𝓁}
-page-remove_cell-rd-3-requires known =
-  let bs = known.args.bytes.old in
-  let r : WellFormed bs × (known.args.i < count_of bs) = known.requires in
-  omega only (cell-in bs known.args.i r.0 r.1, known.rd-off.ensures.value.0)
-
--- The new garbage, as the code adds it up.
-pub adds-up : (bs : List ℕ) (off klen vlen size old garbage : ℕ) (i : ℕ) → off ≡ slot_at bs i
-    → klen ≡ u16_at bs off → vlen ≡ u16_at bs (off + 2) → size ≡ 4 + klen + vlen → old ≡ garbage_of bs
-    → garbage ≡ old + size → garbage ≡ garbage_of bs + cell_size bs (slot_at bs i)
-adds-up bs off klen vlen size old garbage i o k v s g e =
-  let c : cell_size bs off ≡ cell_size bs (slot_at bs i) = ap (cell_size bs) o in
-  omega only (c, k, v, s, g, e)
-
-pub page-remove_cell-slots_down-requires {𝓁} : page-remove_cell-slots_down-requires-goal {𝓁}
-page-remove_cell-slots_down-requires known =
-  let r : WellFormed known.args.bytes.old × (known.args.i < count_of known.args.bytes.old) = known.requires in
-  let last : known.last.result ≡ count_of known.args.bytes.old - 1 = known.last.is ∙ ap (λ c. c - 1) known.rd.ensures.value.0 in
-  (omega only (last, r.1), omega only (last, r.1, r.0.0, r.0.1, r.0.2))
-
-pub page-remove_cell-wr-requires {𝓁} : page-remove_cell-wr-requires-goal {𝓁}
-page-remove_cell-wr-requires known =
+pub page-remove_cell-wr2-requires {𝓁} : page-remove_cell-wr2-requires-goal {𝓁}
+page-remove_cell-wr2-requires known =
   let bs = known.args.bytes.old in
   let i = known.args.i in
   let r : WellFormed bs × (i < count_of bs) = known.requires in
-  let g = adds-up bs known.rd-off.result known.rd-2.result known.rd-3.result known.size.result known.rd-4.result
-            known.garbage.result i known.rd-off.ensures.value.0 known.rd-2.ensures.value.0 known.rd-3.ensures.value.0
-            known.size.is known.rd-4.ensures.value.0 known.garbage.is in
-  let l = ap length known.slots_down.ensures.value ∙ (same-unshift bs i (known.last.result - i)).0 in
-  (omega only (l, r.0.0), omega only (g, garbage-fits bs i r.0 r.1))
-
-pub page-remove_cell-wr-2-requires {𝓁} : page-remove_cell-wr-2-requires-goal {𝓁}
-page-remove_cell-wr-2-requires known =
-  let bs = known.args.bytes.old in
-  let r : WellFormed bs × (known.args.i < count_of bs) = known.requires in
-  let l = ap length known.slots_down.ensures.value ∙ (same-unshift bs known.args.i (known.last.result - known.args.i)).0 in
-  let l2 = ap length known.wr.ensures.value ∙ length-put16 known.borrow-slots_down.new 4 known.garbage.result in
-  (omega only (l, l2, r.0.0), omega only (known.last.is, known.rd.ensures.value.1))
+  let wf = r.0 in
+  let low = known.low.ensures.value in
+  let g : known.garbage.result ≡ garbage_of bs + (slot_at bs i).1 + (slot_at bs i).3 =
+        known.garbage.is ∙ (λ k. known.high.ensures.value.0 k + known.high-2.ensures.value.0 k + known.high-3.ensures.value.0 k) in
+  let l1 : length known.borrow-slots_down.new ≡ 4096 =
+        ap length known.slots_down.ensures.value
+          ∙ (same-unshift bs i (known.last.result - i) (omega only (known.last.is, low.0, r.1, wf.0, wf.1, wf.2, wf.3))).0 ∙ wf.0 in
+  (omega only l1, omega only (known.last.is, low.1), omega only (g, garbage-fits bs i wf r.1))
 
 pub page-remove_cell-returns {𝓁} : page-remove_cell-returns-goal {𝓁}
 page-remove_cell-returns known =
   let bs = known.args.bytes.old in
   let i = known.args.i in
-  let lb = known.borrow-slots_down.new in
   let r : WellFormed bs × (i < count_of bs) = known.requires in
-  let g = adds-up bs known.rd-off.result known.rd-2.result known.rd-3.result known.size.result known.rd-4.result
-            known.garbage.result i known.rd-off.ensures.value.0 known.rd-2.ensures.value.0 known.rd-3.ensures.value.0
-            known.size.is known.rd-4.ensures.value.0 known.garbage.is in
-  let last : known.last.result ≡ count_of bs - 1 = known.last.is ∙ ap (λ c. c - 1) known.rd.ensures.value.0 in
-  let b1 : lb ≡ unshift bs i (count_of bs - 1 - i) =
+  let last : known.last.result ≡ count_of bs - 1 = known.last.is ∙ ap (λ c. c - 1) known.low.ensures.value.0 in
+  let g : known.garbage.result ≡ garbage_of bs + (slot_at bs i).1 + (slot_at bs i).3 =
+        known.garbage.is ∙ (λ k. known.high.ensures.value.0 k + known.high-2.ensures.value.0 k + known.high-3.ensures.value.0 k) in
+  let b1 : known.borrow-slots_down.new ≡ unshift bs i (count_of bs - 1 - i) =
         known.slots_down.ensures.value ∙ ap (λ l. unshift bs i (l - i)) last in
-  let b3 : known.args.bytes.new ≡ without_cell bs i =
-        known.wr-2.ensures.value ∙ ap (λ b. put16 b 0 known.last.result) known.wr.ensures.value
-          ∙ (λ k. put16 (put16 (b1 k) 4 (g k)) 0 (last k)) in
-  subst⁻¹ (λ b. WellFormed b × (cells_of b ≡ remove_at (cells_of bs) i)) b3 (without-cell bs i r.0 r.1)
+  let b2 : known.args.bytes.new ≡ without_cell bs i = known.wr2.ensures.value ∙ (λ k. put24 (b1 k) 0 (last k) (g k)) in
+  subst⁻¹ (λ b. WellFormed b × (cells_of b ≡ remove_at (cells_of bs) i)) b2 (without-cell bs i r.0 r.1)
 
 pub page-impl-Page-remove-remove_cell-requires {𝓁} : page-impl-Page-remove-remove_cell-requires-goal {𝓁}
 page-impl-Page-remove-remove_cell-requires known =

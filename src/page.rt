@@ -40,6 +40,38 @@ fn wr(bytes: &mut Vec<u8>, at: usize, x: usize)
     bytes[at + 1] = (x / 256) as u8;
 }
 
+/// The first of the two numbers of 12 bits at `at`.
+#[total]
+#[inline(always)]
+fn low(bytes: &Vec<u8>, at: usize) -> usize
+    requires { at + 1 < length bytes.now }
+    ensures { (result ≡ specs.page.low_at bytes.now at) × (result < 4096) }
+{
+    rd(bytes, at) % 4096
+}
+
+/// The second one.
+#[total]
+#[inline(always)]
+fn high(bytes: &Vec<u8>, at: usize) -> usize
+    requires { at + 2 < length bytes.now }
+    ensures { (result ≡ specs.page.high_at bytes.now at) × (result < 4096) }
+{
+    rd(bytes, at + 1) / 16
+}
+
+/// Writes two numbers of 12 bits at `at`, in three bytes.
+#[total]
+#[inline(always)]
+fn wr2(bytes: &mut Vec<u8>, at: usize, x: usize, y: usize)
+    requires { (at + 2 < length bytes.old) × (x < 4096) × (y < 4096) }
+    ensures { bytes.new ≡ specs.page.put24 bytes.old at x y }
+{
+    bytes[at] = (x % 256) as u8;
+    bytes[at + 1] = (x / 256 + 16 * (y % 16)) as u8;
+    bytes[at + 2] = (y / 16) as u8;
+}
+
 /// Copies `src` over the bytes from `at` on.
 #[total]
 fn put(bytes: &mut Vec<u8>, at: usize, src: &[u8])
@@ -52,50 +84,53 @@ fn put(bytes: &mut Vec<u8>, at: usize, src: &[u8])
 /// Moves the slots from `i` up to `count` up one place.
 #[total]
 fn slots_up(bytes: &mut Vec<u8>, i: usize, count: usize)
-    requires { (i ≤ count) × (8 + 2 * (count + 1) ≤ length bytes.old) }
+    requires { (i ≤ count) × (8 + 6 * (count + 1) ≤ length bytes.old) }
     ensures { bytes.new ≡ specs.page.shift bytes.old i (count - i) }
 {
-    bytes.as_mut_slice().copy_within(HDR + 2 * i..HDR + 2 * count, HDR + 2 * i + 2);
+    bytes.as_mut_slice().copy_within(HDR + 6 * i..HDR + 6 * count, HDR + 6 * i + 6);
 }
 
 /// Moves the slots after `i`, up to `last`, down one place.
 #[total]
 fn slots_down(bytes: &mut Vec<u8>, i: usize, last: usize)
-    requires { (i ≤ last) × (8 + 2 * (last + 1) ≤ length bytes.old) }
+    requires { (i ≤ last) × (8 + 6 * (last + 1) ≤ length bytes.old) }
     ensures { bytes.new ≡ specs.page.unshift bytes.old i (last - i) }
 {
-    bytes.as_mut_slice().copy_within(HDR + 2 * i + 2..HDR + 2 * last + 2, HDR + 2 * i);
+    bytes.as_mut_slice().copy_within(HDR + 6 * i + 6..HDR + 6 * last + 6, HDR + 6 * i);
 }
 
-/// Puts the cell `(key, value)` in the free bytes just below `top` and names it in slot `i`, moving the later slots
-/// up one.
+/// Puts `key` below the other keys and `value` after the other values, and names them in slot `i`, moving the later
+/// slots up one.
 #[total]
 fn insert_cell(bytes: &mut Vec<u8>, i: usize, key: &[u8], value: &[u8])
     requires {
         specs.page.WellFormed bytes.old × (i ≤ specs.page.count_of bytes.old)
-          × (8 + 2 * (specs.page.count_of bytes.old + 1) + 4 + length key.now + length value.now
-               ≤ specs.page.top_of bytes.old)
+          × (8 + 6 * (specs.page.count_of bytes.old + 1) ≤ specs.page.line_of bytes.old)
+          × (specs.page.end_of bytes.old + length key.now + length value.now + specs.page.deep_of bytes.old ≤ 4096)
     }
     ensures {
         specs.page.WellFormed bytes.new
           × (specs.page.cells_of bytes.new ≡ specs.page.insert_at (specs.page.cells_of bytes.old) i (key.now, value.now))
           × (specs.page.garbage_of bytes.new ≡ specs.page.garbage_of bytes.old)
+          × (specs.page.line_of bytes.new ≡ specs.page.line_of bytes.old)
     }
 {
-    let count = rd(bytes, 0);
-    let top = rd(bytes, 2);
-    let t = top - (4 + key.len() + value.len());
-    wr(bytes, t, key.len());
-    wr(bytes, t + 2, value.len());
-    put(bytes, t + 4, key);
-    put(bytes, t + 4 + key.len(), value);
+    let count = low(bytes, 0);
+    let garbage = high(bytes, 0);
+    let deep = low(bytes, 3) + key.len();
+    let line = high(bytes, 3);
+    let v = rd(bytes, 6);
+    put(bytes, PAGE - deep, key);
+    put(bytes, v, value);
     slots_up(bytes, i, count);
-    wr(bytes, HDR + 2 * i, t);
-    wr(bytes, 2, t);
-    wr(bytes, 0, count + 1);
+    wr2(bytes, HDR + 6 * i, deep, key.len());
+    wr2(bytes, HDR + 6 * i + 3, v - HDR, value.len());
+    wr2(bytes, 0, count + 1, garbage);
+    wr2(bytes, 3, deep, line);
+    wr(bytes, 6, v + value.len());
 }
 
-/// Takes out slot `i`, moving the later slots down one. Its cell's bytes become garbage.
+/// Takes out slot `i`, moving the later slots down one. Its key's and value's bytes become garbage.
 #[total]
 fn remove_cell(bytes: &mut Vec<u8>, i: usize)
     requires { specs.page.WellFormed bytes.old × (i < specs.page.count_of bytes.old) }
@@ -104,46 +139,44 @@ fn remove_cell(bytes: &mut Vec<u8>, i: usize)
           × (specs.page.cells_of bytes.new ≡ specs.page.remove_at (specs.page.cells_of bytes.old) i)
     }
 {
-    let last = rd(bytes, 0) - 1;
-    let off = rd(bytes, HDR + 2 * i);
-    let size = 4 + rd(bytes, off) + rd(bytes, off + 2);
-    let garbage = rd(bytes, 4) + size;
+    let last = low(bytes, 0) - 1;
+    let garbage = high(bytes, 0) + high(bytes, HDR + 6 * i) + high(bytes, HDR + 6 * i + 3);
     slots_down(bytes, i, last);
-    wr(bytes, 4, garbage);
-    wr(bytes, 0, last);
+    wr2(bytes, 0, last, garbage);
 }
 
-/// The bytes of a page with no cells.
+/// The bytes of a page with no cells, whose values start at `line`.
 #[total]
-fn fresh() -> Vec<u8>
+fn fresh(line: usize) -> Vec<u8>
+    requires { (8 ≤ line) × (line < 4096) }
     ensures {
         specs.page.WellFormed result × (specs.page.cells_of result ≡ []) × (specs.page.garbage_of result ≡ 0)
+          × (specs.page.line_of result ≡ line)
     }
 {
     let mut bytes: Vec<u8> = Vec::zeroed(PAGE);
-    // `top` is 4096: no cells yet.
-    bytes[3] = 16;
+    wr2(&mut bytes, 3, 0, line);
+    wr(&mut bytes, 6, line);
     bytes
 }
 
-/// The same cells in new bytes, with no garbage.
+/// The same cells in new bytes, with no garbage, and the values from `line` on.
 #[total]
-fn compact(bytes: &Vec<u8>) -> Vec<u8>
-    requires { specs.page.WellFormed bytes.now }
+fn compact(bytes: &Vec<u8>, line: usize) -> Vec<u8>
+    requires {
+        specs.page.WellFormed bytes.now × (8 + 6 * specs.page.count_of bytes.now ≤ line) × (line < 4096)
+          × (line + specs.page.weight (specs.page.cells_of bytes.now) ≤ 4096 + 6 * specs.page.count_of bytes.now)
+    }
     ensures {
         specs.page.WellFormed result × (specs.page.cells_of result ≡ specs.page.cells_of bytes.now)
-          × (specs.page.garbage_of result ≡ 0)
+          × (specs.page.garbage_of result ≡ 0) × (specs.page.line_of result ≡ line)
     }
 {
-    let mut out = fresh();
-    let count = rd(bytes, 0);
+    let mut out = fresh(line);
+    let count = low(bytes, 0);
     let mut k = 0;
     while k < count {
-        let off = rd(bytes, HDR + 2 * k);
-        let start = off + 4;
-        let middle = start + rd(bytes, off);
-        let end = middle + rd(bytes, off + 2);
-        insert_cell(&mut out, k, &bytes[start..middle], &bytes[middle..end]);
+        insert_cell(&mut out, k, key_in(bytes, k), value_in(bytes, k));
         k += 1;
     }
     out
@@ -181,10 +214,47 @@ fn key_in(bytes: &Vec<u8>, i: usize) -> &[u8]
     requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
     ensures { result.now ≡ specs.page.key_of_cell (specs.page.cells_of bytes.now) i }
 {
-    let off = rd(bytes, HDR + 2 * i);
-    let start = off + 4;
-    let end = start + rd(bytes, off);
+    let start = PAGE - low(bytes, HDR + 6 * i);
+    let end = start + high(bytes, HDR + 6 * i);
     &bytes[start..end]
+}
+
+/// The value of cell `i`, lent from the bytes.
+#[total]
+#[inline(always)]
+fn value_in(bytes: &Vec<u8>, i: usize) -> &[u8]
+    requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
+    ensures { result.now ≡ specs.page.value_of_cell (specs.page.cells_of bytes.now) i }
+{
+    let start = HDR + low(bytes, HDR + 6 * i + 3);
+    let end = start + high(bytes, HDR + 6 * i + 3);
+    &bytes[start..end]
+}
+
+/// Where the values should start in a page of `count` cells that weigh `weight`, with `spare` bytes to spare: with room
+/// for as many more slots as there is room for more cells like these.
+#[total]
+fn line_for(spare: usize, weight: usize, count: usize) -> usize
+    requires { (0 < count) × (8 + 6 * count + spare ≤ 4096) }
+    ensures { (8 + 6 * count ≤ result) × (result ≤ 8 + 6 * count + spare) × (result < 4096) }
+{
+    let each = weight / count;
+    let mut more = spare / 6;
+    if each > 6 && spare / each < more {
+        more = spare / each;
+    }
+    HDR + 6 * count + 6 * more
+}
+
+/// The bytes in use: the header, the slots, and the keys and values they name.
+#[total]
+fn used_in(bytes: &Vec<u8>) -> usize
+    requires { specs.page.WellFormed bytes.now }
+    ensures {
+        (result ≡ specs.page.HDR + specs.page.weight (specs.page.cells_of bytes.now)) × (result ≤ specs.page.PAGE)
+    }
+{
+    HDR + 6 * low(bytes, 0) + low(bytes, 3) + (rd(bytes, 6) - high(bytes, 3)) - high(bytes, 0)
 }
 
 impl Page {
@@ -193,12 +263,12 @@ impl Page {
     pub(crate) fn new() -> Page
         ensures { result ≡ [] }
     {
-        let bytes = fresh();
+        let bytes = fresh(HDR);
         Page { bytes, heads: Heads::new() }
     }
 
-    /// Puts `(key, value)` at position `i`, compacting the page first if the free gap is too small but the garbage
-    /// makes up for it. False, and nothing changes, exactly when the page has no room.
+    /// Puts `(key, value)` at position `i`, compacting the page first if the room is there but in the wrong place.
+    /// False, and nothing changes, exactly when the page has no room.
     #[total]
     pub(crate) fn insert(&mut self, i: usize, key: &[u8], value: &[u8]) -> bool
         requires { i ≤ length self.old }
@@ -208,17 +278,19 @@ impl Page {
               ⊎ ((result ≡ false) × (specs.page.Fits self.old key.now value.now → ⊥) × (self.new ≡ self.old))
         }
     {
-        // So that the sum below doesn't overflow.
         if key.len() > PAGE || value.len() > PAGE {
             return false;
         }
-        let need = 6 + key.len() + value.len();
-        let gap = rd(&self.bytes, 2) - (HDR + 2 * rd(&self.bytes, 0));
-        if need > gap {
-            if need > gap + rd(&self.bytes, 4) {
+        let count = low(&self.bytes, 0);
+        // How far the slots would reach.
+        let slots = HDR + 6 * (count + 1);
+        let more = key.len() + value.len();
+        if slots > high(&self.bytes, 3) || rd(&self.bytes, 6) + more > PAGE - low(&self.bytes, 3) {
+            let used = used_in(&self.bytes) + 6 + more;
+            if used > PAGE {
                 return false;
             }
-            self.bytes = compact(&self.bytes);
+            self.bytes = compact(&self.bytes, line_for(PAGE - used, used - HDR, count + 1));
         }
         insert_cell(&mut self.bytes, i, key, value);
         self.note(i, key);
@@ -357,19 +429,15 @@ impl Page {
         requires { i < length self.now }
         ensures { result.now ≡ specs.page.value_of_cell self.now i }
     {
-        let off = rd(&self.bytes, HDR + 2 * i);
-        let start = off + 4 + rd(&self.bytes, off);
-        let end = start + rd(&self.bytes, off + 2);
-        &self.bytes[start..end]
+        value_in(&self.bytes, i)
     }
 
-    /// The bytes in use: the header, the slots and the cells they name.
+    /// The bytes in use.
     #[total]
     pub(crate) fn used(&self) -> usize
         ensures { (result ≡ specs.page.HDR + specs.page.weight self.now) × (result ≤ specs.page.PAGE) }
     {
-        let gap = rd(&self.bytes, 2) - (HDR + 2 * rd(&self.bytes, 0));
-        PAGE - (gap + rd(&self.bytes, 4))
+        used_in(&self.bytes)
     }
 
     /// Puts copies of `other`'s cells from `from` up to `to` after this page's own, which must leave room for them.
@@ -395,7 +463,7 @@ impl Page {
     pub(crate) fn len(&self) -> usize
         ensures { result ≡ length self.now }
     {
-        rd(&self.bytes, 0)
+        low(&self.bytes, 0)
     }
 }
 
@@ -442,7 +510,7 @@ mod tests {
     fn insert_says_no_only_when_the_page_is_full() {
         let mut page = Page::new();
         let mut i = 0;
-        // Nine bytes each: a slot, two lengths, a key of two and a value of one.
+        // Nine bytes each: a slot of six, a key of two and a value of one.
         while i < (PAGE - HDR) / 9 {
             assert!(i <= page.len());
             assert!(page.insert(i, &key(i), b"v"));
@@ -462,15 +530,47 @@ mod tests {
         assert!(!page.insert(1, b"", b""));
     }
 
+    // Slots outgrow a line set for large cells, and values one set for small cells.
     #[test]
-    fn compacting_keeps_the_cells() {
+    fn compacting_keeps_cells_of_all_sizes() {
+        let big: Vec<u8> = Vec::zeroed(1000);
         let mut page = Page::new();
-        assert!(page.insert(0, b"b", b"2"));
-        assert!(page.insert(0, b"a", b"1"));
-        let again = Page { bytes: compact(&page.bytes), heads: Heads::new() };
-        assert_eq!(again.len(), 2);
-        assert!(again.cmp_key(0, b"a") == Ordering::Equal);
-        assert!(again.cmp_key(1, b"b") == Ordering::Equal);
+        assert!(page.insert(0, b"b", &big));
+        assert!(page.insert(1, b"d", &big));
+        let mut i = 0;
+        while i < 150 {
+            assert!(i <= page.len());
+            assert!(page.insert(i, b"", b""));
+            i += 1;
+        }
+        assert!(i <= page.len());
+        assert!(page.insert(i, &big, b""));
+        assert!(!page.insert(0, b"", &big));
+        assert_eq!(page.len(), 153);
+        assert_eq!(page.used(), 8 + 6 * 153 + 3002);
+        assert!(page.key(0) == b"" && page.value(149) == b"");
+        assert!(page.key(150) == big.as_slice() && page.value(150) == b"");
+        assert!(page.key(151) == b"b" && page.value(151) == big.as_slice());
+        assert!(page.key(152) == b"d" && page.value(152) == big.as_slice());
+    }
+
+    // No contract says how often the line moves, or that values lie in the order they came: these are about speed.
+    #[test]
+    fn equal_cells_move_the_line_seldom() {
+        let mut page = Page::new();
+        let mut moves: usize = 0;
+        let mut i = 0;
+        while i < (PAGE - HDR) / 24 {
+            let line = high(&page.bytes, 3);
+            assert!(i <= page.len());
+            assert!(page.insert(i, b"ten bytes.", b"8 bytes."));
+            if high(&page.bytes, 3) != line {
+                assert!(moves < 2);
+                moves += 1;
+            }
+            i += 1;
+            assert_eq!(rd(&page.bytes, 6), high(&page.bytes, 3) + 8 * i);
+        }
     }
 
     #[test]

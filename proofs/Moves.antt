@@ -1,197 +1,17 @@
--- Moving a page's bytes in blocks: what the specs say byte by byte is what one copy does.
+-- Moving a page's bytes in blocks: the goals of `put`, `slots_up` and `slots_down`.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Moves ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use
-    List, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
-from native.List use get_elem?, lengths, set
+from RattleGenerated.Prelude use List, [], drop, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use set
 from std.List use append_assoc
-from std.Path use ap, subst, sym, ◌∙◌
+from std.Path use sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
-from Rattle.bplustree.specs.Page use HDR, Same, byte_at, overwrite, put16, shift, slot_at, unshift
-from Rattle.bplustree.crate.proofs.PageWrite use byte-set-other, byte-set-same, same-put16, same-shift, same-widen
-from Rattle.bplustree.crate.proofs.PageRemove use same-unshift
-from Rattle.bplustree.crate.proofs.Slots use below-or-not
+from Rattle.bplustree.specs.Page use overwrite
 from Rattle.bplustree.crate.needs use
     page-put-returns-goal, page-slots_up-returns-goal, page-slots_down-returns-goal
-
--- ---- Bytes of a list made of others
-
-bytes-equal : (a b : List ℕ) → length a ≡ length b → ((j : ℕ) → j < length a → byte_at a j ≡ byte_at b j) → a ≡ b
-bytes-equal [] [] _ _ = refl
-bytes-equal [] (_ ∷ _) len _ = absurd (omega only len)
-bytes-equal (_ ∷ _) [] len _ = absurd (omega only len)
-bytes-equal (x ∷ a) (y ∷ b) len same =
-  let first : x ≡ y = same 0 (omega) in
-  let rest = bytes-equal a b (omega only len) (λ j lt. same (suc j) (omega only lt)) in
-  λ k. first k ∷ rest k
-
-byte-left : (a b : List ℕ) (j : ℕ) → j < length a → byte_at (a ++ b) j ≡ byte_at a j
-byte-left [] _ _ lt = absurd (omega only lt)
-byte-left (_ ∷ _) _ zero _ = refl
-byte-left (_ ∷ a) b (suc j) lt = byte-left a b j (omega only lt)
-
-byte-right : (a b : List ℕ) (j : ℕ) → byte_at (a ++ b) (length a + j) ≡ byte_at b j
-byte-right [] _ _ = grind
-byte-right (_ ∷ a) b j = grind (byte-right a b j)
-
-byte-take : (n : ℕ) (a : List ℕ) (j : ℕ) → j < n → byte_at (take n a) j ≡ byte_at a j
-byte-take zero _ _ lt = absurd (omega only lt)
-byte-take (suc _) [] _ _ = refl
-byte-take (suc _) (_ ∷ _) zero _ = refl
-byte-take (suc n) (_ ∷ a) (suc j) lt = byte-take n a j (omega only lt)
-
-byte-drop : (n : ℕ) (a : List ℕ) (j : ℕ) → byte_at (drop n a) j ≡ byte_at a (n + j)
-byte-drop zero _ _ = grind
-byte-drop (suc _) [] _ = refl
-byte-drop (suc n) (_ ∷ a) j = grind (byte-drop n a j)
-
--- ---- Copying within a list
-
--- The `m` bytes from `s` on, copied over those from `t` on.
-copied : List ℕ → ℕ → ℕ → ℕ → List ℕ
-copied bs s t m = take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)
-
-mod _ (bs : List ℕ) (s t m : ℕ) (from : s + m ≤ length bs) (to : t + m ≤ length bs) where
-  length-copied : length (take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)) ≡ length bs
-  length-copied = grind (lengths, from, to)
-
-  len-t : length (take t bs) ≡ t
-  len-t = grind (lengths, to)
-
-  len-m : length (take m (drop s bs)) ≡ m
-  len-m = grind (lengths, from)
-
-  copied-low : (j : ℕ) → j < t → byte_at (take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)) j ≡ byte_at bs j
-  copied-low j lt = byte-left (take t bs) _ j (omega only (lt, len-t)) ∙ byte-take t bs j lt
-
-  copied-mid : (j : ℕ) → j < m → byte_at (take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)) (t + j) ≡ byte_at bs (s + j)
-  copied-mid j lt =
-    let c = take t bs ++ (take m (drop s bs) ++ drop (t + m) bs) in
-    ap (byte_at c) {x = t + j} {y = length (take t bs) + j} (omega only len-t)
-      ∙ byte-right (take t bs) _ j ∙ byte-left (take m (drop s bs)) _ j (omega only (lt, len-m))
-      ∙ byte-take m (drop s bs) j lt ∙ byte-drop s bs j
-
-  copied-high : (j : ℕ) → byte_at (take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)) (t + m + j) ≡ byte_at bs (t + m + j)
-  copied-high j =
-    let c = take t bs ++ (take m (drop s bs) ++ drop (t + m) bs) in
-    ap (byte_at c) {x = t + m + j} {y = length (take t bs) + (length (take m (drop s bs)) + j)} (omega only (len-t, len-m))
-      ∙ byte-right (take t bs) _ (length (take m (drop s bs)) + j) ∙ byte-right (take m (drop s bs)) _ j
-      ∙ byte-drop (t + m) bs j
-
-  -- A list that has the copied bytes there, and the old ones elsewhere, is the copy.
-  is-copied : (out : List ℕ) → Same bs out t (t + m) → ((j : ℕ) → j < m → byte_at out (t + j) ≡ byte_at bs (s + j))
-      → out ≡ take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)
-  is-copied out same mid = bytes-equal out _ (same.0 ∙ sym length-copied) each
-    where
-      each : (j : ℕ) → j < length out → byte_at out j ≡ byte_at (take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)) j
-      each j _ = elim (below-or-not j t) [
-        | inl low ↦ same.1 j (inl low) ∙ sym (copied-low j low)
-        | inr past ↦ elim (below-or-not j (t + m)) [
-            | inl lt ↦
-                let e : t + (j - t) ≡ j = omega only past in
-                let less : j - t < m = omega only (lt, past) in
-                subst (λ n. byte_at out n ≡ byte_at (take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)) n) e
-                  (mid (j - t) less ∙ sym (copied-mid (j - t) less))
-            | inr high ↦
-                let e : t + m + (j - (t + m)) ≡ j = omega only high in
-                same.1 j (inr high)
-                  ∙ subst (λ n. byte_at bs n ≡ byte_at (take t bs ++ (take m (drop s bs) ++ drop (t + m) bs)) n) e
-                      (sym (copied-high (j - (t + m))))
-          ]
-      ]
-
--- ---- Two bytes
-
-Small : List ℕ → Type 0
-Small bs = (j : ℕ) → byte_at bs j < 256
-
--- Two bytes written where two are read.
-moved-two : (bs : List ℕ) (to from : ℕ) → suc to < length bs → byte_at bs from < 256
-    → (byte_at (put16 bs to (byte_at bs from + 256 * byte_at bs (suc from))) to ≡ byte_at bs from)
-      × (byte_at (put16 bs to (byte_at bs from + 256 * byte_at bs (suc from))) (suc to) ≡ byte_at bs (suc from))
-moved-two bs to from lt small =
-  let x = byte_at bs from + 256 * byte_at bs (suc from) in
-  let low : x % 256 ≡ byte_at bs from = omega only small in
-  let high : x / 256 ≡ byte_at bs (suc from) = omega only small in
-  let first = set bs to (x % 256) in
-  let len : length first ≡ length bs = grind (lengths) in
-  (byte-set-other first (suc to) to (x / 256) (λ e. omega only e) ∙ byte-set-same bs to (x % 256) (omega only lt) ∙ low,
-   byte-set-same first (suc to) (x / 256) (omega only (lt, len)) ∙ high)
-
--- ---- Slots
-
-shift-bytes : (bs : List ℕ) (i n j : ℕ) → HDR + 2 * suc (i + n) ≤ length bs
-    → ((p : ℕ) → p < HDR + 2 * (i + n) → byte_at bs p < 256) → j < 2 * n
-    → byte_at (shift bs i n) (HDR + 2 * i + 2 + j) ≡ byte_at bs (HDR + 2 * i + j)
-shift-bytes _ _ zero _ _ _ lt = absurd (omega only lt)
-shift-bytes bs i (suc n) j len small lt =
-  let at = HDR + 2 * suc (i + n) in
-  let was = HDR + 2 * (i + n) in
-  let c = put16 bs at (slot_at bs (i + n)) in
-  let changed : Same bs c at (at + 2) = same-put16 bs at (slot_at bs (i + n)) at (at + 2) (omega) (omega) in
-  let rest = same-shift c i n in
-  let two = moved-two bs at was (omega only len) (small was (omega)) in
-  elim (below-or-not j (2 * n)) [
-    | inl less ↦
-        shift-bytes c i n j (omega only (len, changed.0))
-          (λ p lp. subst (λ b. b < 256) (sym (changed.1 p (inl (omega only lp)))) (small p (omega only lp))) less
-          ∙ changed.1 (HDR + 2 * i + j) (inl (omega only less))
-    | inr last ↦ elim (below-or-not j (2 * n + 1)) [
-        | inl first ↦
-            let e : at ≡ HDR + 2 * i + 2 + j = omega only (first, last) in
-            let f : was ≡ HDR + 2 * i + j = omega only (first, last) in
-            subst (λ p. byte_at (shift c i n) p ≡ byte_at bs (HDR + 2 * i + j)) e
-              (rest.1 at (inr (omega)) ∙ two.0 ∙ ap (byte_at bs) f)
-        | inr second ↦
-            let e : suc at ≡ HDR + 2 * i + 2 + j = omega only (second, lt) in
-            let f : suc was ≡ HDR + 2 * i + j = omega only (second, lt) in
-            subst (λ p. byte_at (shift c i n) p ≡ byte_at bs (HDR + 2 * i + j)) e
-              (rest.1 (suc at) (inr (omega)) ∙ two.1 ∙ ap (byte_at bs) f)
-      ]
-  ]
-
-unshift-bytes : (bs : List ℕ) (i n j : ℕ) → HDR + 2 * suc (i + n) ≤ length bs
-    → ((p : ℕ) → HDR + 2 * suc i ≤ p → byte_at bs p < 256) → j < 2 * n
-    → byte_at (unshift bs i n) (HDR + 2 * i + j) ≡ byte_at bs (HDR + 2 * i + 2 + j)
-unshift-bytes _ _ zero _ _ _ lt = absurd (omega only lt)
-unshift-bytes bs i (suc n) j len small lt =
-  let at = HDR + 2 * i in
-  let was = HDR + 2 * suc i in
-  let c = put16 bs at (slot_at bs (suc i)) in
-  let changed : Same bs c at (at + 2) = same-put16 bs at (slot_at bs (suc i)) at (at + 2) (omega) (omega) in
-  let rest = same-unshift c (suc i) n in
-  let two = moved-two bs at was (omega only len) (small was (omega)) in
-  elim (below-or-not j 2) [
-    | inl low ↦ elim (below-or-not j 1) [
-        | inl first ↦
-            let e : at ≡ HDR + 2 * i + j = omega only first in
-            let f : was ≡ HDR + 2 * i + 2 + j = omega only first in
-            subst (λ p. byte_at (unshift c (suc i) n) p ≡ byte_at bs (HDR + 2 * i + 2 + j)) e
-              (rest.1 at (inl (omega)) ∙ two.0 ∙ ap (byte_at bs) f)
-        | inr second ↦
-            let e : suc at ≡ HDR + 2 * i + j = omega only (low, second) in
-            let f : suc was ≡ HDR + 2 * i + 2 + j = omega only (low, second) in
-            subst (λ p. byte_at (unshift c (suc i) n) p ≡ byte_at bs (HDR + 2 * i + 2 + j)) e
-              (rest.1 (suc at) (inl (omega)) ∙ two.1 ∙ ap (byte_at bs) f)
-      ]
-    | inr more ↦
-        let e : HDR + 2 * suc i + (j - 2) ≡ HDR + 2 * i + j = omega only more in
-        let f : HDR + 2 * suc i + 2 + (j - 2) ≡ HDR + 2 * i + 2 + j = omega only more in
-        subst (λ p. byte_at (unshift c (suc i) n) p ≡ byte_at bs (HDR + 2 * i + 2 + j)) e
-          (unshift-bytes c (suc i) n (j - 2) (omega only (len, changed.0))
-            (λ p lp. subst (λ b. b < 256) (sym (changed.1 p (inr (omega only lp)))) (small p (omega only lp)))
-            (omega only (lt, more))
-            ∙ ap (byte_at c) f ∙ changed.1 (HDR + 2 * i + 2 + j) (inr (omega only more)))
-  ]
-
--- Every byte of a page is below 256; past its end, `byte_at` gives 0.
-small-bytes : (bs : List ℕ) → ((i b : ℕ) → get_elem? bs i ≡ Some b → b < 256) → (j : ℕ) → byte_at bs j < 256
-small-bytes [] _ _ = omega
-small-bytes (b ∷ _) all zero = all 0 b refl
-small-bytes (_ ∷ bs) all (suc j) = small-bytes bs (λ i b found. all (suc i) b found) j
 
 -- ---- Writing a string
 
@@ -211,35 +31,17 @@ over-is (b ∷ bs) (suc at) src le = over-later b bs at src ∙ grind (over-is b
 
 pub page-slots_up-returns {𝓁} : page-slots_up-returns-goal {𝓁}
 page-slots_up-returns known =
-  let bs = known.args.bytes.old in
-  let i = known.args.i in
-  let n = known.args.count - i in
-  let small = small-bytes bs known.ranges.bytes-facts.1 in
-  let long : HDR + 2 * suc (i + n) ≤ length bs = omega only known.requires in
-  let done : shift bs i n ≡ take (HDR + 2 * i + 2) bs ++ (take (2 * n) (drop (HDR + 2 * i) bs) ++ drop (HDR + 2 * i + 2 + 2 * n) bs) =
-        is-copied bs (HDR + 2 * i) (HDR + 2 * i + 2) (2 * n) (omega only long) (omega only long) (shift bs i n)
-          (same-widen bs (shift bs i n) _ _ _ _ (same-shift bs i n) (omega) (omega))
-          (λ j lt. shift-bytes bs i n j long (λ p _. small p) lt) in
   let v = known.copy_within.ensures.value in
   let out : known.args.bytes.new ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
   let from = known.as_mut_slice.ensures.before in
-  out ∙ grind (v.2, v.3, v.6.1, from, known.requires, done)
+  out ∙ grind (v.2, v.3, v.6.1, from, known.requires)
 
 pub page-slots_down-returns {𝓁} : page-slots_down-returns-goal {𝓁}
 page-slots_down-returns known =
-  let bs = known.args.bytes.old in
-  let i = known.args.i in
-  let n = known.args.last - i in
-  let small = small-bytes bs known.ranges.bytes-facts.1 in
-  let long : HDR + 2 * suc (i + n) ≤ length bs = omega only known.requires in
-  let done : unshift bs i n ≡ take (HDR + 2 * i) bs ++ (take (2 * n) (drop (HDR + 2 * i + 2) bs) ++ drop (HDR + 2 * i + 2 * n) bs) =
-        is-copied bs (HDR + 2 * i + 2) (HDR + 2 * i) (2 * n) (omega only long) (omega only long) (unshift bs i n)
-          (same-widen bs (unshift bs i n) _ _ _ _ (same-unshift bs i n) (omega) (omega))
-          (λ j lt. unshift-bytes bs i n j long (λ p _. small p) lt) in
   let v = known.copy_within.ensures.value in
   let out : known.args.bytes.new ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
   let from = known.as_mut_slice.ensures.before in
-  out ∙ grind (v.2, v.3, v.6.1, from, known.requires, done)
+  out ∙ grind (v.2, v.3, v.6.1, from, known.requires)
 
 pub page-put-returns {𝓁} : page-put-returns-goal {𝓁}
 page-put-returns known =

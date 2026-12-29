@@ -16,7 +16,7 @@ from Rattle.bplustree.crate.given use
     heads-shared-given, heads-impl-Heads-below-given, page-compact-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.bplustree.specs use BelowCap, Capped, Cut, Under, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
-from Rattle.bplustree.specs.Page use run, WellFormed, cells_of, garbage_of
+from Rattle.bplustree.specs.Page use run, WellFormed, cells_of, garbage_of, line_of
 from Rattle.bplustree.specs.Bytes use bytes_keys, common
 from Rattle.bplustree.specs.Leaf use Dealt
 from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, AtMost as KAtMost, Above as KAbove, keys_of as Kkeys_of
@@ -109,7 +109,7 @@ heads-impl-Heads-below = record {
 abbrev pub page-compact {𝓁} : page-compact-given {𝓁, _}
 page-compact = record {
   loop-k = λ now. (now.k ≤ now.count) × WellFormed now.out × (cells_of now.out ≡ take now.k (cells_of now.bytes.now))
-    × (garbage_of now.out ≡ 0);
+    × (garbage_of now.out ≡ 0) × (line_of now.out ≡ now.line);
   loop-k-measure = λ now. now.count - now.k;
 }
 

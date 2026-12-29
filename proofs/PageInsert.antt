@@ -6,18 +6,20 @@ mod PageInsert ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     List, [], drop, length, refl, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
-from native.List use take_of_length-le
+from native.List use lengths, take_of_length-le
 from std.List use map
 from std.Path use ap, sym, subst, subst⁻¹, ◌∙◌
 from Rattle.bplustree.specs.Page use
-    HDR, PAGE, byte_at, bytes_from, cell_of, cell_size, cells_from, cells_of, count_of, garbage_of, insert_at, key_at,
-    klen_at, slot_at, slots, top_of, value_at, vlen_at, weight, WellFormed
-from Rattle.bplustree.crate.proofs.Page use cellsin-at, length-bytes-from, length-cells-from
-from Rattle.bplustree.crate.proofs.PageWrite use map-app, slots-snoc
+    CellsIn, HDR, PAGE, high_at, low_at, byte_at, bytes_from, cell_of, cells_from, cells_of, count_of, garbage_of, insert_at, key_at, value_of_cell,
+    deep_of, end_of, line_of, put16, put24, slot_at, slots, value_at, weight, WellFormed
+from Rattle.bplustree.crate.proofs.Page use key-cells, length-cells-from
+from native.List use replicate
+from Rattle.bplustree.crate.proofs.PageBytes use low-same, high-same, length-put16, length-put24, put16-read, put24-read, same-put16, same-put24, slots-snoc
+from Rattle.bplustree.crate.proofs.PageWrite use map-app
 from Rattle.bplustree.crate.needs use
-    page-compact-rd-requires-goal, page-compact-rd-2-requires-goal, page-compact-index-requires-goal,
-    page-compact-index-2-requires-goal, page-compact-insert_cell-requires-goal, page-compact-loop-k-preserved-goal,
-    page-compact-returns-goal, page-impl-Page-insert-insert_cell-requires-goal
+    page-fresh-returns-goal, page-compact-loop-k-init-goal,
+    page-compact-insert_cell-requires-goal, page-compact-loop-k-preserved-goal,
+    page-compact-returns-goal, page-impl-Page-insert-line_for-requires-goal, page-impl-Page-insert-insert_cell-requires-goal
 
 -- ---- A slice of the bytes
 
@@ -41,15 +43,27 @@ between-bytes (x ∷ xs) (suc from) n le =
 
 -- ---- The cells one at a time
 
+pub value-cells-from : (bs : List ℕ) (j n i : ℕ) → i < n
+    → value_of_cell (cells_from bs j n) i ≡ value_at bs (slot_at bs (j + i))
+value-cells-from _ _ zero _ lt = absurd (omega only lt)
+value-cells-from bs j (suc n) zero _ = ap (λ m. value_at bs (slot_at bs m)) {x = j} {y = j + 0} (omega)
+value-cells-from bs j (suc n) (suc i) lt =
+  value-cells-from bs (suc j) n i (omega only lt) ∙ ap (λ m. value_at bs (slot_at bs m)) {x = suc j + i} {y = j + suc i} (omega)
+
+pub value-cells : (bs : List ℕ) (n i : ℕ) → i < n → value_of_cell (cells_from bs 0 n) i ≡ value_at bs (slot_at bs i)
+value-cells bs n i lt = value-cells-from bs 0 n i lt ∙ ap (λ m. value_at bs (slot_at bs m)) {x = 0 + i} {y = i} (omega)
+
 pub take-cells : (bs : List ℕ) (j n k : ℕ) → k ≤ n → take k (cells_from bs j n) ≡ cells_from bs j k
 take-cells _ _ _ zero _ = refl
 take-cells _ _ zero (suc _) le = absurd (omega only le)
 take-cells bs j (suc n) (suc k) le = λ d. cell_of bs (slot_at bs j) ∷ take-cells bs (suc j) n k (omega only le) d
 
-pub weight-take : (cs : List (List ℕ × List ℕ)) (k : ℕ) → weight (take k cs) ≤ weight cs
-weight-take _ zero = omega
-weight-take [] (suc _) = omega
-weight-take (_ ∷ cs) (suc k) = grind only (weight-take cs k)
+-- The cells left out weigh at least their slots.
+pub weight-take : (cs : List (List ℕ × List ℕ)) (k : ℕ) → k ≤ length cs → weight (take k cs) + 6 * (length cs - k) ≤ weight cs
+weight-take [] zero _ = omega
+weight-take (_ ∷ cs) zero _ = grind only (weight-take cs zero (omega))
+weight-take [] (suc _) le = absurd (omega only le)
+weight-take (_ ∷ cs) (suc k) le = grind only (weight-take cs k (omega only le))
 
 mod _ {A : Type 0} where
   pub insert-end : (xs : List A) (x : A) → insert_at xs (length xs) x ≡ xs ++ x ∷ []
@@ -65,15 +79,6 @@ cells-snoc bs k =
     ∙ sym (ap (map (cell_of bs)) (slots-snoc bs 0 k ∙ ap (λ n. slots bs 0 k ++ slot_at bs n ∷ []) e)
              ∙ map-app (cell_of bs) (slots bs 0 k) (slot_at bs k ∷ []))
 
--- Slot `k` and its cell lie in the page.
-pub cell-in : (bs : List ℕ) (k : ℕ) → WellFormed bs → k < count_of bs
-    → slot_at bs k + cell_size bs (slot_at bs k) ≤ length bs
-cell-in bs k wf lt =
-  let e : 0 + k ≡ k = omega in
-  let c = subst (λ n. slot_at bs n + cell_size bs (slot_at bs n) ≤ PAGE) e
-            (cellsin-at bs (top_of bs) 0 (count_of bs) k wf.3 lt).1 in
-  subst⁻¹ (λ n. slot_at bs k + cell_size bs (slot_at bs k) ≤ n) wf.0 c
-
 pub count-cells : (bs : List ℕ) → length (cells_of bs) ≡ count_of bs
 count-cells bs = length-cells-from bs 0 (count_of bs)
 
@@ -83,80 +88,79 @@ weight-snoc [] _ = omega
 weight-snoc (_ ∷ xs) x = grind only (weight-snoc xs x)
 
 -- A page without garbage holding the first `k` cells of another has room for the next.
-pub room-next : (bs out : List ℕ) (k : ℕ) → WellFormed bs → k < count_of bs → WellFormed out
-    → cells_of out ≡ take k (cells_of bs) → garbage_of out ≡ 0
-    → (count_of out ≡ k)
-      × (8 + 2 * (count_of out + 1) + 4 + length (key_at bs (slot_at bs k)) + length (value_at bs (slot_at bs k))
-           ≤ top_of out)
-room-next bs out k wf lt wo same clean =
+pub room-next : (bs out : List ℕ) (k line : ℕ) → WellFormed bs → k < count_of bs → WellFormed out
+    → cells_of out ≡ take k (cells_of bs) → garbage_of out ≡ 0 → line_of out ≡ line
+    → HDR + 6 * count_of bs ≤ line → line + weight (cells_of bs) ≤ PAGE + 6 * count_of bs
+    → (count_of out ≡ k) × (HDR + 6 * (count_of out + 1) ≤ line_of out)
+      × (end_of out + length (key_at bs (slot_at bs k)) + length (value_at bs (slot_at bs k)) + deep_of out ≤ PAGE)
+room-next bs out k line wf lt wo same clean at above fits =
   let cs = cells_from bs 0 k in
   let c = cell_of bs (slot_at bs k) in
   let now : cells_of out ≡ cs = same ∙ take-cells bs 0 (count_of bs) k (omega only lt) in
   let co : count_of out ≡ k = sym (count-cells out) ∙ ap length now ∙ length-cells-from bs 0 k in
   let wo-is : weight (cells_of out) ≡ weight cs = ap weight now in
   let next : weight (cells_from bs 0 (suc k)) ≡ weight cs + (6 + length c.0 + length c.1) =
-        let e : 0 + k ≡ k = omega in
         ap weight (sym (cells-snoc bs k) ∙ ap (λ n. insert_at cs n c) (sym (length-cells-from bs 0 k)) ∙ insert-end cs c)
           ∙ weight-snoc cs c in
-  let most : weight (cells_from bs 0 (suc k)) ≤ weight (cells_of bs) =
-        subst (λ l. weight l ≤ weight (cells_of bs)) (take-cells bs 0 (count_of bs) (suc k) (omega only lt))
-          (weight-take (cells_of bs) (suc k)) in
-  (co, omega only (co, wo-is, next, most, clean, wo.1, wo.2, wo.4, wf.1, wf.2, wf.4))
+  let most : weight (cells_from bs 0 (suc k)) + 6 * (count_of bs - suc k) ≤ weight (cells_of bs) =
+        subst (λ l. weight l + 6 * (count_of bs - suc k) ≤ weight (cells_of bs))
+          (take-cells bs 0 (count_of bs) (suc k) (omega only lt))
+          (subst (λ n. weight (take (suc k) (cells_of bs)) + 6 * (n - suc k) ≤ weight (cells_of bs)) (count-cells bs)
+            (weight-take (cells_of bs) (suc k) (omega only (count-cells bs, lt)))) in
+  (co, omega only (co, at, above, lt),
+   omega only (co, wo-is, next, most, clean, at, above, fits, lt, wo.2, wo.5))
 
--- ---- The goals of `compact`
+-- ---- The goals of `fresh` and `compact`
 
-pub page-compact-rd-requires {𝓁} : page-compact-rd-requires-goal {𝓁}
-page-compact-rd-requires known =
-  let bs = known.args.bytes.now in
-  let lt : known.loop-k.k < count_of bs = grind (known.loop-k-test.is, known.rd-count.ensures.value) in
-  grind (cell-in bs known.loop-k.k known.requires lt, known.rd-off.ensures.value)
+no-byte : (n j : ℕ) → byte_at (replicate n 0) j ≡ 0
+unfolding replicate
+no-byte zero _ = refl
+no-byte (suc _) zero = refl
+no-byte (suc n) (suc j) = no-byte n j
 
-pub page-compact-rd-2-requires {𝓁} : page-compact-rd-2-requires-goal {𝓁}
-page-compact-rd-2-requires known =
-  let bs = known.args.bytes.now in
-  let lt : known.loop-k.k < count_of bs = grind (known.loop-k-test.is, known.rd-count.ensures.value) in
-  grind (cell-in bs known.loop-k.k known.requires lt, known.rd-off.ensures.value)
+pub page-fresh-returns {𝓁} : page-fresh-returns-goal {𝓁}
+page-fresh-returns known =
+  let line = known.args.line in
+  let z = replicate 4096 0 in
+  let b1 = put24 z 3 0 line in
+  let b = put16 b1 6 line in
+  let is : known.borrow-wr.new ≡ b =
+        grind (known.zeroed-bytes.ensures.elements, known.wr2.ensures.value, known.wr.ensures.value) in
+  let l0 : length z ≡ 4096 = grind (lengths) in
+  let l1 : length b1 ≡ 4096 = length-put24 z 3 0 line ∙ l0 in
+  let l2 : length b ≡ 4096 = length-put16 b1 6 line ∙ l1 in
+  let f1 = same-put24 z 3 0 line 3 6 (omega) (omega) in
+  let f2 = same-put16 b1 6 line 6 8 (omega) (omega) in
+  let zeros : (low_at z 0 ≡ 0) × (high_at z 0 ≡ 0) = (omega only (no-byte 4096 0, no-byte 4096 1), omega only (no-byte 4096 1, no-byte 4096 2)) in
+  let r = put24-read z 3 0 line (omega only l0) (omega) known.requires.1 in
+  let c : count_of b ≡ 0 = low-same b1 b 6 8 0 f2 (inl (omega)) ∙ low-same z b1 3 6 0 f1 (inl (omega)) ∙ zeros.0 in
+  let g : garbage_of b ≡ 0 = high-same b1 b 6 8 0 f2 (inl (omega)) ∙ high-same z b1 3 6 0 f1 (inl (omega)) ∙ zeros.1 in
+  let d : deep_of b ≡ 0 = low-same b1 b 6 8 3 f2 (inl (omega)) ∙ r.0 in
+  let n : line_of b ≡ line = high-same b1 b 6 8 3 f2 (inl (omega)) ∙ r.1 in
+  let e : end_of b ≡ line = put16-read b1 6 line (omega only l1) in
+  let none : slots b 0 (count_of b) ≡ [] = ap (slots b 0) c in
+  let empty : cells_of b ≡ [] = ap (map (cell_of b)) none in
+  let w : weight (cells_of b) ≡ 0 = ap weight empty in
+  subst⁻¹ (λ x. WellFormed x × (cells_of x ≡ []) × (garbage_of x ≡ 0) × (line_of x ≡ line)) is
+    ((l2, omega only (c, n, known.requires.0), omega only (n, e), omega only (d, e, known.requires.1),
+      subst⁻¹ (CellsIn (deep_of b) (line_of b) (end_of b)) none tt, omega only (g, w, c, d, e, n)), empty, g, n)
 
-pub page-compact-index-requires {𝓁} : page-compact-index-requires-goal {𝓁}
-page-compact-index-requires known =
-  let bs = known.args.bytes.now in
-  let lt : known.loop-k.k < count_of bs = grind (known.loop-k-test.is, known.rd-count.ensures.value) in
-  grind (cell-in bs known.loop-k.k known.requires lt, known.rd-off.ensures.value, known.rd.ensures.value,
-    known.start.is, known.middle.is, known.deref.ensures.value)
-
-pub page-compact-index-2-requires {𝓁} : page-compact-index-2-requires-goal {𝓁}
-page-compact-index-2-requires known =
-  let bs = known.args.bytes.now in
-  let lt : known.loop-k.k < count_of bs = grind (known.loop-k-test.is, known.rd-count.ensures.value) in
-  grind (cell-in bs known.loop-k.k known.requires lt, known.rd-off.ensures.value, known.rd.ensures.value,
-    known.rd-2.ensures.value, known.start.is, known.middle.is, known.end.is, known.deref-2.ensures.value)
-
--- What the two slices hold: the cell's key and its value.
-pub slices : (bs : List ℕ) (off start middle end : ℕ) → start ≡ off + 4 → middle ≡ start + klen_at bs off
-    → end ≡ middle + vlen_at bs off → off + cell_size bs off ≤ length bs
-    → (drop start (take middle bs) ≡ key_at bs off) × (drop middle (take end bs) ≡ value_at bs off)
-slices bs off start middle end s m e le =
-  let m' : middle ≡ off + 4 + klen_at bs off = omega only (s, m) in
-  let e' : end ≡ off + 4 + klen_at bs off + vlen_at bs off = omega only (s, m, e) in
-  ((λ k. drop (s k) (take (m' k) bs)) ∙ between-bytes bs (off + 4) (klen_at bs off) (omega only le),
-   (λ k. drop (m' k) (take (e' k) bs)) ∙ between-bytes bs (off + 4 + klen_at bs off) (vlen_at bs off) (omega only le))
+pub page-compact-loop-k-init {𝓁} : page-compact-loop-k-init-goal {𝓁}
+page-compact-loop-k-init known = (omega, known.fresh-out.ensures.value.0, known.fresh-out.ensures.value.1,
+  known.fresh-out.ensures.value.2, known.fresh-out.ensures.value.3)
 
 pub page-compact-insert_cell-requires {𝓁} : page-compact-insert_cell-requires-goal {𝓁}
 page-compact-insert_cell-requires known =
   let bs = known.args.bytes.now in
   let I = known.loop-k.invariant in
   let k = known.loop-k.k in
-  let lt : k < count_of bs = grind (known.loop-k-test.is, known.rd-count.ensures.value) in
-  let off : known.rd-off.result ≡ slot_at bs k = known.rd-off.ensures.value.0 in
-  let s = slices bs (slot_at bs k) known.start.result known.middle.result known.end.result
-            (grind (known.start.is, off)) (grind (known.middle.is, known.rd.ensures.value, off))
-            (grind (known.end.is, known.rd-2.ensures.value, off)) (cell-in bs k known.requires lt) in
-  let key : known.index.result.now ≡ key_at bs (slot_at bs k) =
-        grind (known.index.ensures.value, known.deref.ensures.value, s.0) in
-  let value : known.index-2.result.now ≡ value_at bs (slot_at bs k) =
-        grind (known.index-2.ensures.value, known.deref-2.ensures.value, s.1) in
-  let r = room-next bs known.loop-k.out k known.requires lt I.1 I.2 I.3 in
-  (I.1, omega only r.0, grind only (r.1, ap length key, ap length value))
+  let lt : k < count_of bs = omega only (known.loop-k-test.is, known.low-count.ensures.value.0) in
+  let r = room-next bs known.loop-k.out k known.args.line known.requires.0 lt I.1 I.2 I.3 I.4 known.requires.1 known.requires.3 in
+  let key : known.key_in.result.now ≡ key_at bs (slot_at bs k) =
+        known.key_in.ensures.value ∙ key-cells bs (count_of bs) k lt in
+  let value : known.value_in.result.now ≡ value_at bs (slot_at bs k) =
+        known.value_in.ensures.value ∙ value-cells bs (count_of bs) k lt in
+  (I.1, omega only r.0, r.1, omega only (r.2, ap length key, ap length value))
 
 pub page-compact-loop-k-preserved {𝓁} : page-compact-loop-k-preserved-goal {𝓁}
 page-compact-loop-k-preserved known =
@@ -164,60 +168,66 @@ page-compact-loop-k-preserved known =
   let I = known.loop-k.invariant in
   let k = known.loop-k.k in
   let done = known.insert_cell.ensures.value in
-  let lt : k < count_of bs = grind (known.loop-k-test.is, known.rd-count.ensures.value) in
-  let off : known.rd-off.result ≡ slot_at bs k = known.rd-off.ensures.value.0 in
-  let s = slices bs (slot_at bs k) known.start.result known.middle.result known.end.result
-            (grind (known.start.is, off)) (grind (known.middle.is, known.rd.ensures.value, off))
-            (grind (known.end.is, known.rd-2.ensures.value, off)) (cell-in bs k known.requires lt) in
-  let key : known.index.result.now ≡ key_at bs (slot_at bs k) =
-        grind (known.index.ensures.value, known.deref.ensures.value, s.0) in
-  let value : known.index-2.result.now ≡ value_at bs (slot_at bs k) =
-        grind (known.index-2.ensures.value, known.deref-2.ensures.value, s.1) in
+  let lt : k < count_of bs = omega only (known.loop-k-test.is, known.low-count.ensures.value.0) in
+  let key : known.key_in.result.now ≡ key_at bs (slot_at bs k) =
+        known.key_in.ensures.value ∙ key-cells bs (count_of bs) k lt in
+  let value : known.value_in.result.now ≡ value_at bs (slot_at bs k) =
+        known.value_in.ensures.value ∙ value-cells bs (count_of bs) k lt in
   let was : cells_of known.loop-k.out ≡ cells_from bs 0 k = I.2 ∙ take-cells bs 0 (count_of bs) k (omega only lt) in
   let kn : known.k.result ≡ suc k = known.k.is ∙ omega in
   let cells : cells_of known.borrow-insert_cell.new ≡ take (suc k) (cells_of bs) =
         done.1 ∙ (λ d. insert_at (was d) k (key d, value d)) ∙ cells-snoc bs k
           ∙ sym (take-cells bs 0 (count_of bs) (suc k) (omega only lt)) in
-  (omega only (kn, known.loop-k-test.is), done.0, cells ∙ ap (λ n. take n (cells_of bs)) (sym kn), done.2 ∙ I.3)
+  (omega only (kn, known.loop-k-test.is), done.0, cells ∙ ap (λ n. take n (cells_of bs)) (sym kn), done.2 ∙ I.3,
+    done.3 ∙ I.4)
 
 pub page-compact-returns {𝓁} : page-compact-returns-goal {𝓁}
 page-compact-returns known =
   let bs = known.args.bytes.now in
   let I = known.loop-k.invariant in
   let all : length (cells_of bs) ≤ known.loop-k.k =
-        grind (count-cells bs, known.loop-k-test.is, known.rd-count.ensures.value) in
-  (I.1, I.2 ∙ take_of_length-le (cells_of bs) all, I.3)
+        omega only (count-cells bs, known.loop-k-test.is, known.low-count.ensures.value.0) in
+  (I.1, I.2 ∙ take_of_length-le (cells_of bs) all, I.3, I.4)
 
 -- ---- The goal of `Page::insert`
+
+pub page-impl-Page-insert-line_for-requires {𝓁} : page-impl-Page-insert-line_for-requires-goal {𝓁}
+page-impl-Page-insert-line_for-requires known =
+  let fb = known.fields_of-self.bytes in
+  let w : 6 * count_of fb ≤ weight (cells_of fb) =
+        omega only (weight-take (cells_of fb) 0 (omega), count-cells fb) in
+  let used = known.used_in.ensures.value.0 in
+  (omega, omega only (w, used, known.used.is, known.low-count.ensures.value.0, known.if-used-gt4096.is))
 
 pub page-impl-Page-insert-insert_cell-requires {𝓁} : page-impl-Page-insert-insert_cell-requires-goal {𝓁}
 page-impl-Page-insert-insert_cell-requires known =
   let fb = known.fields_of-self.bytes in
-  let b = known.if-need-gap.self-bytes in
+  let b = known.after-if-slots-high.self-bytes in
   let key = known.args.key.now in
   let value = known.args.value.now in
   let wf : WellFormed fb = known.invariant_of-self.formed in
-  let within : known.args.i ≤ count_of fb = grind (known.requires, known.fields_of-self.is, count-cells fb) in
-  let need : known.need.result ≡ 6 + length key + length value =
-        grind (known.need.is, known.len-2.ensures.value, known.len-3.ensures.value) in
-  let top : known.rd.result ≡ top_of fb = known.rd.ensures.value.0 in
-  let count : known.rd-2.result ≡ count_of fb = known.rd-2.ensures.value.0 in
-  elim (known.if-need-gap.branch) [
+  let within : known.args.i ≤ count_of fb =
+        subst (λ n. known.args.i ≤ n) (ap length known.fields_of-self.is ∙ count-cells fb) known.requires in
+  let more : known.more.result ≡ length key + length value =
+        known.more.is ∙ (λ k. known.len-2.ensures.value k + known.len-3.ensures.value k) in
+  let slots : known.slots.result ≡ 8 + 6 * (count_of fb + 1) = known.slots.is ∙ ap (λ n. 8 + 6 * (n + 1)) known.low-count.ensures.value.0 in
+  elim known.after-if-slots-high.branch [
     | inl way ↦
         let c = way.compact-bytes.result in
         let e = way.compact-bytes.ensures.value in
-        let same : b ≡ c = way.self-bytes-is in
         let cc : count_of c ≡ count_of fb = sym (count-cells c) ∙ ap length e.1 ∙ count-cells fb in
         let w : weight (cells_of c) ≡ weight (cells_of fb) = ap weight e.1 in
-        let g : way.rd-then-need-gap.result ≡ garbage_of fb = way.rd-then-need-gap.ensures.value.0 in
-        subst⁻¹ (λ x. WellFormed x × (known.args.i ≤ count_of x)
-                   × (8 + 2 * (count_of x + 1) + 4 + length key + length value ≤ top_of x)) same
-          (e.0, omega only (within, cc),
-           omega only (way.if-need-gap-then-need-gap.is, known.gap.is, need, top, count, g, cc, w, e.2, e.0.1, e.0.2,
-             e.0.4, wf.1, wf.2, wf.4))
+        let used : way.used.result ≡ 8 + weight (cells_of fb) + 6 + known.more.result =
+              way.used.is ∙ ap (λ n. n + 6 + known.more.result) way.used_in.ensures.value.0 in
+        let near = way.line_for.ensures.value in
+        let count = known.low-count.ensures.value.0 in
+        subst⁻¹ (λ x. WellFormed x × (known.args.i ≤ count_of x) × (8 + 6 * (count_of x + 1) ≤ line_of x)
+                   × (end_of x + length key + length value + deep_of x ≤ 4096)) way.self-bytes-is
+          (e.0, omega only (within, cc), omega only (cc, count, e.3, near.0),
+           omega only (cc, count, e.3, e.2, e.0.2, e.0.5, w, near.1, used, more, way.if-used-gt4096.is))
     | inr way ↦
-        let same : b ≡ fb = way.self-bytes-is in
-        subst⁻¹ (λ x. WellFormed x × (known.args.i ≤ count_of x)
-                   × (8 + 2 * (count_of x + 1) + 4 + length key + length value ≤ top_of x)) same
-          (wf, within, omega only (way.if-need-gap.is, known.gap.is, need, top, count, wf.1))
+        subst⁻¹ (λ x. WellFormed x × (known.args.i ≤ count_of x) × (8 + 6 * (count_of x + 1) ≤ line_of x)
+                   × (end_of x + length key + length value + deep_of x ≤ 4096)) way.self-bytes-is
+          (wf, within, omega only (slots, way.if-slots-high.is, known.high.ensures.value.0),
+           omega only (more, way.if-rd-low.is, way.rd.ensures.value.0, way.low.ensures.value.0, wf.3))
   ]

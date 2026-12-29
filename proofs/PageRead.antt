@@ -3,38 +3,25 @@
 from RattleGenerated.Prelude use ThisTarget
 mod PageRead ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, Some, [], drop, length, take, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use List, Some, [], drop, length, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, inl, inr
 from native.List use get_elem?
 from std.Path use ap, subst, subst⁻¹, ◌∙◌
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use Above, AtMost, StartsAbove, keys_of
-from Rattle.bplustree.specs.Page use
-    HDR, PAGE, WellFormed, cell_size, cells_from, count_of, key_at, key_of_cell, klen_at, slot_at, value_at, value_of_cell,
-    vlen_at
+from Rattle.bplustree.specs.Page use HDR, PAGE, WellFormed, count_of, key_at, key_of_cell, slot_at, value_at
 from Rattle.bplustree.crate.proofs.SortedK use rising-above-drop, rising-atmost-take
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
-from Rattle.bplustree.crate.proofs.Page use drop-all, key-cells-from, keys-elem, length-keys, slot-ok
-from Rattle.bplustree.crate.proofs.PageInsert use between-bytes, cell-in, count-cells
+from Rattle.bplustree.crate.proofs.Page use drop-all, key-cells, keys-elem, length-keys, slot-ok
+from Rattle.bplustree.crate.proofs.PageInsert use between-bytes, count-cells, value-cells
 from Rattle.bplustree.crate.needs use
     page-impl-Page-route-loop-lo-init-goal,
     page-impl-Page-route-loop-lo-preserved-goal,
     page-impl-Page-route-returns-goal,
-    page-key_in-overflow_mul-off-goal,
-    page-key_in-overflow_add-off-goal,
-    page-key_in-rd-off-requires-goal,
-    page-key_in-rd-requires-goal,
-    page-key_in-index-requires-goal,
-    page-key_in-returns-goal,
+    page-key_in-index-requires-goal, page-key_in-returns-goal, page-value_in-index-requires-goal, page-value_in-returns-goal,
+    page-used_in-returns-goal,
     page-impl-Page-key-key_in-requires-goal,
-    page-impl-Page-key-returns-goal,
-    page-impl-Page-value-overflow_mul-off-goal,
-    page-impl-Page-value-overflow_add-off-goal,
-    page-impl-Page-value-rd-off-requires-goal,
-    page-impl-Page-value-rd-requires-goal,
-    page-impl-Page-value-rd-2-requires-goal,
-    page-impl-Page-value-index-requires-goal,
-    page-impl-Page-value-returns-goal
+    page-impl-Page-key-returns-goal, page-impl-Page-value-value_in-requires-goal
 
 abbrev Key : Type 0
 Key = List ℕ
@@ -44,19 +31,6 @@ Key = List ℕ
 pub starts-above : {k : Key} {ks : List Key} → Above bytes_keys k ks → StartsAbove bytes_keys k ks
 starts-above {ks = []} _ = tt
 starts-above {ks = _ ∷ _} all = all.0
-
--- ---- A cell's value
-
-pub value-cells-from : (bs : List ℕ) (j n i : ℕ) → i < n
-    → value_of_cell (cells_from bs j n) i ≡ value_at bs (slot_at bs (j + i))
-value-cells-from _ _ zero _ lt = absurd (omega only lt)
-value-cells-from bs j (suc n) zero _ = grind
-value-cells-from bs j (suc n) (suc i) lt = grind only (value-cells-from bs (suc j) n i (omega only lt))
-
--- What reading cell `i` needs: its slot and its cell lie in the page.
-pub reach : (bs : List ℕ) (i : ℕ) → WellFormed bs → i < count_of bs
-    → (HDR + 2 * i + 1 < length bs) × (slot_at bs i + cell_size bs (slot_at bs i) ≤ length bs) × (length bs ≡ PAGE)
-reach bs i wf lt = ((slot-ok bs i wf lt).0, cell-in bs i wf lt, wf.0)
 
 -- ---- The goals of `Page::route`
 
@@ -107,62 +81,69 @@ page-impl-Page-route-returns known =
         subst (λ n. Above bytes_keys known.args.key.now (drop n (keys_of cs))) same I.3 in
   (grind (I.0, I.1, length-keys cs), I.2, starts-above rest)
 
--- ---- The goals of `key_in`
-
-pub page-key_in-overflow_mul-off {𝓁} : page-key_in-overflow_mul-off-goal {𝓁}
-page-key_in-overflow_mul-off known =
-  let bs = known.args.bytes.now in
-  let lt : known.args.i < count_of bs = known.requires.1 in
-  let r = reach bs known.args.i known.requires.0 lt in
-  grind (r.0, r.2)
-
-pub page-key_in-overflow_add-off {𝓁} : page-key_in-overflow_add-off-goal {𝓁}
-page-key_in-overflow_add-off known =
-  let bs = known.args.bytes.now in
-  let lt : known.args.i < count_of bs = known.requires.1 in
-  let r = reach bs known.args.i known.requires.0 lt in
-  grind (r.0, r.2)
-
-pub page-key_in-rd-off-requires {𝓁} : page-key_in-rd-off-requires-goal {𝓁}
-page-key_in-rd-off-requires known =
-  let bs = known.args.bytes.now in
-  let lt : known.args.i < count_of bs = known.requires.1 in
-  let r = reach bs known.args.i known.requires.0 lt in
-  omega only (r.0)
-
-pub page-key_in-rd-requires {𝓁} : page-key_in-rd-requires-goal {𝓁}
-page-key_in-rd-requires known =
-  let bs = known.args.bytes.now in
-  let lt : known.args.i < count_of bs = known.requires.1 in
-  let r = reach bs known.args.i known.requires.0 lt in
-  let off : known.rd-off.result ≡ slot_at bs known.args.i = known.rd-off.ensures.value.0 in
-  omega only (r.1, off)
+-- ---- The goals of `key_in` and `value_in`
 
 pub page-key_in-index-requires {𝓁} : page-key_in-index-requires-goal {𝓁}
 page-key_in-index-requires known =
   let bs = known.args.bytes.now in
-  let lt : known.args.i < count_of bs = known.requires.1 in
-  let r = reach bs known.args.i known.requires.0 lt in
-  let off : known.rd-off.result ≡ slot_at bs known.args.i = known.rd-off.ensures.value.0 in
-  let k : known.rd.result ≡ klen_at bs (slot_at bs known.args.i) = known.rd.ensures.value.0 ∙ ap (klen_at bs) off in
-  grind (r.1, off, k, known.start.is, known.end.is, known.deref.ensures.value)
+  let i = known.args.i in
+  let s = slot_at bs i in
+  let r = slot-ok bs i known.requires.0 known.requires.1 in
+  let low = known.low.ensures.value.0 in
+  let high = known.high.ensures.value.0 in
+  let all : length known.deref.result.now ≡ 4096 = grind (known.deref.ensures.value, known.requires.0.0) in
+  (omega only known.end.is, omega only (all, known.end.is, known.start.is, low, high, r.1, r.2, r.3, known.requires.0.0))
 
 pub page-key_in-returns {𝓁} : page-key_in-returns-goal {𝓁}
 page-key_in-returns known =
   let bs = known.args.bytes.now in
-  let lt : known.args.i < count_of bs = known.requires.1 in
-  let r = reach bs known.args.i known.requires.0 lt in
-  let off : known.rd-off.result ≡ slot_at bs known.args.i = known.rd-off.ensures.value.0 in
-  let k : known.rd.result ≡ klen_at bs (slot_at bs known.args.i) = known.rd.ensures.value.0 ∙ ap (klen_at bs) off in
-  let o = slot_at bs known.args.i in
-  let s : known.start.result ≡ o + 4 = omega only (known.start.is, off) in
-  let e : known.end.result ≡ o + 4 + klen_at bs o = omega only (known.end.is, s, k) in
-  let part : drop known.start.result (take known.end.result bs) ≡ key_at bs o =
-        (λ d. drop (s d) (take (e d) bs)) ∙ between-bytes bs (o + 4) (klen_at bs o) (omega only r.1) in
-  grind (known.index.ensures.value, known.deref.ensures.value, part,
-    key-cells-from bs 0 (count_of bs) known.args.i lt)
+  let i = known.args.i in
+  let s = slot_at bs i in
+  let r = slot-ok bs i known.requires.0 known.requires.1 in
+  let a : known.start.result ≡ PAGE - s.0 = known.start.is ∙ ap (λ n. PAGE - n) known.low.ensures.value.0 in
+  let b : known.end.result ≡ PAGE - s.0 + s.1 = known.end.is ∙ (λ k. a k + known.high.ensures.value.0 k) in
+  let part : drop known.start.result (take known.end.result bs) ≡ key_at bs s =
+        (λ d. drop (a d) (take (b d) bs))
+          ∙ between-bytes bs (PAGE - s.0) s.1 (omega only (known.requires.0.0, r.1, r.2)) in
+  grind (known.index.ensures.value, known.deref.ensures.value, part, key-cells bs (count_of bs) i known.requires.1)
 
--- ---- The goals of `Page::key`
+pub page-value_in-index-requires {𝓁} : page-value_in-index-requires-goal {𝓁}
+page-value_in-index-requires known =
+  let bs = known.args.bytes.now in
+  let i = known.args.i in
+  let s = slot_at bs i in
+  let r = slot-ok bs i known.requires.0 known.requires.1 in
+  let low = known.low.ensures.value.0 in
+  let high = known.high.ensures.value.0 in
+  let all : length known.deref.result.now ≡ 4096 = grind (known.deref.ensures.value, known.requires.0.0) in
+  (omega only known.end.is, omega only (all, known.end.is, known.start.is, low, high, r.1, r.2, r.3, known.requires.0.0))
+
+pub page-value_in-returns {𝓁} : page-value_in-returns-goal {𝓁}
+page-value_in-returns known =
+  let bs = known.args.bytes.now in
+  let i = known.args.i in
+  let s = slot_at bs i in
+  let r = slot-ok bs i known.requires.0 known.requires.1 in
+  let a : known.start.result ≡ HDR + s.2 = known.start.is ∙ ap (λ n. HDR + n) known.low.ensures.value.0 in
+  let b : known.end.result ≡ HDR + s.2 + s.3 = known.end.is ∙ (λ k. a k + known.high.ensures.value.0 k) in
+  let part : drop known.start.result (take known.end.result bs) ≡ value_at bs s =
+        (λ d. drop (a d) (take (b d) bs)) ∙ between-bytes bs (HDR + s.2) s.3 r.3 in
+  grind (known.index.ensures.value, known.deref.ensures.value, part, value-cells bs (count_of bs) i known.requires.1)
+
+-- ---- The goal of `used_in`
+
+pub page-used_in-returns {𝓁} : page-used_in-returns-goal {𝓁}
+page-used_in-returns known =
+  let bs = known.args.bytes.now in
+  let wf : WellFormed bs = known.requires in
+  let count = known.low.ensures.value.0 in
+  let deep = known.low-2.ensures.value.0 in
+  let end = known.rd.ensures.value.0 in
+  let line = known.high.ensures.value.0 in
+  let garbage = known.high-2.ensures.value.0 in
+  (omega only (count, deep, end, line, garbage, wf.2, wf.5), omega only (count, deep, end, line, garbage, wf.1, wf.2, wf.3, wf.5))
+
+-- ---- The goals of `Page::key` and `Page::value`
 
 pub page-impl-Page-key-key_in-requires {𝓁} : page-impl-Page-key-key_in-requires-goal {𝓁}
 page-impl-Page-key-key_in-requires known =
@@ -172,67 +153,7 @@ page-impl-Page-key-key_in-requires known =
 pub page-impl-Page-key-returns {𝓁} : page-impl-Page-key-returns-goal {𝓁}
 page-impl-Page-key-returns known = grind (known.key_in.ensures.value, known.fields_of-self.is)
 
--- ---- The goals of `Page::value`
-
-pub page-impl-Page-value-overflow_mul-off {𝓁} : page-impl-Page-value-overflow_mul-off-goal {𝓁}
-page-impl-Page-value-overflow_mul-off known =
+pub page-impl-Page-value-value_in-requires {𝓁} : page-impl-Page-value-value_in-requires-goal {𝓁}
+page-impl-Page-value-value_in-requires known =
   let bs = known.fields_of-self.bytes in
-  let lt : known.args.i < count_of bs = grind (known.requires, known.fields_of-self.is, count-cells bs) in
-  let r = reach bs known.args.i known.invariant_of-self.formed lt in
-  grind (r.0, r.2)
-
-pub page-impl-Page-value-overflow_add-off {𝓁} : page-impl-Page-value-overflow_add-off-goal {𝓁}
-page-impl-Page-value-overflow_add-off known =
-  let bs = known.fields_of-self.bytes in
-  let lt : known.args.i < count_of bs = grind (known.requires, known.fields_of-self.is, count-cells bs) in
-  let r = reach bs known.args.i known.invariant_of-self.formed lt in
-  grind (r.0, r.2)
-
-pub page-impl-Page-value-rd-off-requires {𝓁} : page-impl-Page-value-rd-off-requires-goal {𝓁}
-page-impl-Page-value-rd-off-requires known =
-  let bs = known.fields_of-self.bytes in
-  let lt : known.args.i < count_of bs = grind (known.requires, known.fields_of-self.is, count-cells bs) in
-  let r = reach bs known.args.i known.invariant_of-self.formed lt in
-  omega only (r.0)
-
-pub page-impl-Page-value-rd-requires {𝓁} : page-impl-Page-value-rd-requires-goal {𝓁}
-page-impl-Page-value-rd-requires known =
-  let bs = known.fields_of-self.bytes in
-  let lt : known.args.i < count_of bs = grind (known.requires, known.fields_of-self.is, count-cells bs) in
-  let r = reach bs known.args.i known.invariant_of-self.formed lt in
-  let off : known.rd-off.result ≡ slot_at bs known.args.i = known.rd-off.ensures.value.0 in
-  omega only (r.1, off)
-
-pub page-impl-Page-value-rd-2-requires {𝓁} : page-impl-Page-value-rd-2-requires-goal {𝓁}
-page-impl-Page-value-rd-2-requires known =
-  let bs = known.fields_of-self.bytes in
-  let lt : known.args.i < count_of bs = grind (known.requires, known.fields_of-self.is, count-cells bs) in
-  let r = reach bs known.args.i known.invariant_of-self.formed lt in
-  let off : known.rd-off.result ≡ slot_at bs known.args.i = known.rd-off.ensures.value.0 in
-  omega only (r.1, off)
-
-pub page-impl-Page-value-index-requires {𝓁} : page-impl-Page-value-index-requires-goal {𝓁}
-page-impl-Page-value-index-requires known =
-  let bs = known.fields_of-self.bytes in
-  let lt : known.args.i < count_of bs = grind (known.requires, known.fields_of-self.is, count-cells bs) in
-  let r = reach bs known.args.i known.invariant_of-self.formed lt in
-  let off : known.rd-off.result ≡ slot_at bs known.args.i = known.rd-off.ensures.value.0 in
-  let k : known.rd.result ≡ klen_at bs (slot_at bs known.args.i) = known.rd.ensures.value.0 ∙ ap (klen_at bs) off in
-  let v : known.rd-2.result ≡ vlen_at bs (slot_at bs known.args.i) = known.rd-2.ensures.value.0 ∙ ap (vlen_at bs) off in
-  grind (r.1, off, k, v, known.start.is, known.end.is, known.deref.ensures.value)
-
-pub page-impl-Page-value-returns {𝓁} : page-impl-Page-value-returns-goal {𝓁}
-page-impl-Page-value-returns known =
-  let bs = known.fields_of-self.bytes in
-  let lt : known.args.i < count_of bs = grind (known.requires, known.fields_of-self.is, count-cells bs) in
-  let r = reach bs known.args.i known.invariant_of-self.formed lt in
-  let off : known.rd-off.result ≡ slot_at bs known.args.i = known.rd-off.ensures.value.0 in
-  let k : known.rd.result ≡ klen_at bs (slot_at bs known.args.i) = known.rd.ensures.value.0 ∙ ap (klen_at bs) off in
-  let v : known.rd-2.result ≡ vlen_at bs (slot_at bs known.args.i) = known.rd-2.ensures.value.0 ∙ ap (vlen_at bs) off in
-  let o = slot_at bs known.args.i in
-  let s : known.start.result ≡ o + 4 + klen_at bs o = omega only (known.start.is, off, k) in
-  let e : known.end.result ≡ o + 4 + klen_at bs o + vlen_at bs o = omega only (known.end.is, s, v) in
-  let part : drop known.start.result (take known.end.result bs) ≡ value_at bs o =
-        (λ d. drop (s d) (take (e d) bs)) ∙ between-bytes bs (o + 4 + klen_at bs o) (vlen_at bs o) (omega only r.1) in
-  grind (known.index.ensures.value, known.deref.ensures.value, part, known.fields_of-self.is,
-    value-cells-from bs 0 (count_of bs) known.args.i lt)
+  (known.invariant_of-self.formed, grind (known.requires, known.fields_of-self.is, count-cells bs))
