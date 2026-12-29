@@ -239,11 +239,30 @@ fn deal(left: &mut Page, right: &mut Page, goal: usize, from: &Page, lo: usize, 
     ensures all { left.new ++ right.new ≡ (left.old ++ right.old) ++ specs.page.run from.now lo hi }
     ensures dealt { specs.leaf.Dealt goal left.new right.new }
 {
+    let k = cut(left, right, goal, from, lo, hi);
+    left.append(from, lo, k);
+    right.append(from, k, hi);
+}
+
+/// Where `deal` cuts the cells of `from` from `lo` up to `hi`: those below the result go left.
+#[total]
+fn cut(left: &Page, right: &Page, goal: usize, from: &Page, lo: usize, hi: usize) -> usize
+    requires {
+        (lo ≤ hi) × (hi ≤ length from.now) × specs.page.Modest from.now × specs.leaf.Dealt goal left.now right.now
+          × (specs.page.HDR + goal + specs.page.LARGEST ≤ specs.page.PAGE)
+    }
+    ensures { specs.leaf.CutAt left.now right.now from.now lo result hi goal }
+{
+    if right.len() != 0 {
+        return lo;
+    }
+    let mut used = left.used();
     let mut k = lo;
-    while k < hi {
-        deal_one(left, right, goal, from.key(k), from.value(k));
+    while k < hi && used < HDR + goal {
+        used += from.size(k);
         k += 1;
     }
+    k
 }
 
 /// Puts one more cell after those of the two pages: in the left page until it weighs `goal`, then in the right one.

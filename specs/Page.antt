@@ -91,6 +91,10 @@ cells_from bs i n = map (cell_of bs) (slots bs i n)
 abbrev pub cells_of : List ℕ → List (List ℕ × List ℕ)
 cells_of bs = cells_from bs 0 (count_of bs)
 
+-- The bytes that a cell takes in a page, slot included.
+abbrev pub size_of : List ℕ × List ℕ → ℕ
+size_of c = 6 + length c.0 + length c.1
+
 -- The bytes some cells take in a page, slots included.
 abbrev pub weight : List (List ℕ × List ℕ) → ℕ
 weight [] = 0
@@ -181,15 +185,27 @@ shift bs i n = copied bs (HDR + 6 * i) (HDR + 6 * i + 6) (6 * n)
 abbrev pub unshift : List ℕ → ℕ → ℕ → List ℕ
 unshift bs i n = copied bs (HDR + 6 * i + 6) (HDR + 6 * i) (6 * n)
 
+-- The header written.
+abbrev pub headed : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ
+headed bs count garbage deep line end = put16 (put24 (put24 bs 0 count garbage) 3 deep line) 6 end
+
+-- Slot `i` written for a key where the last `deep` bytes start and a value at `end`.
+abbrev pub slotted : List ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List ℕ
+slotted bs i deep end key value =
+  put24 (put24 bs (HDR + 6 * i) deep (length key)) (HDR + 6 * i + 3) (end - HDR) (length value)
+
+-- The key, the value and slot `i` written, but not the header.
+abbrev pub written : List ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List ℕ
+written bs i deep end key value = slotted (overwrite (overwrite bs (PAGE - deep) key) end value) i deep end key value
+
 -- The bytes after `insert_cell` puts `key` and `value` at position `i`.
 abbrev pub with_cell : List ℕ → ℕ → List ℕ → List ℕ → List ℕ
 with_cell bs i key value =
   let count = count_of bs in
   let deep = deep_of bs + length key in
   let b2 = overwrite (overwrite bs (PAGE - deep) key) (end_of bs) value in
-  let b3 = shift b2 i (count - i) in
-  let b5 = put24 (put24 b3 (HDR + 6 * i) deep (length key)) (HDR + 6 * i + 3) (end_of bs - HDR) (length value) in
-  put16 (put24 (put24 b5 0 (suc count) (garbage_of bs)) 3 deep (line_of bs)) 6 (end_of bs + length value)
+  let b5 = slotted (shift b2 i (count - i)) i deep (end_of bs) key value in
+  headed b5 (suc count) (garbage_of bs) deep (line_of bs) (end_of bs + length value)
 
 -- The bytes after `remove_cell` takes out slot `i`; its key and value become garbage.
 abbrev pub without_cell : List ℕ → ℕ → List ℕ

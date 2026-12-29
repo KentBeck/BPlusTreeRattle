@@ -190,7 +190,25 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
      - Costs: inserts up to 11% and removes up to 12% slower, most where long keys differ first, and gets of 8-byte keys at 1M 19% slower in the best of 3 runs. Memory is the same, 46 and 143 MB at 1M.
      - A caller that reads the keys too gains nothing, and the lead there is gone: ranges of 10,000 at 100,000 keys, best and median of 9 (the prototype, reading keys), 61,753 and 82,054 against 73,360 and 83,748 with a shared prefix, 68,826 and 81,500 against 66,850 and 73,098 with keys that differ first.
      - Refused mutations, 14: a 12-bit number written or read wrong, a key or a value put one place off, slots not moved, garbage that forgets the value, the end not moved, each of the two gaps checked one short, a page refused one byte early, `line_for` with the wrong count or too far, `compact` that leaves out a cell, and a fresh page whose values start past the line.
-     - Not tried: setting the line in place, with no new page, when a page has no cells.
+     - Not tried then: setting the line in place, with no new page, when a page has no cells. 10i does it.
+- 10i (done). Writes of long keys, in two steps, each proved, with the maps' contracts unchanged.
+   - Where the time went (`perf`, 100,000 keys of 72 bytes that differ first). `remove`: a tenth in putting an empty leaf in the root's place for the time of the removal, which allocates and clears 4 KiB each time, and a fifth in rebuilding pages when nodes merge. `insert`: about 28% in the page code, 30% in `leaf::seek`, 7% in the kernel clearing pages, and most of the rest waiting for memory.
+   - **The root stays in place.** `BPlusTreeMap::remove` swaps the root out only when it split or has one child (`Node::is_bare`, with no contract: if it were never true the tree would stay right but not get shallower, so the test `draining_a_deep_tree_shrinks_it` checks the root).
+   - **Runs of cells are copied with one header write.** `copy_run` in `src/page.rt` writes each cell with `write_cell` and the header once at the end; `compact`, `Page::append` and, through `append`, `deal` use it. Before, each cell went in with `insert_cell`. `make_room`, shared by `insert` and `append`, moves the line once for the whole run, so an appended run no longer moves it again and again; `move_line` sets it in place if the page has no cells. In `src/leaf.rt`, `cut` finds where `deal` cuts the run before anything is copied.
+   - Proofs. `specs/Page.antt` names what a header write and a cell write do (`headed`, `written`), and `with_cell` is stated with them. `copy_run`'s invariant is that the bytes would be a page if the header were written now. `add-cell` in `proofs/PageRun.antt` is the heart: writing a cell after the others and then the header is what `insert_cell` does to the page that had the header, so `with-cell` is used as it was. `proofs/PageAppend.antt` now has the lemmas on runs of cells, and `CutAt` in `specs/Leaf.antt` says where `cut` cuts.
+   - No contract says that the heads are right, so the test `guesses_stay_right_after_appending` does.
+   - Results, ns, before / now / `BTreeMap`, best of 25 interleaved runs at 100,000 keys and of 5 at 1M:
+
+       | | 8-byte keys, 100,000 | 72-byte keys, shared prefix, 100,000 | 72-byte keys, differing first, 100,000 | 8-byte keys, 1M | 72-byte keys, shared prefix, 1M |
+       |---|---|---|---|---|---|
+       | insert | 173 / 165 / 286 | 344 / 340 / 455 | 280 / 274 / 313 | 324 / 320 / 555 | 713 / 717 / 992 |
+       | remove | 186 / 131 / 222 | 375 / 266 / 379 | 327 / 209 / 282 | 407 / 335 / 722 | 772 / 640 / 925 |
+
+     - So removes take 29 to 36% less time at 100,000 keys and about 17% less at 1M, and are ahead of `BTreeMap` for every kind of key timed. Inserts gain 1 to 5% at best, within the noise.
+     - Gets and ranges are as before, and so is memory. `numbers::BPlusTreeMap` shares none of this code and wasn't timed again.
+   - Tried and dropped: writing the header and the slots at the widths they are read at, and passing the count on instead of reading it again, both meant to avoid waiting for bytes just written. Neither helped inserts, and the first made scans 5 to 15% slower.
+   - Not tried: proving that the heads are right, so that a key that isn't there could be told from its head, with no key compared.
+   - Refused mutations, 18: `copy_run` with the count or the end not raised, the depth raised late, the garbage dropped, one cell left out, the line and the end swapped; a value's offset not counted from the header; `clear` with the wrong end; `move_line` that clears a page with a cell; `make_room` with one slot too few, without the keys' depth, or that says yes when there is no room; a size without its slot; `append` with room for one cell too few; `cut` that ignores the right page, or is one byte off, or forgets the header; `deal` that leaves out a cell. Two more, which no proof can refuse, are caught by tests: a tree that never gets shallower, and an appended cell with no head.
 
 ### Fixed-size nodes, prototyped
 

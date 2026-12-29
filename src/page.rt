@@ -145,6 +145,32 @@ fn remove_cell(bytes: &mut Vec<u8>, i: usize)
     wr2(bytes, 0, last, garbage);
 }
 
+/// Writes the header.
+#[total]
+#[inline(always)]
+fn write_head(bytes: &mut Vec<u8>, count: usize, garbage: usize, deep: usize, line: usize, end: usize)
+    requires {
+        (8 ≤ length bytes.old) × (count < 4096) × (garbage < 4096) × (deep < 4096) × (line < 4096) × (end < 65536)
+    }
+    ensures { bytes.new ≡ specs.page.headed bytes.old count garbage deep line end }
+{
+    wr2(bytes, 0, count, garbage);
+    wr2(bytes, 3, deep, line);
+    wr(bytes, 6, end);
+}
+
+/// Makes the bytes a page with no cells, whose values start at `line`.
+#[total]
+fn clear(bytes: &mut Vec<u8>, line: usize)
+    requires { (length bytes.old ≡ 4096) × (8 ≤ line) × (line < 4096) }
+    ensures {
+        specs.page.WellFormed bytes.new × (specs.page.cells_of bytes.new ≡ []) × (specs.page.garbage_of bytes.new ≡ 0)
+          × (specs.page.line_of bytes.new ≡ line)
+    }
+{
+    write_head(bytes, 0, 0, 0, line, line);
+}
+
 /// The bytes of a page with no cells, whose values start at `line`.
 #[total]
 fn fresh(line: usize) -> Vec<u8>
@@ -155,9 +181,60 @@ fn fresh(line: usize) -> Vec<u8>
     }
 {
     let mut bytes: Vec<u8> = Vec::zeroed(PAGE);
-    wr2(&mut bytes, 3, 0, line);
-    wr(&mut bytes, 6, line);
+    clear(&mut bytes, line);
     bytes
+}
+
+/// Writes a cell and slot `i` for it, but not the header: the key where the last `deep` bytes start, the value at `end`.
+#[total]
+#[inline(always)]
+fn write_cell(bytes: &mut Vec<u8>, i: usize, deep: usize, end: usize, key: &[u8], value: &[u8])
+    requires {
+        (length bytes.old ≡ 4096) × (8 + 6 * (i + 1) ≤ end) × (length key.now ≤ deep)
+          × (end + length value.now + deep ≤ 4096)
+    }
+    ensures { bytes.new ≡ specs.page.written bytes.old i deep end key.now value.now }
+{
+    put(bytes, PAGE - deep, key);
+    put(bytes, end, value);
+    wr2(bytes, HDR + 6 * i, deep, key.len());
+    wr2(bytes, HDR + 6 * i + 3, end - HDR, value.len());
+}
+
+/// Copies the cells of `from` from `lo` up to `hi` after those of `bytes`, which has room for them, and writes the header
+/// once. Cell by cell with `insert_cell`, splits and merges took much longer.
+#[total]
+fn copy_run(bytes: &mut Vec<u8>, from: &Vec<u8>, lo: usize, hi: usize)
+    requires {
+        specs.page.WellFormed bytes.old × specs.page.WellFormed from.now × (lo ≤ hi) × (hi ≤ specs.page.count_of from.now)
+          × (8 + 6 * (specs.page.count_of bytes.old + (hi - lo)) ≤ specs.page.line_of bytes.old)
+          × (specs.page.end_of bytes.old + specs.page.deep_of bytes.old
+               + specs.page.weight (specs.page.run (specs.page.cells_of from.now) lo hi) ≤ 4096 + 6 * (hi - lo))
+    }
+    ensures {
+        specs.page.WellFormed bytes.new
+          × (specs.page.cells_of bytes.new
+               ≡ specs.page.cells_of bytes.old ++ specs.page.run (specs.page.cells_of from.now) lo hi)
+          × (specs.page.garbage_of bytes.new ≡ specs.page.garbage_of bytes.old)
+          × (specs.page.line_of bytes.new ≡ specs.page.line_of bytes.old)
+    }
+{
+    let garbage = high(bytes, 0);
+    let line = high(bytes, 3);
+    let mut count = low(bytes, 0);
+    let mut deep = low(bytes, 3);
+    let mut end = rd(bytes, 6);
+    let mut k = lo;
+    while k < hi {
+        let key = key_in(from, k);
+        let value = value_in(from, k);
+        deep += key.len();
+        write_cell(bytes, count, deep, end, key, value);
+        end += value.len();
+        count += 1;
+        k += 1;
+    }
+    write_head(bytes, count, garbage, deep, line, end);
 }
 
 /// The same cells in new bytes, with no garbage, and the values from `line` on.
@@ -173,13 +250,27 @@ fn compact(bytes: &Vec<u8>, line: usize) -> Vec<u8>
     }
 {
     let mut out = fresh(line);
-    let count = low(bytes, 0);
-    let mut k = 0;
-    while k < count {
-        insert_cell(&mut out, k, key_in(bytes, k), value_in(bytes, k));
-        k += 1;
-    }
+    copy_run(&mut out, bytes, 0, low(bytes, 0));
     out
+}
+
+/// Moves the line, and clears the garbage: in place if there are no cells, and otherwise in new bytes.
+#[total]
+fn move_line(bytes: &mut Vec<u8>, line: usize)
+    requires {
+        specs.page.WellFormed bytes.old × (8 + 6 * specs.page.count_of bytes.old ≤ line) × (line < 4096)
+          × (line + specs.page.weight (specs.page.cells_of bytes.old) ≤ 4096 + 6 * specs.page.count_of bytes.old)
+    }
+    ensures {
+        specs.page.WellFormed bytes.new × (specs.page.cells_of bytes.new ≡ specs.page.cells_of bytes.old)
+          × (specs.page.garbage_of bytes.new ≡ 0) × (specs.page.line_of bytes.new ≡ line)
+    }
+{
+    if low(bytes, 0) == 0 {
+        clear(bytes, line);
+    } else {
+        *bytes = compact(bytes, line);
+    }
 }
 
 /// Compares two byte strings. Always inlined: a call for each key made scans a quarter slower.
@@ -246,6 +337,19 @@ fn line_for(spare: usize, weight: usize, count: usize) -> usize
     HDR + 6 * count + 6 * more
 }
 
+/// The bytes that cell `i` takes, slot included.
+#[total]
+#[inline(always)]
+fn size_in(bytes: &Vec<u8>, i: usize) -> usize
+    requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
+    ensures {
+        result ≡ specs.page.size_of (specs.page.key_of_cell (specs.page.cells_of bytes.now) i,
+          specs.page.value_of_cell (specs.page.cells_of bytes.now) i)
+    }
+{
+    6 + high(bytes, HDR + 6 * i) + high(bytes, HDR + 6 * i + 3)
+}
+
 /// The bytes in use: the header, the slots, and the keys and values they name.
 #[total]
 fn used_in(bytes: &Vec<u8>) -> usize
@@ -255,6 +359,31 @@ fn used_in(bytes: &Vec<u8>) -> usize
     }
 {
     HDR + 6 * low(bytes, 0) + low(bytes, 3) + (rd(bytes, 6) - high(bytes, 3)) - high(bytes, 0)
+}
+
+/// Makes the gaps large enough for `cells` more cells that weigh `more`, moving the line if they aren't. False, and
+/// nothing changes, exactly when the page has no room for them.
+#[total]
+fn make_room(bytes: &mut Vec<u8>, cells: usize, more: usize) -> bool
+    requires { specs.page.WellFormed bytes.old × (0 < cells) × (6 * cells ≤ more) × (more ≤ 16384) }
+    ensures {
+        ((result ≡ true) × specs.page.WellFormed bytes.new × (specs.page.cells_of bytes.new ≡ specs.page.cells_of bytes.old)
+           × (8 + specs.page.weight (specs.page.cells_of bytes.old) + more ≤ 4096)
+           × (8 + 6 * (specs.page.count_of bytes.old + cells) ≤ specs.page.line_of bytes.new)
+           × (specs.page.end_of bytes.new + specs.page.deep_of bytes.new + more ≤ 4096 + 6 * cells))
+          ⊎ ((result ≡ false) × (4096 < 8 + specs.page.weight (specs.page.cells_of bytes.old) + more)
+               × (bytes.new ≡ bytes.old))
+    }
+{
+    let count = low(bytes, 0) + cells;
+    if HDR + 6 * count > high(bytes, 3) || rd(bytes, 6) + (more - 6 * cells) > PAGE - low(bytes, 3) {
+        let used = used_in(bytes) + more;
+        if used > PAGE {
+            return false;
+        }
+        move_line(bytes, line_for(PAGE - used, used - HDR, count));
+    }
+    true
 }
 
 impl Page {
@@ -281,40 +410,45 @@ impl Page {
         if key.len() > PAGE || value.len() > PAGE {
             return false;
         }
-        let count = low(&self.bytes, 0);
-        // How far the slots would reach.
-        let slots = HDR + 6 * (count + 1);
-        let more = key.len() + value.len();
-        if slots > high(&self.bytes, 3) || rd(&self.bytes, 6) + more > PAGE - low(&self.bytes, 3) {
-            let used = used_in(&self.bytes) + 6 + more;
-            if used > PAGE {
-                return false;
-            }
-            self.bytes = compact(&self.bytes, line_for(PAGE - used, used - HDR, count + 1));
+        if !make_room(&mut self.bytes, 1, 6 + key.len() + value.len()) {
+            return false;
         }
         insert_cell(&mut self.bytes, i, key, value);
-        self.note(i, key);
+        self.note(i, self.len());
         true
     }
 
-    /// Keeps the head of `key`, which is now cell `i`'s.
+    /// Keeps the head of cell `i`'s key. Of the first `count` cells, it alone has none.
     #[total]
-    fn note(&mut self, i: usize, key: &[u8])
+    fn note(&mut self, i: usize, count: usize)
+        requires { (i < count) × (count ≤ length self.old) }
         ensures { self.new ≡ self.old }
     {
-        let count = self.len();
         if count == 1 {
-            self.heads.start(key);
+            self.heads.start(key_in(&self.bytes, i));
             return;
         }
         let near = if i == 0 { 1 } else { i - 1 };
-        if near >= count || self.heads.insert(i, key, key_in(&self.bytes, near)) {
+        if self.heads.insert(i, key_in(&self.bytes, i), key_in(&self.bytes, near)) {
             return;
         }
         let mut k = 0;
         while k < count {
             self.heads.push(key_in(&self.bytes, k));
             k += 1;
+        }
+    }
+
+    /// Keeps the heads of the cells from `old` on, which have none.
+    #[total]
+    fn note_from(&mut self, old: usize)
+        ensures { self.new ≡ self.old }
+    {
+        let count = self.len();
+        let mut at = old;
+        while at < count {
+            self.note(at, at + 1);
+            at += 1;
         }
     }
 
@@ -432,6 +566,31 @@ impl Page {
         value_in(&self.bytes, i)
     }
 
+    /// The bytes that cell `i` takes, slot included.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn size(&self, i: usize) -> usize
+        requires { i < length self.now }
+        ensures { result ≡ specs.page.size_of (specs.page.key_of_cell self.now i, specs.page.value_of_cell self.now i) }
+    {
+        size_in(&self.bytes, i)
+    }
+
+    /// The bytes that the cells from `from` up to `to` take.
+    #[total]
+    fn weigh(&self, from: usize, to: usize) -> usize
+        requires { (from ≤ to) × (to ≤ length self.now) × (specs.page.weight (specs.page.run self.now from to) ≤ 4088) }
+        ensures { (result ≡ specs.page.weight (specs.page.run self.now from to)) × (6 * (to - from) ≤ result) × (result ≤ 4088) }
+    {
+        let mut sum = 0;
+        let mut k = from;
+        while k < to {
+            sum += self.size(k);
+            k += 1;
+        }
+        sum
+    }
+
     /// The bytes in use.
     #[total]
     pub(crate) fn used(&self) -> usize
@@ -450,12 +609,13 @@ impl Page {
         }
         ensures { self.new ≡ self.old ++ specs.page.run other.now from to }
     {
-        let mut k = from;
-        while k < to {
-            let end = self.len();
-            self.insert(end, other.key(k), other.value(k));
-            k += 1;
+        if from == to {
+            return;
         }
+        let old = self.len();
+        make_room(&mut self.bytes, to - from, other.weigh(from, to));
+        copy_run(&mut self.bytes, &other.bytes, from, to);
+        self.note_from(old);
     }
 
     /// How many cells the page holds.
@@ -701,5 +861,33 @@ mod tests {
         assert!(page.insert(end, b"q", b"value"));
         assert!(guesses_are_right(&page, 40));
         assert!(page.len() == 43);
+    }
+
+    // A page with cells takes runs from others: one whose keys share as much, then one whose keys share less.
+    #[test]
+    fn guesses_stay_right_after_appending() {
+        let mut page = Page::new();
+        let mut more = Page::new();
+        let mut i = 0;
+        while i < 60 {
+            let two = key(i);
+            let long = [b'p', b'r', b'e', b'f', b'i', b'x', two[0], two[1], b'e', b'n', b'd'];
+            let into = if i < 25 { &mut page } else { &mut more };
+            let end = into.len();
+            assert!(into.insert(end, &long, b"value"));
+            i += 1;
+        }
+        assert!(page.len() == 25 && more.len() == 35 && more.used() < 1000);
+        assert!(page.used() < 1000);
+        page.append(&more, 3, 30);
+        assert!(page.len() == 52 && page.key(25) == more.key(3) && page.key(51) == more.key(29));
+        assert!(guesses_are_right(&page, 0));
+        let mut last = Page::new();
+        assert!(last.insert(0, b"q", b"1"));
+        assert!(last.insert(1, b"r", b"2"));
+        assert!(last.len() == 2 && last.used() < 100 && page.used() < 2000);
+        page.append(&last, 0, 2);
+        assert!(page.len() == 54 && page.key(53) == b"r");
+        assert!(guesses_are_right(&page, 60));
     }
 }

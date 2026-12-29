@@ -13,14 +13,13 @@ pub from Rattle.bplustree.crate.invariants.Numbers use
 
 from Rattle.bplustree.crate.given use
     impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-impl-Page-note-given,
-    heads-shared-given, heads-impl-Heads-below-given, page-compact-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
+    heads-shared-given, heads-impl-Heads-below-given, page-copy_run-given, page-impl-Page-route-given, page-impl-Page-weigh-given, page-impl-Page-note_from-given, leaf-cut-given
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.bplustree.specs use BelowCap, Capped, Cut, Under, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
-from Rattle.bplustree.specs.Page use run, WellFormed, cells_of, garbage_of, line_of
+from Rattle.bplustree.specs.Page use HDR, LARGEST, run, headed, weight, WellFormed, cells_of, count_of
 from Rattle.bplustree.specs.Bytes use bytes_keys, common
-from Rattle.bplustree.specs.Leaf use Dealt
 from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, AtMost as KAtMost, Above as KAbove, keys_of as Kkeys_of
-from RattleGenerated.Prelude use List, None, drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ⊤, true
+from RattleGenerated.Prelude use List, None, drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌*◌, ⊤, true
 from RattleOwnership.References use RefValue
 
 -- The entries in range are those of the node and the levels' trail, whose keys are all at least `lo`; and each level
@@ -106,11 +105,16 @@ heads-impl-Heads-below = record {
   loop-left-measure = λ now. now.left;
 }
 
-abbrev pub page-compact {𝓁} : page-compact-given {𝓁, _}
-page-compact = record {
-  loop-k = λ now. (now.k ≤ now.count) × WellFormed now.out × (cells_of now.out ≡ take now.k (cells_of now.bytes.now))
-    × (garbage_of now.out ≡ 0) × (line_of now.out ≡ now.line);
-  loop-k-measure = λ now. now.count - now.k;
+-- The page is what the bytes would be if the header were written now, and what is left of the run has room.
+abbrev pub page-copy_run {𝓁} : page-copy_run-given {𝓁, _}
+page-copy_run = record {
+  loop-k = λ now. let page = headed now.bytes.old now.count now.garbage now.deep now.line now.end in
+    (now.lo ≤ now.k) × (now.k ≤ now.hi) × (now.count + (now.hi - now.k) ≡ count_of now.bytes-initial.old + (now.hi - now.lo))
+      × (length now.bytes.old ≡ 4096) × (now.line ≤ now.end)
+      × (now.end + now.deep + weight (run (cells_of now.from.now) now.k now.hi) ≤ 4096 + 6 * (now.hi - now.k))
+      × WellFormed page
+      × (cells_of page ≡ cells_of now.bytes-initial.old ++ run (cells_of now.from.now) now.lo now.k);
+  loop-k-measure = λ now. now.hi - now.k;
 }
 
 abbrev pub page-impl-Page-route {𝓁} : page-impl-Page-route-given {𝓁, _}
@@ -122,18 +126,22 @@ page-impl-Page-route = record {
   loop-lo-measure = λ now. now.hi - now.lo;
 }
 
-abbrev pub page-impl-Page-append {𝓁} : page-impl-Page-append-given {𝓁, _}
-page-impl-Page-append = record {
-  loop-k = λ now. (now.from ≤ now.k) × (now.k ≤ now.to)
-    × (now.self.old ≡ now.self-initial.old ++ run now.other.now now.from now.k);
+abbrev pub page-impl-Page-weigh {𝓁} : page-impl-Page-weigh-given {𝓁, _}
+page-impl-Page-weigh = record {
+  loop-k = λ now. (now.from ≤ now.k) × (now.k ≤ now.to) × (now.sum ≡ weight (run now.self.now now.from now.k));
   loop-k-measure = λ now. now.to - now.k;
 }
 
--- The cells from `lo` up to `k` are dealt.
-abbrev pub leaf-deal {𝓁} : leaf-deal-given {𝓁, _}
-leaf-deal = record {
-  loop-k = λ now. (now.args.lo ≤ now.k) × (now.k ≤ now.hi) × Dealt now.goal now.left.old now.right.old
-    × (now.left.old ++ now.right.old
-        ≡ (now.left-initial.old ++ now.right-initial.old) ++ run now.from.now now.args.lo now.k);
+abbrev pub page-impl-Page-note_from {𝓁} : page-impl-Page-note_from-given {𝓁, _}
+page-impl-Page-note_from = record {
+  loop-at = λ now. (now.count ≡ length now.self.old) × (now.self.old ≡ now.self-initial.old);
+  loop-at-measure = λ now. now.count - now.at;
+}
+
+-- The cells from `lo` up to `k` go left. While there is one more, the left page weighed too little for `goal`.
+abbrev pub leaf-cut {𝓁} : leaf-cut-given {𝓁, _}
+leaf-cut = record {
+  loop-k = λ now. (now.args.lo ≤ now.k) × (now.k ≤ now.hi) × (now.used ≡ HDR + weight now.left.now + weight (run now.from.now now.args.lo now.k))
+    × (weight now.left.now + weight (run now.from.now now.args.lo now.k) < now.goal + LARGEST);
   loop-k-measure = λ now. now.hi - now.k;
 }

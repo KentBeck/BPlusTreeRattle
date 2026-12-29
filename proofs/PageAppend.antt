@@ -1,16 +1,13 @@
--- Copying a run of cells from one page to another: the goals of `Page::append`.
+-- Runs of cells.
 
 from RattleGenerated.Prelude use ThisTarget
 mod PageAppend ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use
-    List, [], drop, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr
-from std.Path use ap, sym, subst, subst⁻¹, ◌∙◌
-from Rattle.bplustree.specs.Page use Fits, insert_at, key_of_cell, run, value_of_cell, weight
-from Rattle.bplustree.crate.proofs.PageInsert use insert-end, weight-snoc
-from Rattle.bplustree.crate.proofs.PageWrite use weight-app
-from Rattle.bplustree.crate.needs use page-impl-Page-append-loop-k-init-goal, page-impl-Page-append-loop-k-preserved-goal
+from RattleGenerated.Prelude use List, [], drop, length, refl, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use take_of_length-le
+from std.Path use ap
+from Rattle.bplustree.specs.Page use key_of_cell, run, value_of_cell, weight
 
 mod _ {A : Type 0} where
   pub app-none : (xs : List A) → xs ++ [] ≡ xs
@@ -54,38 +51,52 @@ weight-run (_ ∷ _) _ (suc _) zero le = absurd (omega only le)
 weight-run (_ ∷ cs) zero (suc k) (suc to) le = grind only (weight-run cs zero k to (omega only le))
 weight-run (_ ∷ cs) (suc from) (suc k) (suc to) le = weight-run cs from k to (omega only le)
 
-pub page-impl-Page-append-loop-k-init {𝓁} : page-impl-Page-append-loop-k-init-goal {𝓁}
-page-impl-Page-append-loop-k-init known =
-  let was = known.args.self.old in
-  (omega, known.requires.0,
-   sym (ap (λ l. was ++ l) (run-none known.args.other.now known.args.from) ∙ app-none was))
+length-take-le : {A : Type 0} (n : ℕ) (xs : List A) → n ≤ length xs → length (take n xs) ≡ n
+length-take-le zero _ _ = refl
+length-take-le (suc _) [] le = absurd (omega only le)
+length-take-le (suc n) (_ ∷ xs) le = ap suc (length-take-le n xs (omega only le))
 
-pub page-impl-Page-append-loop-k-preserved {𝓁} : page-impl-Page-append-loop-k-preserved-goal {𝓁}
-page-impl-Page-append-loop-k-preserved known =
-  let I = known.loop-k.invariant in
-  let was = known.args.self.old in
-  let cs = known.args.other.now in
-  let from = known.args.from in
-  let k = known.loop-k.k in
-  let now = known.loop-k.self in
-  let part = run cs from k in
-  let r = known.requires in
-  let lt : k < known.args.to = known.loop-k-test.is in
-  let key : known.key.result.now ≡ key_of_cell cs k = known.key.ensures.value in
-  let value : known.value.result.now ≡ value_of_cell cs k = known.value.ensures.value in
-  let c : List ℕ × List ℕ = (key_of_cell cs k, value_of_cell cs k) in
-  let longer : run cs from (suc k) ≡ part ++ c ∷ [] = run-snoc cs from k I.0 (omega only (lt, r.1)) in
-  -- The next cell fits: a run up to it weighs no more than the whole run.
-  let fits : Fits now known.key.result.now known.value.result.now =
-        omega only (r.2, ap weight I.2 ∙ weight-app was part, ap weight longer ∙ weight-snoc part c,
-          weight-run cs from (suc k) known.args.to (omega only lt), ap length key, ap length value) in
-  let next : known.k.result ≡ suc k = known.k.is ∙ omega in
-  elim known.insert.ensures.value [
-    | inl went ↦
-        let grown : known.borrow-insert.new ≡ now ++ c ∷ [] =
-              went.2 ∙ (λ d. insert_at now (known.len-end.ensures.value d) (key d, value d)) ∙ insert-end now c in
-        (omega only (I.0, next), omega only (lt, next),
-         grown ∙ ap (λ l. l ++ c ∷ []) I.2 ∙ app-assoc was part (c ∷ []) ∙ ap (λ l. was ++ l) (sym longer)
-           ∙ ap (λ n. was ++ run cs from n) (sym next))
-    | inr full ↦ absurd (full.1 fits)
-  ]
+-- A run is its first cell and the rest.
+pub run-cons : (cs : Cells) (k to : ℕ) → k < to → to ≤ length cs
+    → run cs k to ≡ (key_of_cell cs k, value_of_cell cs k) ∷ run cs (suc k) to
+run-cons _ _ zero lt _ = absurd (omega only lt)
+run-cons [] _ (suc _) _ le = absurd (omega only le)
+run-cons (_ ∷ _) zero (suc _) _ _ = refl
+run-cons (_ ∷ cs) (suc k) (suc to) lt le = run-cons cs k to (omega only lt) (omega only le)
+
+pub run-all : (cs : Cells) (to : ℕ) → length cs ≤ to → run cs 0 to ≡ cs
+run-all cs to le = take_of_length-le cs le
+
+-- The slots of a run weigh six bytes each.
+pub weight-least : (cs : Cells) → 6 * length cs ≤ weight cs
+weight-least [] = omega
+weight-least (_ ∷ cs) = omega only (weight-least cs)
+
+pub run-least : (cs : Cells) (k to : ℕ) → k ≤ to → to ≤ length cs → 6 * (to - k) ≤ weight (run cs k to)
+run-least cs zero to _ le = omega only (weight-least (take to cs), length-take-le to cs le)
+run-least _ (suc _) zero le _ = absurd (omega only le)
+run-least [] (suc _) (suc _) _ le = absurd (omega only le)
+run-least (_ ∷ cs) (suc k) (suc to) a b = omega only (run-least cs k to (omega only a) (omega only b))
+
+pub run-split : (cs : Cells) (from k to : ℕ) → from ≤ k → k ≤ to → run cs from k ++ run cs k to ≡ run cs from to
+run-split [] zero zero zero _ _ = refl
+run-split [] zero zero (suc _) _ _ = refl
+run-split [] zero (suc _) zero _ _ = refl
+run-split [] zero (suc _) (suc _) _ _ = refl
+run-split [] (suc _) zero _ a _ = absurd (omega only a)
+run-split [] (suc _) (suc _) zero _ _ = refl
+run-split [] (suc _) (suc _) (suc _) _ _ = refl
+run-split (_ ∷ _) zero zero _ _ _ = refl
+run-split (_ ∷ _) (suc _) zero _ a _ = absurd (omega only a)
+run-split (_ ∷ _) _ (suc _) zero _ b = absurd (omega only b)
+run-split (c ∷ cs) zero (suc k) (suc to) _ b = λ d. c ∷ run-split cs zero k to (omega) (omega only b) d
+run-split (_ ∷ cs) (suc from) (suc k) (suc to) a b = run-split cs from k to (omega only a) (omega only b)
+
+-- Cells cut in two weigh the same.
+pub weight-cut : (k : ℕ) (cs : Cells) → weight (take k cs) + weight (drop k cs) ≡ weight cs
+weight-cut zero _ = omega
+weight-cut (suc _) [] = omega
+weight-cut (suc k) (_ ∷ cs) = omega only (weight-cut k cs)
+
+pub run-most : (cs : Cells) (from to : ℕ) → weight (run cs from to) ≤ weight cs
+run-most cs from to = omega only (weight-cut from (take to cs), weight-cut to cs)

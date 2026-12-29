@@ -1,0 +1,424 @@
+-- Copying a run of cells into a page: the goals of `clear`, `fresh`, `write_cell`, `copy_run`, `compact` and
+-- `Page::append`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod PageRun ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use
+    List, [], length, refl, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, inl, inr, ◌⊎◌, true, false
+from std.List use map
+from std.Path use ap, sym, subst, subst⁻¹, ◌∙◌
+from Rattle.bplustree.specs.Page use
+    HDR, PAGE, Same, Slot, CellsIn, WellFormed, cell_of, cells_of, count_of, deep_of, end_of, garbage_of, headed,
+    insert_at, key_of_cell, line_of, overwrite, put24, run, shift, slot_at, slots, slotted, value_of_cell, weight,
+    with_cell, written
+from Rattle.bplustree.crate.proofs.Page use length-overwrite
+from Rattle.bplustree.crate.proofs.PageAppend use weight-run, app-assoc, app-none, run-all, run-cons, run-least, run-none, run-snoc, weight-least
+from Rattle.bplustree.crate.proofs.PageBytes use
+    cells-same, headed-eq, headed-read, length-put24, same-both-over, same-both-pair, same-headed, shift-none, slots-same
+from Rattle.bplustree.crate.proofs.PageInsert use count-cells, insert-end, value-cells, weight-snoc
+from Rattle.bplustree.crate.proofs.PageWrite use with-cell
+from Rattle.bplustree.crate.proofs.Page use key-cells, length-bytes-from
+from Rattle.bplustree.crate.needs use
+    page-clear-returns-goal, page-write_cell-put-2-requires-goal, page-write_cell-wr2-requires-goal,
+    page-write_cell-wr2-2-requires-goal, page-copy_run-loop-k-init-goal, page-copy_run-write_cell-requires-goal,
+    page-copy_run-loop-k-preserved-goal, page-copy_run-returns-goal, page-compact-copy_run-requires-goal,
+    page-compact-returns-goal, page-size_in-returns-goal, page-make_room-line_for-requires-goal,
+    page-make_room-returns-goal, page-impl-Page-insert-insert_cell-requires-goal,
+    page-impl-Page-size-size_in-requires-goal, page-impl-Page-append-returns-then-from-to-goal,
+    page-impl-Page-append-copy_run-requires-goal, page-impl-Page-weigh-overflow_add-sum-goal,
+    page-impl-Page-weigh-loop-k-preserved-goal, page-impl-Page-weigh-returns-goal
+
+abbrev Cells : Type 0
+Cells = List (List ℕ × List ℕ)
+
+-- ---- Pages known by their header
+
+-- What makes bytes with this header and these slots a page.
+formed : (b : List ℕ) (count garbage deep line end : ℕ) (ss : List Slot) → length b ≡ PAGE
+    → (count_of b ≡ count) × (garbage_of b ≡ garbage) × (deep_of b ≡ deep) × (line_of b ≡ line) × (end_of b ≡ end)
+    → slots b 0 (count_of b) ≡ ss → CellsIn deep line end ss → HDR + 6 * count ≤ line → line ≤ end → end + deep ≤ PAGE
+    → garbage + weight (cells_of b) ≡ 6 * count + deep + (end - line) → WellFormed b
+formed b count garbage deep line end ss len r named inside above below fits all =
+  (len, omega only (r.0, r.3, above), omega only (r.3, r.4, below), omega only (r.4, r.2, fits),
+   subst⁻¹ (λ x. CellsIn x (line_of b) (end_of b) (slots b 0 (count_of b))) r.2
+     (subst⁻¹ (λ x. CellsIn deep x (end_of b) (slots b 0 (count_of b))) r.3
+       (subst⁻¹ (λ x. CellsIn deep line x (slots b 0 (count_of b))) r.4 (subst⁻¹ (CellsIn deep line end) named inside))),
+   omega only (r.0, r.1, r.2, r.3, r.4, all))
+
+-- An empty page's header.
+pub no-cells : (b : List ℕ) (line : ℕ) → length b ≡ PAGE → HDR ≤ line → line < 4096
+    → WellFormed (headed b 0 0 0 line line) × (cells_of (headed b 0 0 0 line line) ≡ [])
+      × (garbage_of (headed b 0 0 0 line line) ≡ 0) × (line_of (headed b 0 0 0 line line) ≡ line)
+no-cells b line len above near =
+  let h = headed b 0 0 0 line line in
+  let r = headed-read b 0 0 0 line line (omega only len) (omega) (omega) (omega) near in
+  let none : slots h 0 (count_of h) ≡ [] = ap (slots h 0) r.0 in
+  let empty : cells_of h ≡ [] = ap (map (cell_of h)) none in
+  let w : weight (cells_of h) ≡ 0 = ap weight empty in
+  (formed h 0 0 0 line line [] ((same-headed b 0 0 0 line line).0 ∙ len) r none tt (omega only above) (omega) (omega only near)
+    (omega only w), empty, r.1, r.3)
+
+-- A page's own header, written again.
+pub headed-self : (bs : List ℕ) → WellFormed bs → garbage_of bs < 4096 → line_of bs < 4096
+    → WellFormed (headed bs (count_of bs) (garbage_of bs) (deep_of bs) (line_of bs) (end_of bs))
+      × (cells_of (headed bs (count_of bs) (garbage_of bs) (deep_of bs) (line_of bs) (end_of bs)) ≡ cells_of bs)
+headed-self bs wf small near =
+  let count = count_of bs in
+  let garbage = garbage_of bs in
+  let deep = deep_of bs in
+  let line = line_of bs in
+  let end = end_of bs in
+  let h = headed bs count garbage deep line end in
+  let s = same-headed bs count garbage deep line end in
+  let r = headed-read bs count garbage deep line end (omega only wf.0) (omega only (wf.1, near)) small
+        (omega only (wf.1, wf.2, wf.3)) near in
+  let named : slots h 0 (count_of h) ≡ slots bs 0 count =
+        ap (slots h 0) r.0 ∙ slots-same bs h 0 HDR 0 count s (inr (omega)) in
+  let cells : cells_of h ≡ cells_of bs =
+        ap (map (cell_of h)) named
+          ∙ cells-same bs h deep line end (slots bs 0 count) (λ j l _. s.1 j (inr (omega only (l, wf.1))))
+              (λ j l. s.1 j (inr (omega only (l, wf.1, wf.2, wf.3)))) wf.4 in
+  (formed h count garbage deep line end (slots bs 0 count) (s.0 ∙ wf.0) r named wf.4 wf.1 wf.2 wf.3
+    (omega only (ap weight cells, wf.5)), cells)
+
+-- ---- One more cell
+
+pub length-written : (b : List ℕ) (i deep end : ℕ) (key value : List ℕ) → length (written b i deep end key value) ≡ length b
+length-written b i deep end key value =
+  let b1 = overwrite b (PAGE - deep) key in
+  let b2 = overwrite b1 end value in
+  length-put24 _ (HDR + 6 * i + 3) (end - HDR) (length value) ∙ length-put24 b2 (HDR + 6 * i) deep (length key)
+    ∙ length-overwrite b1 end value ∙ length-overwrite b (PAGE - deep) key
+
+-- Writing a cell after the others, and then the header, is what `insert_cell` does to the page that had the header.
+pub add-cell : (b : List ℕ) (count garbage deep line end : ℕ) (key value : List ℕ) → length b ≡ PAGE → garbage < 4096
+    → line < 4096 → HDR + 6 * suc count ≤ line → line ≤ end → end + length key + length value + deep ≤ PAGE
+    → WellFormed (headed b count garbage deep line end)
+    → WellFormed (headed (written b count (deep + length key) end key value) (suc count) garbage (deep + length key) line
+          (end + length value))
+      × (cells_of (headed (written b count (deep + length key) end key value) (suc count) garbage (deep + length key) line
+          (end + length value)) ≡ cells_of (headed b count garbage deep line end) ++ (key, value) ∷ [])
+add-cell b count garbage deep line end key value len small near above below fits wf =
+  let p = headed b count garbage deep line end in
+  let lk = length key in
+  let lv = length value in
+  let at = PAGE - (deep + lk) in
+  let r = headed-read b count garbage deep line end (omega only len) (omega only (above, near)) small
+        (omega only (above, below, fits)) near in
+  let s : Same b p 0 HDR = same-headed b count garbage deep line end in
+  let lp : length p ≡ PAGE = s.0 ∙ len in
+  let done = with-cell p count key value wf (omega only r.0) (omega only (r.0, r.3, above)) (omega only (r.4, r.2, fits))
+        (omega only (r.1, small)) (omega only (r.3, near)) in
+  let p1 = overwrite p at key in
+  let p2 = overwrite p1 end value in
+  let l2 : length p2 ≡ PAGE = length-overwrite p1 end value ∙ length-overwrite p at key ∙ lp in
+  let b1 = overwrite b at key in
+  let b2 = overwrite b1 end value in
+  let m1 : length b1 ≡ PAGE = length-overwrite b at key ∙ len in
+  let m2 : length b2 ≡ PAGE = length-overwrite b1 end value ∙ m1 in
+  let b3 = put24 b2 (HDR + 6 * count) (deep + lk) lk in
+  let p3 = put24 p2 (HDR + 6 * count) (deep + lk) lk in
+  let m3 : length b3 ≡ PAGE = length-put24 b2 (HDR + 6 * count) (deep + lk) lk ∙ m2 in
+  let s1 = same-both-over b p at key 0 HDR (omega only (len, fits)) s in
+  let s2 = same-both-over b1 p1 end value 0 HDR (omega only (m1, fits)) s1 in
+  let s3 = same-both-pair b2 p2 (HDR + 6 * count) (deep + lk) lk 0 HDR (omega only (m2, above, near)) s2 in
+  let s4 = same-both-pair b3 p3 (HDR + 6 * count + 3) (end - HDR) lv 0 HDR (omega only (m3, above, near)) s3 in
+  let slot = λ (x : List ℕ). slotted x count (deep + lk) end key value in
+  let head = λ (x : List ℕ). headed x (suc count) garbage (deep + lk) line (end + lv) in
+  let is : with_cell p count key value ≡ head (written b count (deep + lk) end key value) =
+        (λ t. headed (slotted (shift (overwrite (overwrite p (PAGE - (r.2 t + lk)) key) (r.4 t) value) count (r.0 t - count))
+                 count (r.2 t + lk) (r.4 t) key value) (suc (r.0 t)) (r.1 t) (r.2 t + lk) (r.3 t) (r.4 t + lv))
+          ∙ ap (λ n. head (slot (shift p2 count n))) {x = count - count} {y = 0} (omega)
+          ∙ ap (λ x. head (slot x)) (shift-none p2 count (omega only (l2, above, near)))
+          ∙ headed-eq (slot b2) (slot p2) (suc count) garbage (deep + lk) line (end + lv)
+              (omega only (length-written b count (deep + lk) end key value, len)) s4 in
+  subst (λ x. WellFormed x × (cells_of x ≡ cells_of p ++ (key, value) ∷ [])) is
+    (done.0, done.1 ∙ ap (λ n. insert_at (cells_of p) n (key, value)) (sym (count-cells p ∙ r.0))
+       ∙ insert-end (cells_of p) (key, value))
+
+-- ---- The goals of `clear`, `fresh` and `write_cell`
+
+pub page-clear-returns {𝓁} : page-clear-returns-goal {𝓁}
+page-clear-returns known =
+  let line = known.args.line in
+  let q = known.requires in
+  subst⁻¹ (λ x. WellFormed x × (cells_of x ≡ []) × (garbage_of x ≡ 0) × (line_of x ≡ line)) known.write_head.ensures.value
+    (no-cells known.args.bytes.old line q.0 q.1 q.2)
+
+pub page-write_cell-put-2-requires {𝓁} : page-write_cell-put-2-requires-goal {𝓁}
+page-write_cell-put-2-requires known =
+  let q = known.requires in
+  let l1 = ap length known.put.ensures.value ∙ length-overwrite known.args.bytes.old (4096 - known.args.deep) known.args.key.now in
+  omega only (l1, q.0, q.3)
+
+pub page-write_cell-wr2-requires {𝓁} : page-write_cell-wr2-requires-goal {𝓁}
+page-write_cell-wr2-requires known =
+  let q = known.requires in
+  let l1 = ap length known.put.ensures.value ∙ length-overwrite known.args.bytes.old (4096 - known.args.deep) known.args.key.now in
+  let l2 = ap length known.put-2.ensures.value ∙ length-overwrite known.borrow-put.new known.args.end known.args.value.now in
+  (omega only (l1, l2, q.0, q.1, q.3), omega only (q.1, q.3), omega only (known.len.ensures.value, q.1, q.2, q.3))
+
+pub page-write_cell-wr2-2-requires {𝓁} : page-write_cell-wr2-2-requires-goal {𝓁}
+page-write_cell-wr2-2-requires known =
+  let q = known.requires in
+  let l1 = ap length known.put.ensures.value ∙ length-overwrite known.args.bytes.old (4096 - known.args.deep) known.args.key.now in
+  let l2 = ap length known.put-2.ensures.value ∙ length-overwrite known.borrow-put.new known.args.end known.args.value.now in
+  let l3 = ap length known.wr2.ensures.value
+        ∙ length-put24 known.borrow-put-2.new (8 + 6 * known.args.i) known.args.deep known.len.result in
+  (omega only (l1, l2, l3, q.0, q.1, q.3), omega only (q.1, q.3), omega only (known.len-2.ensures.value, q.1, q.3))
+
+-- ---- The goals of `copy_run`
+
+-- What is left of a run is its next cell and the rest, and the rest weighs its slots at least.
+next-cell : (cs : Cells) (k to : ℕ) → k < to → to ≤ length cs
+    → (weight (run cs k to) ≡ 6 + length (key_of_cell cs k) + length (value_of_cell cs k) + weight (run cs (suc k) to))
+      × (6 * (to - suc k) ≤ weight (run cs (suc k) to))
+next-cell cs k to lt le = (ap weight (run-cons cs k to lt le), run-least cs (suc k) to (omega only lt) le)
+
+pub page-copy_run-loop-k-init {𝓁} : page-copy_run-loop-k-init-goal {𝓁}
+page-copy_run-loop-k-init known =
+  let bs = known.args.bytes.old in
+  let q = known.requires in
+  let wf : WellFormed bs = q.0 in
+  let count = known.low-count.ensures.value.0 in
+  let garbage = known.high-garbage.ensures.value in
+  let deep = known.low-deep.ensures.value.0 in
+  let line = known.high-line.ensures.value in
+  let end = known.rd-end.ensures.value.0 in
+  let cs = cells_of known.args.from.now in
+  let own = headed-self bs wf (omega only garbage) (omega only line) in
+  let is : headed bs known.low-count.result known.high-garbage.result known.low-deep.result known.high-line.result known.rd-end.result
+        ≡ headed bs (count_of bs) (garbage_of bs) (deep_of bs) (line_of bs) (end_of bs) =
+        λ d. headed bs (count d) (garbage.0 d) (deep d) (line.0 d) (end d) in
+  (omega, q.2, omega only count, wf.0, omega only (line.0, end, wf.2), omega only (q.5, deep, end),
+   subst⁻¹ (λ x. WellFormed x) is own.0,
+   ap cells_of is ∙ own.1 ∙ sym (app-none (cells_of bs)) ∙ ap (λ l. cells_of bs ++ l) (sym (run-none cs known.args.lo)))
+
+pub page-copy_run-write_cell-requires {𝓁} : page-copy_run-write_cell-requires-goal {𝓁}
+page-copy_run-write_cell-requires known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let cs = cells_of known.args.from.now in
+  let k = known.loop-k.k in
+  let lt : k < known.args.hi = known.loop-k-test.is in
+  let n = next-cell cs k known.args.hi lt (omega only (q.3, count-cells known.args.from.now)) in
+  let line = known.high-line.ensures.value.0 in
+  let lk = ap length known.key_in-key.ensures.value in
+  let lv = ap length known.value_in-value.ensures.value in
+  (I.3, omega only (I.2, I.4, line, q.4, lt), omega only (known.deep.is, known.len.ensures.value),
+   omega only (known.deep.is, known.len.ensures.value, I.5, n.0, n.1, lk, lv, lt))
+
+pub page-copy_run-loop-k-preserved {𝓁} : page-copy_run-loop-k-preserved-goal {𝓁}
+page-copy_run-loop-k-preserved known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let bs = known.args.bytes.old in
+  let b = known.loop-k.bytes in
+  let cs = cells_of known.args.from.now in
+  let lo = known.args.lo in
+  let k = known.loop-k.k in
+  let lt : k < known.args.hi = known.loop-k-test.is in
+  let inside : k < length cs = omega only (q.3, count-cells known.args.from.now, lt) in
+  let n = next-cell cs k known.args.hi lt (omega only (q.3, count-cells known.args.from.now)) in
+  let garbage = known.high-garbage.ensures.value in
+  let line = known.high-line.ensures.value in
+  let key = known.key_in-key.result.now in
+  let value = known.value_in-value.result.now in
+  let lk = ap length known.key_in-key.ensures.value in
+  let lv = ap length known.value_in-value.ensures.value in
+  let next : known.k.result ≡ suc k = known.k.is ∙ omega in
+  let deep : known.deep.result ≡ known.loop-k.deep + length key = known.deep.is ∙ ap (λ x. known.loop-k.deep + x) known.len.ensures.value in
+  let end : known.end.result ≡ known.loop-k.end + length value = known.end.is ∙ ap (λ x. known.loop-k.end + x) known.len-2.ensures.value in
+  let count : known.count.result ≡ suc known.loop-k.count = known.count.is ∙ omega in
+  let done = add-cell b known.loop-k.count known.high-garbage.result known.loop-k.deep known.high-line.result known.loop-k.end key value
+        I.3 garbage.1 line.1 (omega only (I.2, line.0, q.4, lt)) I.4 (omega only (I.5, n.0, n.1, lk, lv, lt)) I.6 in
+  let new : known.borrow-write_cell.new ≡ written b known.loop-k.count (known.loop-k.deep + length key) known.loop-k.end key value =
+        known.write_cell.ensures.value ∙ ap (λ d. written b known.loop-k.count d known.loop-k.end key value) deep in
+  let is : headed known.borrow-write_cell.new known.count.result known.high-garbage.result known.deep.result known.high-line.result known.end.result
+        ≡ headed (written b known.loop-k.count (known.loop-k.deep + length key) known.loop-k.end key value) (suc known.loop-k.count)
+            known.high-garbage.result (known.loop-k.deep + length key) known.high-line.result (known.loop-k.end + length value) =
+        λ d. headed (new d) (count d) known.high-garbage.result (deep d) known.high-line.result (end d) in
+  let c : List ℕ × List ℕ = (key_of_cell cs k, value_of_cell cs k) in
+  (omega only (next, I.0), omega only (next, lt), omega only (next, count, I.2, lt),
+   ap length new ∙ length-written b known.loop-k.count (known.loop-k.deep + length key) known.loop-k.end key value ∙ I.3,
+   omega only (end, I.4),
+   subst⁻¹ (λ m. known.end.result + known.deep.result + weight (run cs m known.args.hi) ≤ 4096 + 6 * (known.args.hi - m)) next
+     (omega only (end, deep, I.5, n.0, lk, lv, lt)),
+   subst⁻¹ (λ x. WellFormed x) is done.0,
+   ap cells_of is ∙ done.1 ∙ (λ d. I.7 d ++ (known.key_in-key.ensures.value d, known.value_in-value.ensures.value d) ∷ [])
+     ∙ app-assoc (cells_of bs) (run cs lo k) (c ∷ []) ∙ ap (λ l. cells_of bs ++ l) (sym (run-snoc cs lo k I.0 inside))
+     ∙ ap (λ m. cells_of bs ++ run cs lo m) (sym next))
+
+pub page-copy_run-returns {𝓁} : page-copy_run-returns-goal {𝓁}
+page-copy_run-returns known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let bs = known.args.bytes.old in
+  let b = known.loop-k.bytes in
+  let cs = cells_of known.args.from.now in
+  let garbage = known.high-garbage.ensures.value in
+  let line = known.high-line.ensures.value in
+  let over : known.loop-k.k ≡ known.args.hi = omega only (I.1, known.loop-k-test.is) in
+  let r = headed-read b known.loop-k.count known.high-garbage.result known.loop-k.deep known.high-line.result known.loop-k.end
+        (omega only I.3) (omega only (I.2, q.4, line)) garbage.1 (omega only (I.4, I.5, q.4, line.0, over, ap (λ m. weight (run cs m known.args.hi)) over, ap weight (run-none cs known.args.hi))) line.1 in
+  subst⁻¹ (λ x. WellFormed x × (cells_of x ≡ cells_of bs ++ run cs known.args.lo known.args.hi)
+             × (garbage_of x ≡ garbage_of bs) × (line_of x ≡ line_of bs)) known.write_head.ensures.value
+    (I.6, I.7 ∙ ap (λ m. cells_of bs ++ run cs known.args.lo m) over, r.1 ∙ garbage.0, r.3 ∙ line.0)
+
+-- ---- The goals of `compact`, `size_in` and `make_room`
+
+pub page-compact-copy_run-requires {𝓁} : page-compact-copy_run-requires-goal {𝓁}
+page-compact-copy_run-requires known =
+  let bs = known.args.bytes.now in
+  let q = known.requires in
+  let out = known.fresh-out.ensures.value in
+  let count = known.low.ensures.value.0 in
+  let cells = count-cells bs in
+  let none = sym (count-cells known.fresh-out.result) ∙ ap length out.1 in
+  let all : weight (run (cells_of bs) 0 known.low.result) ≡ weight (cells_of bs) =
+        ap weight (run-all (cells_of bs) known.low.result (omega only (cells, count))) in
+  (out.0, q.0, omega, omega only count, omega only (none, count, out.3, q.1),
+   omega only (all, count, out.0.5, out.0.2, ap weight out.1, none, out.2, out.3, q.3))
+
+pub page-compact-returns {𝓁} : page-compact-returns-goal {𝓁}
+page-compact-returns known =
+  let bs = known.args.bytes.now in
+  let out = known.fresh-out.ensures.value in
+  let done = known.copy_run.ensures.value in
+  let all = run-all (cells_of bs) known.low.result (omega only (count-cells bs, known.low.ensures.value.0)) in
+  (done.0, done.1 ∙ (λ d. out.1 d ++ all d), done.2 ∙ out.2, done.3 ∙ out.3)
+
+pub page-size_in-returns {𝓁} : page-size_in-returns-goal {𝓁}
+page-size_in-returns known =
+  let bs = known.args.bytes.now in
+  let i = known.args.i in
+  let s = slot_at bs i in
+  let key = ap length (key-cells bs (count_of bs) i known.requires.1) ∙ length-bytes-from bs (PAGE - s.0) s.1 in
+  let value = ap length (value-cells bs (count_of bs) i known.requires.1) ∙ length-bytes-from bs (HDR + s.2) s.3 in
+  omega only (known.high.ensures.value.0, known.high-2.ensures.value.0, key, value)
+
+pub page-make_room-line_for-requires {𝓁} : page-make_room-line_for-requires-goal {𝓁}
+page-make_room-line_for-requires known =
+  let bs = known.args.bytes.old in
+  let q = known.requires in
+  let w : 6 * count_of bs ≤ weight (cells_of bs) = omega only (weight-least (cells_of bs), count-cells bs) in
+  (omega only (known.count.is, q.1), omega only (w, known.used_in.ensures.value.0, known.used.is, known.count.is,
+    known.low.ensures.value.0, known.if-used-gt4096.is, q.2))
+
+pub page-make_room-returns {𝓁} : page-make_room-returns-goal {𝓁}
+page-make_room-returns known = elim known.after-if-count-high.branch [
+    | inl way ↦
+        let bs = known.args.bytes.old in
+        let now = known.args.bytes.new in
+        let near = way.line_for.ensures.value in
+        let e = way.move_line.ensures.value in
+        let same : count_of now ≡ count_of bs = sym (count-cells now) ∙ ap length e.1 ∙ count-cells bs in
+        let w : weight (cells_of now) ≡ weight (cells_of bs) = ap weight e.1 in
+        let used : way.used.result ≡ 8 + weight (cells_of bs) + known.args.more =
+              way.used.is ∙ ap (λ n. n + known.args.more) way.used_in.ensures.value.0 in
+        let count : known.count.result ≡ count_of bs + known.args.cells =
+              known.count.is ∙ ap (λ n. n + known.args.cells) known.low.ensures.value.0 in
+        inl (refl, e.0, e.1, omega only (used, way.if-used-gt4096.is), omega only (count, e.3, near.0),
+          omega only (count, same, w, used, e.2, e.3, e.0.5, e.0.2, near.1, way.if-used-gt4096.is))
+    | inr way ↦
+        let bs = known.args.bytes.old in
+        let q = known.requires in
+        let wf : WellFormed bs = q.0 in
+        let end = way.rd.ensures.value.0 in
+        let deep = way.low-else-count-high.ensures.value.0 in
+        subst⁻¹ (λ x. ((true ≡ true) × WellFormed x × (cells_of x ≡ cells_of bs) × (8 + weight (cells_of bs) + known.args.more ≤ 4096)
+              × (8 + 6 * (count_of bs + known.args.cells) ≤ line_of x)
+              × (end_of x + deep_of x + known.args.more ≤ 4096 + 6 * known.args.cells))
+            ⊎ ((true ≡ false) × (4096 < 8 + weight (cells_of bs) + known.args.more) × (x ≡ bs))) way.end-bytes
+          (inl (refl, wf, refl, omega only (wf.1, wf.2, wf.3, wf.5, end, deep, way.if-rd-low.is, q.2,
+              known.count.is, known.low.ensures.value.0, known.high.ensures.value.0, way.if-count-high.is),
+            omega only (known.count.is, known.low.ensures.value.0, known.high.ensures.value.0, way.if-count-high.is),
+            omega only (end, deep, way.if-rd-low.is, q.2, wf.3)))
+  ]
+
+-- ---- The goals of `Page::insert`, `Page::size` and `Page::append`
+
+pub page-impl-Page-insert-insert_cell-requires {𝓁} : page-impl-Page-insert-insert_cell-requires-goal {𝓁}
+page-impl-Page-insert-insert_cell-requires known =
+  let fb = known.fields_of-self.bytes in
+  let key = known.len-2.ensures.value in
+  let value = known.len-3.ensures.value in
+  elim known.make_room.ensures.value [
+    | inl did ↦
+        let count : count_of known.borrow-make_room.new ≡ count_of fb =
+              sym (count-cells known.borrow-make_room.new) ∙ ap length did.2 ∙ count-cells fb in
+        let within : known.args.i ≤ count_of fb =
+              subst (λ n. known.args.i ≤ n) (ap length known.fields_of-self.is ∙ count-cells fb) known.requires in
+        (did.1, omega only (within, count), omega only (did.4, count), omega only (did.5, key, value))
+    | inr full ↦ absurd (grind (known.if-not-make_room.is, full.0))
+  ]
+
+pub page-impl-Page-size-size_in-requires {𝓁} : page-impl-Page-size-size_in-requires-goal {𝓁}
+page-impl-Page-size-size_in-requires known =
+  let bs = known.fields_of-self.bytes in
+  (known.invariant_of-self.formed, grind (known.requires, known.fields_of-self.is, count-cells bs))
+
+pub page-impl-Page-append-returns-then-from-to {𝓁} : page-impl-Page-append-returns-then-from-to-goal {𝓁}
+page-impl-Page-append-returns-then-from-to known =
+  let was = known.args.self.old in
+  let cs = known.args.other.now in
+  known.end-self ∙ sym (ap (λ l. was ++ l) (ap (λ n. run cs known.args.from n) (sym known.if-from-to.is) ∙ run-none cs known.args.from)
+    ∙ app-none was)
+
+pub page-impl-Page-append-copy_run-requires {𝓁} : page-impl-Page-append-copy_run-requires-goal {𝓁}
+page-impl-Page-append-copy_run-requires known =
+  let fb = known.fields_of-self.bytes in
+  let ob = known.fields_of-other.bytes in
+  let q = known.requires in
+  let from = known.args.from in
+  let to = known.args.to in
+  let weigh = known.weigh.ensures.value in
+  let self : known.args.self.old ≡ cells_of fb = known.fields_of-self.is in
+  let other : known.args.other.now ≡ cells_of ob = known.fields_of-other.is in
+  let more : weight (run (cells_of ob) from to) ≡ known.weigh.result = sym (weigh.0 ∙ ap (λ l. weight (run l from to)) other) in
+  elim known.make_room.ensures.value [
+    | inl did ↦
+        let count : count_of known.borrow-make_room.new ≡ count_of fb =
+              sym (count-cells known.borrow-make_room.new) ∙ ap length did.2 ∙ count-cells fb in
+        (did.1, known.invariant_of-other.formed, q.0, omega only (q.1, ap length other, count-cells ob),
+         omega only (did.4, count), omega only (did.5, more))
+    | inr full ↦ absurd (omega only (full.1, q.2, weigh.0, ap weight self))
+  ]
+
+pub page-impl-Page-weigh-overflow_add-sum {𝓁} : page-impl-Page-weigh-overflow_add-sum-goal {𝓁}
+page-impl-Page-weigh-overflow_add-sum known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let cs = known.args.self.now in
+  let from = known.args.from in
+  let k = known.loop-k.k in
+  let lt : k < length cs = omega only (known.loop-k-test.is, q.1) in
+  let longer = ap weight (run-snoc cs from k I.0 lt) ∙ weight-snoc (run cs from k) (key_of_cell cs k, value_of_cell cs k) in
+  omega only (known.wide_words.address_space, I.2, known.size.ensures.value, longer, q.2,
+    weight-run cs from (suc k) known.args.to (omega only known.loop-k-test.is))
+
+pub page-impl-Page-weigh-loop-k-preserved {𝓁} : page-impl-Page-weigh-loop-k-preserved-goal {𝓁}
+page-impl-Page-weigh-loop-k-preserved known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let cs = known.args.self.now in
+  let from = known.args.from in
+  let k = known.loop-k.k in
+  let lt : k < length cs = omega only (known.loop-k-test.is, q.1) in
+  let next : known.k.result ≡ suc k = known.k.is ∙ omega in
+  let longer = ap weight (run-snoc cs from k I.0 lt) ∙ weight-snoc (run cs from k) (key_of_cell cs k, value_of_cell cs k) in
+  (omega only (next, I.0), omega only (next, known.loop-k-test.is),
+   subst⁻¹ (λ m. known.sum.result ≡ weight (run cs from m)) next (omega only (known.sum.is, I.2, known.size.ensures.value, longer)))
+
+pub page-impl-Page-weigh-returns {𝓁} : page-impl-Page-weigh-returns-goal {𝓁}
+page-impl-Page-weigh-returns known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let cs = known.args.self.now in
+  let from = known.args.from in
+  let to = known.args.to in
+  let over : known.loop-k.k ≡ to = omega only (I.1, known.loop-k-test.is) in
+  let sum : known.loop-k.sum ≡ weight (run cs from to) = I.2 ∙ ap (λ m. weight (run cs from m)) over in
+  (sum, omega only (sum, run-least cs from to q.0 q.1), omega only (sum, q.2))

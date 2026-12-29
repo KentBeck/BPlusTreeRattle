@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], drop, false, length, take, true, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌/◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ⊤
 from Rattle.bplustree.specs.Bytes use bytes_keys, keys, shortest
 from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, find as Kfind, put as Kput, without as Kwithout
-from Rattle.bplustree.specs.Page use HDR, LARGEST, PAGE, key_of_cell, page_fill, weight
+from Rattle.bplustree.specs.Page use HDR, LARGEST, PAGE, key_of_cell, page_fill, run, weight
 
 abbrev Cells : Type 0
 Cells = List (List ℕ × List ℕ)
@@ -51,6 +51,13 @@ Parted cells (Some split) = Below bytes_keys split.0 (keys cells) × AtLeast byt
 -- Cells dealt to two pages: the left one stops growing once it weighs `goal`, and only then does the right one start.
 abbrev pub Dealt : ℕ → Cells → Cells → Type 0
 Dealt goal left right = (weight left < goal + LARGEST) × ((right ≡ []) ⊎ (goal ≤ weight left))
+
+-- Where `deal` cuts the cells from `lo` up to `hi`: those below `k` go left. Either the right page is empty, or none go
+-- left; and either all go left, or the left page then weighs `goal`.
+abbrev pub CutAt : Cells → Cells → Cells → ℕ → ℕ → ℕ → ℕ → Type 0
+CutAt left right cells lo k hi goal =
+  (lo ≤ k) × (k ≤ hi) × (weight left + weight (run cells lo k) < goal + LARGEST) × ((right ≡ []) ⊎ (k ≡ lo))
+    × (((k ≡ hi) × (right ≡ [])) ⊎ (goal ≤ weight left + weight (run cells lo k)))
 
 -- Entry `i` has the key, or no entry does and the key belongs at `i`.
 abbrev pub Sits : List ℕ → Cells → ℕ → Bool → Type 0

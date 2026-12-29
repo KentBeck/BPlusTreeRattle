@@ -10,7 +10,7 @@ from native.List use set, length-set, lengths
 from std.List use map
 from std.Path use ap, sym, subst, ◌∙◌
 from Rattle.bplustree.specs.Page use
-    HDR, PAGE, Same, byte_at, bytes_from, cell_of, copied, high_at, low_at, overwrite, put16, put24, shift, slot_at, slots,
+    HDR, PAGE, Same, count_of, deep_of, end_of, garbage_of, headed, line_of, byte_at, bytes_from, cell_of, copied, high_at, low_at, overwrite, put16, put24, shift, slot_at, slots,
     u16_at, unshift, CellsIn, Slot
 
 -- ---- One byte
@@ -314,3 +314,118 @@ slots-split bs j (suc a) b =
 -- From the first slot on.
 pub slots-parts : (bs : List ℕ) (a b : ℕ) → slots bs 0 (a + b) ≡ slots bs 0 a ++ slots bs a b
 slots-parts bs a b = slots-split bs 0 a b ∙ ap (λ m. slots bs 0 a ++ slots bs m b) {x = 0 + a} {y = a} (omega)
+
+-- ---- The header
+
+pub same-headed : (bs : List ℕ) (count garbage deep line end : ℕ) → Same bs (headed bs count garbage deep line end) 0 HDR
+same-headed bs count garbage deep line end =
+  let b1 = put24 bs 0 count garbage in
+  let b2 = put24 b1 3 deep line in
+  same-trans bs b1 (put16 b2 6 end) 0 HDR (same-put24 bs 0 count garbage 0 HDR (omega) (omega))
+    (same-trans b1 b2 (put16 b2 6 end) 0 HDR (same-put24 b1 3 deep line 0 HDR (omega) (omega))
+      (same-put16 b2 6 end 0 HDR (omega) (omega)))
+
+pub headed-read : (bs : List ℕ) (count garbage deep line end : ℕ) → HDR ≤ length bs → count < 4096 → garbage < 4096
+    → deep < 4096 → line < 4096
+    → (count_of (headed bs count garbage deep line end) ≡ count) × (garbage_of (headed bs count garbage deep line end) ≡ garbage)
+      × (deep_of (headed bs count garbage deep line end) ≡ deep) × (line_of (headed bs count garbage deep line end) ≡ line)
+      × (end_of (headed bs count garbage deep line end) ≡ end)
+headed-read bs count garbage deep line end len c g d l =
+  let b1 = put24 bs 0 count garbage in
+  let b2 = put24 b1 3 deep line in
+  let b3 = put16 b2 6 end in
+  let l1 : length b1 ≡ length bs = length-put24 bs 0 count garbage in
+  let l2 : length b2 ≡ length bs = length-put24 b1 3 deep line ∙ l1 in
+  let f2 : Same b1 b2 3 6 = same-put24 b1 3 deep line 3 6 (omega) (omega) in
+  let f3 : Same b2 b3 6 8 = same-put16 b2 6 end 6 8 (omega) (omega) in
+  let r1 = put24-read bs 0 count garbage (omega only len) c g in
+  let r2 = put24-read b1 3 deep line (omega only (len, l1)) d l in
+  (low-same b2 b3 6 8 0 f3 (inl (omega)) ∙ low-same b1 b2 3 6 0 f2 (inl (omega)) ∙ r1.0,
+   high-same b2 b3 6 8 0 f3 (inl (omega)) ∙ high-same b1 b2 3 6 0 f2 (inl (omega)) ∙ r1.1,
+   low-same b2 b3 6 8 3 f3 (inl (omega)) ∙ r2.0, high-same b2 b3 6 8 3 f3 (inl (omega)) ∙ r2.1,
+   put16-read b2 6 end (omega only (len, l2)))
+
+-- ---- The same write in two lists
+
+place-of : (i j : ℕ) → (i ≡ j) ⊎ ((i < j) ⊎ (j < i))
+place-of i j = omega
+
+-- Lists that agree but in a window still do after the same write anywhere.
+pub same-both : (a b : List ℕ) (i x lo hi : ℕ) → i < length a → Same a b lo hi → Same (set a i x) (set b i x) lo hi
+same-both a b i x lo hi lt s =
+  (length-set b i x ∙ s.0 ∙ sym (length-set a i x),
+   λ j out. elim (place-of i j) [
+     | inl eq ↦ subst (λ n. byte_at (set b i x) n ≡ byte_at (set a i x) n) eq
+         (byte-set-same b i x (omega only (lt, s.0)) ∙ sym (byte-set-same a i x lt))
+     | inr ne ↦
+         let apart : j ≡ i → ⊥ = λ e. elim ne [ | inl y ↦ omega only (y, e) | inr y ↦ omega only (y, e) ] in
+         byte-set-other b i j x apart ∙ s.1 j out ∙ sym (byte-set-other a i j x apart)
+   ])
+
+pub same-both-over : (a b : List ℕ) (at : ℕ) (src : List ℕ) (lo hi : ℕ) → at + length src ≤ length a → Same a b lo hi
+    → Same (overwrite a at src) (overwrite b at src) lo hi
+same-both-over _ _ _ [] _ _ _ s = s
+same-both-over a b at (x ∷ xs) lo hi le s =
+  same-both-over (set a at x) (set b at x) (suc at) xs lo hi (grind only (le, length-set a at x))
+    (same-both a b at x lo hi (grind only le) s)
+
+pub same-both-pair : (a b : List ℕ) (at x y lo hi : ℕ) → at + 3 ≤ length a → Same a b lo hi
+    → Same (put24 a at x y) (put24 b at x y) lo hi
+same-both-pair a b at x y lo hi le s =
+  let m = x / 256 + 16 * (y % 16) in
+  let a1 = set a at (x % 256) in
+  let b1 = set b at (x % 256) in
+  let s1 = same-both a b at (x % 256) lo hi (omega only le) s in
+  let l1 : length a1 ≡ length a = length-set a at (x % 256) in
+  let s2 = same-both a1 b1 (suc at) m lo hi (omega only (le, l1)) s1 in
+  let l2 : length (set a1 (suc at) m) ≡ length a = length-set a1 (suc at) m ∙ l1 in
+  same-both (set a1 (suc at) m) (set b1 (suc at) m) (suc (suc at)) (y / 16) lo hi (omega only (le, l2)) s2
+
+-- A write at the start of the window closes it by one.
+same-close : (a b : List ℕ) (x lo hi : ℕ) → lo < length a → Same a b lo hi → Same (set a lo x) (set b lo x) (suc lo) hi
+same-close a b x lo hi lt s =
+  let r = same-both a b lo x lo hi lt s in
+  (r.0, λ j out. elim (place-of lo j) [
+     | inl eq ↦ subst (λ n. byte_at (set b lo x) n ≡ byte_at (set a lo x) n) eq
+         (byte-set-same b lo x (omega only (lt, s.0)) ∙ sym (byte-set-same a lo x lt))
+     | inr ne ↦ r.1 j (elim out [ | inr y ↦ inr y | inl y ↦ elim ne [ | inl z ↦ inl (omega only (y, z)) | inr z ↦ inl z ] ])
+   ])
+
+close-pair : (a b : List ℕ) (at x y hi : ℕ) → at + 3 ≤ length a → Same a b at hi
+    → Same (put24 a at x y) (put24 b at x y) (suc (suc (suc at))) hi
+close-pair a b at x y hi le s =
+  let m = x / 256 + 16 * (y % 16) in
+  let a1 = set a at (x % 256) in
+  let b1 = set b at (x % 256) in
+  let s1 = same-close a b (x % 256) at hi (omega only le) s in
+  let l1 : length a1 ≡ length a = length-set a at (x % 256) in
+  let s2 = same-close a1 b1 m (suc at) hi (omega only (le, l1)) s1 in
+  let l2 : length (set a1 (suc at) m) ≡ length a = length-set a1 (suc at) m ∙ l1 in
+  same-close (set a1 (suc at) m) (set b1 (suc at) m) (y / 16) (suc (suc at)) hi (omega only (le, l2)) s2
+
+-- Pages that differ only in the header are the same once the same header is written.
+pub headed-eq : (a b : List ℕ) (count garbage deep line end : ℕ) → HDR ≤ length a → Same a b 0 HDR
+    → headed b count garbage deep line end ≡ headed a count garbage deep line end
+headed-eq a b count garbage deep line end len s =
+  let a1 = put24 a 0 count garbage in
+  let b1 = put24 b 0 count garbage in
+  let a2 = put24 a1 3 deep line in
+  let b2 = put24 b1 3 deep line in
+  let s1 : Same a1 b1 3 HDR = close-pair a b 0 count garbage HDR (omega only len) s in
+  let l1 : length a1 ≡ length a = length-put24 a 0 count garbage in
+  let s2 : Same a2 b2 6 HDR = close-pair a1 b1 3 deep line HDR (omega only (len, l1)) s1 in
+  let l2 : length a2 ≡ length a = length-put24 a1 3 deep line ∙ l1 in
+  let a3 = set a2 6 (end % 256) in
+  let b3 = set b2 6 (end % 256) in
+  let s3 : Same a3 b3 7 HDR = same-close a2 b2 (end % 256) 6 HDR (omega only (len, l2)) s2 in
+  let l3 : length a3 ≡ length a = length-set a2 6 (end % 256) ∙ l2 in
+  let s4 : Same (set a3 7 (end / 256)) (set b3 7 (end / 256)) 8 HDR =
+        same-close a3 b3 (end / 256) 7 HDR (omega only (len, l3)) s3 in
+  bytes-equal (set b3 7 (end / 256)) (set a3 7 (end / 256)) s4.0
+    (λ j _. s4.1 j (omega))
+
+-- Moving no slots changes nothing.
+pub shift-none : (bs : List ℕ) (i : ℕ) → HDR + 6 * suc i ≤ length bs → shift bs i 0 ≡ bs
+shift-none bs i le =
+  let s = same-shift bs i 0 (omega only le) in
+  bytes-equal (shift bs i 0) bs s.0 (λ j _. s.1 j (omega))
