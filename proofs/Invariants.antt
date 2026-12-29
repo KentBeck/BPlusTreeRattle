@@ -12,15 +12,17 @@ pub from Rattle.bplustree.crate.invariants.Numbers use
     numbers-Range-is_parametric
 
 from Rattle.bplustree.crate.given use
-    impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-impl-Page-note-given,
-    heads-shared-given, heads-impl-Heads-below-given, page-copy_run-given, page-impl-Page-route-given, page-impl-Page-weigh-given, page-impl-Page-note_from-given, leaf-cut-given
+    impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-note-given,
+    heads-shared-given, heads-impl-Heads-below-given, page-copy_run-given, page-impl-Page-route-given, page-impl-Page-weigh-given, page-impl-Page-append-given, leaf-cut-given
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.bplustree.specs use BelowCap, Capped, Cut, Under, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
 from Rattle.bplustree.specs.Page use HDR, LARGEST, run, headed, weight, WellFormed, cells_of, count_of
 from Rattle.bplustree.specs.Bytes use bytes_keys, common
 from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, AtMost as KAtMost, Above as KAbove, keys_of as Kkeys_of
-from RattleGenerated.Prelude use List, None, drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌*◌, ⊤, true
+from RattleGenerated.Prelude use List, None, drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌*◌, true
 from RattleOwnership.References use RefValue
+from Rattle.bplustree.specs.Heads use Guides, heads_of
+from Rattle.bplustree.specs.Keyed use nat_keys
 
 -- The entries in range are those of the node and the levels' trail, whose keys are all at least `lo`; and each level
 -- and the node is under its cap.
@@ -86,22 +88,26 @@ page-impl-Page-seek = record {
   loop-lo-measure = λ now. now.hi - now.lo;
 }
 
-abbrev pub page-impl-Page-note {𝓁} : page-impl-Page-note-given {𝓁, _}
-page-impl-Page-note = record {
-  loop-k = λ now. now.fields_of-self.bytes ≡ now.fields_of-self-initial.bytes;
+-- The first `k` keys have their heads, with fewer bytes skipped.
+abbrev pub page-note {𝓁} : page-note-given {𝓁, _}
+page-note = record {
+  loop-k = λ now. (now.k ≤ now.count) × (now.heads.old.1 ≡ now.heads-initial.old.1)
+    × (now.heads.old.0 ≡ heads_of now.heads.old.1 (take now.k (Kkeys_of (cells_of now.bytes.now))));
   loop-k-measure = λ now. now.count - now.k;
 }
 
 abbrev pub heads-shared {𝓁} : heads-shared-given {𝓁, _}
 heads-shared = record {
-  loop-p = λ now. ⊤;
+  loop-p = λ now. (now.p ≤ now.most) × (now.p ≤ length now.a.now) × (now.p ≤ length now.b.now)
+    × (take now.p now.a.now ≡ take now.p now.b.now);
   loop-p-measure = λ now. length now.a - now.p;
 }
 
 -- The place is among the `left` heads from `at` on.
 abbrev pub heads-impl-Heads-below {𝓁} : heads-impl-Heads-below-given {𝓁, _}
 heads-impl-Heads-below = record {
-  loop-left = λ now. (1 ≤ now.left) × (now.at + now.left ≤ length now.heads.now);
+  loop-left = λ now. (1 ≤ now.left) × (now.at + now.left ≤ length now.heads.now)
+    × KBelow nat_keys now.h (take now.at now.heads.now) × KAtLeast nat_keys now.h (drop (now.at + now.left) now.heads.now);
   loop-left-measure = λ now. now.left;
 }
 
@@ -132,9 +138,10 @@ page-impl-Page-weigh = record {
   loop-k-measure = λ now. now.to - now.k;
 }
 
-abbrev pub page-impl-Page-note_from {𝓁} : page-impl-Page-note_from-given {𝓁, _}
-page-impl-Page-note_from = record {
-  loop-at = λ now. (now.count ≡ length now.self.old) × (now.self.old ≡ now.self-initial.old);
+-- The first `at` keys have their heads.
+abbrev pub page-impl-Page-append {𝓁} : page-impl-Page-append-given {𝓁, _}
+page-impl-Page-append = record {
+  loop-at = λ now. (now.at ≤ now.count) × Guides now.fields_of-self.heads (take now.at (Kkeys_of (cells_of now.fields_of-self.bytes)));
   loop-at-measure = λ now. now.count - now.at;
 }
 

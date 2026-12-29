@@ -1,0 +1,49 @@
+-- The heads of a page's keys: of each, the number that four of its bytes make, after the bytes that all of them share.
+-- Such numbers order as the keys do, so they say where a key goes, but for the keys whose head is the same as its own.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], drop, length, take, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+from std.List use map
+from Rattle.bplustree.specs.Keyed use nat_keys, Above, AtLeast, Below, Rising as KRising
+
+abbrev Key : Type 0
+Key = List ℕ
+
+-- The first `n` bytes of a string as a number, highest first, with zeros past its end.
+abbrev pub digits : ℕ → Key → ℕ
+digits zero _ = 0
+digits (suc _) [] = 0
+digits (suc n) (x ∷ xs) = x * 256 ^ n + digits n xs
+
+-- The four bytes after the first `skip`.
+abbrev pub head_of : ℕ → Key → ℕ
+head_of skip key = digits 4 (drop skip key)
+
+abbrev pub heads_of : ℕ → List Key → List ℕ
+heads_of skip keys = map (head_of skip) keys
+
+-- Every key starts with the `skip` bytes of `start`.
+abbrev pub Start : ℕ → Key → List Key → Type 0
+Start _ _ [] = ⊤
+Start skip start (key ∷ keys) = (take skip key ≡ start) × Start skip start keys
+
+-- The heads, and how many bytes come before them, are those of the keys, which share those bytes.
+abbrev pub Guides : List ℕ × ℕ → List Key → Type 0
+Guides heads keys =
+  (heads.0 ≡ heads_of heads.1 keys) × ((start : Key) × (length start ≡ heads.1) × Start heads.1 start keys)
+
+abbrev pub Rising : List ℕ → Type 0
+Rising = KRising nat_keys
+
+-- The heads before `i` are below `h`, and those from it on aren't.
+abbrev pub Parts : ℕ → List ℕ → ℕ → Type 0
+Parts h heads i = (i ≤ length heads) × Below nat_keys h (take i heads) × AtLeast nat_keys h (drop i heads)
+
+-- The heads before `lo` are below `h`, and those from `hi` on are above it.
+abbrev pub Around : ℕ → List ℕ → ℕ → ℕ → Type 0
+Around h heads lo hi =
+  (lo ≤ hi) × (hi ≤ length heads) × Below nat_keys h (take lo heads) × Above nat_keys h (drop hi heads)
+
+-- The keys but for key `i`.
+abbrev pub others : ℕ → List Key → List Key
+others i keys = take i keys ++ drop (suc i) keys

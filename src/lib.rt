@@ -1227,8 +1227,8 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_guess_still_finds_the_child() {
-        // A page keeps four bytes of each key to guess by. Here a page's are often all equal, as its first keys share
+    fn equal_heads_still_find_the_child() {
+        // A page keeps four bytes of each key to search by. Here a page's are often all equal, as its first keys share
         // little with the rest.
         let mut map = BPlusTreeMap::new();
         let mut n: usize = 0;

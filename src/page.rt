@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 use core::marker::Model;
-use crate::heads::{Heads, pick};
+use crate::heads::{Heads, share};
 
 pub(crate) const PAGE: usize = 4096;
 pub(crate) const HDR: usize = 8;
@@ -11,9 +11,10 @@ pub(crate) const HDR: usize = 8;
 #[derive(Drop)]
 pub(crate) struct Page {
     bytes: Vec<u8>,
-    /// Where to look first for a key. Contracts say nothing of it.
+    /// A few bytes of each key, for finding one. The model leaves them out.
     heads: Heads,
     ghost formed: { specs.page.WellFormed bytes },
+    ghost guided: { specs.heads.Guides heads (specs.bytes.keys (specs.page.cells_of bytes)) },
 }
 
 impl Model for Page {
@@ -386,6 +387,54 @@ fn make_room(bytes: &mut Vec<u8>, cells: usize, more: usize) -> bool
     true
 }
 
+/// Keeps the head of cell `i`'s key. Of the first `count` cells, it alone has none.
+#[total]
+fn note(bytes: &Vec<u8>, heads: &mut Heads, i: usize, count: usize)
+    requires {
+        specs.page.WellFormed bytes.now × (i < count) × (count ≤ specs.page.count_of bytes.now)
+          × specs.heads.Guides heads.old (specs.heads.others i (take count (specs.bytes.keys (specs.page.cells_of bytes.now))))
+    }
+    ensures { specs.heads.Guides heads.new (take count (specs.bytes.keys (specs.page.cells_of bytes.now))) }
+{
+    if count == 1 {
+        heads.start(key_in(bytes, i));
+        return;
+    }
+    let near = if i == 0 { 1 } else { i - 1 };
+    if heads.insert(i, key_in(bytes, i), key_in(bytes, near)) {
+        return;
+    }
+    let mut k = 0;
+    while k < count {
+        heads.push(key_in(bytes, k));
+        k += 1;
+    }
+}
+
+/// The cells to search for `key`, whose head is that of the cells from `lo` up to `hi`: those, if `key` shares the bytes
+/// before the heads, for which one key is read; and all of them if it doesn't.
+#[total]
+#[inline(always)]
+fn confirm(bytes: &Vec<u8>, heads: &Heads, lo: usize, hi: usize, key: &[u8]) -> (usize, usize)
+    requires {
+        specs.page.WellFormed bytes.now × specs.heads.Guides heads.now (specs.bytes.keys (specs.page.cells_of bytes.now))
+          × specs.bytes.Rising (specs.bytes.keys (specs.page.cells_of bytes.now))
+          × specs.heads.Around (specs.heads.head_of heads.now.1 key.now) heads.now.0 lo hi
+    }
+    ensures { specs.bytes.Around key.now (specs.bytes.keys (specs.page.cells_of bytes.now)) result.0 result.1 }
+{
+    let count = low(bytes, 0);
+    if count == 0 {
+        return (0, 0);
+    }
+    let near = if lo < count { lo } else { count - 1 };
+    let skip = heads.skip();
+    if skip == 0 || share(key_in(bytes, near), key, skip) {
+        return (lo, hi);
+    }
+    (0, count)
+}
+
 impl Page {
     /// A page with no cells.
     #[total]
@@ -414,42 +463,9 @@ impl Page {
             return false;
         }
         insert_cell(&mut self.bytes, i, key, value);
-        self.note(i, self.len());
+        let count = low(&self.bytes, 0);
+        note(&self.bytes, &mut self.heads, i, count);
         true
-    }
-
-    /// Keeps the head of cell `i`'s key. Of the first `count` cells, it alone has none.
-    #[total]
-    fn note(&mut self, i: usize, count: usize)
-        requires { (i < count) × (count ≤ length self.old) }
-        ensures { self.new ≡ self.old }
-    {
-        if count == 1 {
-            self.heads.start(key_in(&self.bytes, i));
-            return;
-        }
-        let near = if i == 0 { 1 } else { i - 1 };
-        if self.heads.insert(i, key_in(&self.bytes, i), key_in(&self.bytes, near)) {
-            return;
-        }
-        let mut k = 0;
-        while k < count {
-            self.heads.push(key_in(&self.bytes, k));
-            k += 1;
-        }
-    }
-
-    /// Keeps the heads of the cells from `old` on, which have none.
-    #[total]
-    fn note_from(&mut self, old: usize)
-        ensures { self.new ≡ self.old }
-    {
-        let count = self.len();
-        let mut at = old;
-        while at < count {
-            self.note(at, at + 1);
-            at += 1;
-        }
     }
 
     /// Takes out cell `i`.
@@ -471,79 +487,77 @@ impl Page {
         compare(self.key(i), key)
     }
 
-    /// Where `key` belongs among the keys, which ascend: at the first guess or next to it, or else by halving.
+    /// The cells to search for `key`: those before are below it, and those after above it. Most often there are none, or
+    /// only its own.
+    #[total]
+    #[inline(always)]
+    fn window(&self, key: &[u8]) -> (usize, usize)
+        requires { specs.bytes.Rising (specs.bytes.keys self.now) }
+        ensures { specs.bytes.Around key.now (specs.bytes.keys self.now) result.0 result.1 }
+    {
+        let (lo, hi) = self.heads.window(key);
+        confirm(&self.bytes, &self.heads, lo, hi, key)
+    }
+
+    /// Where `key` belongs among the keys, which ascend.
     #[total]
     pub(crate) fn lower(&self, key: &[u8]) -> usize
         requires { specs.bytes.Ascending (specs.bytes.keys self.now) }
         ensures { specs.bytes.BelongsAt key.now (specs.bytes.keys self.now) result }
     {
-        let mut lo = 0;
-        let mut hi = self.len();
-        let mut guess = self.heads.first(key);
-        let mut first = true;
+        let (mut lo, mut hi) = self.window(key);
         while lo < hi {
-            let mid = pick(guess, lo, hi);
+            let mid = lo + (hi - lo) / 2;
             if self.cmp_key(mid, key) == Ordering::Less {
                 lo = mid + 1;
-                guess = hi;
             } else {
                 hi = mid;
-                guess = if first && mid > 0 { mid - 1 } else { hi };
             }
-            first = false;
         }
         lo
     }
 
-    /// Where `key` is among the keys, or where it belongs, and whether it is there. As `lower` does, but it stops at `key`.
+    /// Where `key` is among the keys, or where it belongs, and whether it is there.
     #[total]
     pub(crate) fn seek(&self, key: &[u8]) -> (usize, bool)
         requires { specs.bytes.Ascending (specs.bytes.keys self.now) }
         ensures { specs.leaf.Sits key.now self.now result.0 result.1 }
     {
-        let mut lo = 0;
-        let mut hi = self.len();
-        let mut guess = self.heads.first(key);
-        let mut first = true;
+        // Read before `confirm` does: a key that is there needs no other look.
+        let (a, b) = self.heads.window(key);
+        if a < b && self.cmp_key(a, key) == Ordering::Equal {
+            return (a, true);
+        }
+        let (mut lo, mut hi) = confirm(&self.bytes, &self.heads, a, b, key);
         while lo < hi {
-            let mid = pick(guess, lo, hi);
+            let mid = lo + (hi - lo) / 2;
             match self.cmp_key(mid, key) {
                 Ordering::Less => {
                     lo = mid + 1;
-                    guess = hi;
                 }
                 Ordering::Equal => return (mid, true),
                 Ordering::Greater => {
                     hi = mid;
-                    guess = if first && mid > 0 { mid - 1 } else { hi };
                 }
             }
-            first = false;
         }
         (lo, false)
     }
 
-    /// In a branch's page, the child where `key` goes: how many keys are at or below it. By guessing first, as
-    /// `lower` does.
+    /// In a branch's page, the child where `key` goes: how many keys are at or below it.
     #[total]
     pub(crate) fn route(&self, key: &[u8]) -> usize
         requires { specs.bytes.Rising (specs.bytes.keys self.now) }
         ensures { specs.bytes.RoutesTo key.now (specs.bytes.keys self.now) result }
     {
-        let mut lo = 0;
-        let mut hi = self.len();
-        let mut guess = self.heads.last(key);
-        let mut first = true;
+        let (mut lo, mut hi) = self.window(key);
         while lo < hi {
-            let mid = pick(guess, lo, hi);
+            let mid = lo + (hi - lo) / 2;
             if self.cmp_key(mid, key) == Ordering::Greater {
                 hi = mid;
-                guess = hi;
             } else {
                 lo = mid + 1;
-                guess = if first { lo } else { hi };
             }
-            first = false;
         }
         lo
     }
@@ -615,7 +629,12 @@ impl Page {
         let old = self.len();
         make_room(&mut self.bytes, to - from, other.weigh(from, to));
         copy_run(&mut self.bytes, &other.bytes, from, to);
-        self.note_from(old);
+        let count = low(&self.bytes, 0);
+        let mut at = old;
+        while at < count {
+            note(&self.bytes, &mut self.heads, at, at + 1);
+            at += 1;
+        }
     }
 
     /// How many cells the page holds.
@@ -818,76 +837,61 @@ mod tests {
         assert!(page.lower(b"dd") == 2 && page.route(b"dd") == 2);
     }
 
-    /// Whether each key's first and last guesses have its cell between them, and at most `spread` others.
-    fn guesses_are_right(page: &Page, spread: usize) -> bool {
-        let mut i = 0;
-        while i < page.len() {
-            let first = page.heads.first(page.key(i));
-            let last = page.heads.last(page.key(i));
-            if first > i || last < i || last - first > spread {
-                return false;
-            }
-            i += 1;
-        }
-        true
+    /// Puts in a key of eleven bytes that shares its first six with the others.
+    fn add(page: &mut Page, i: usize) {
+        let two = key(i);
+        let long = [b'p', b'r', b'e', b'f', b'i', b'x', two[0], two[1], b'e', b'n', b'd'];
+        let at = place(page, &long);
+        assert!(at <= page.len());
+        assert!(page.insert(at, &long, b"value"));
     }
 
-    // No contract says that the guesses are right, so only these tests notice if they go wrong.
+    // The contracts say that the heads are right however few bytes they skip, but a search is fast only if they skip most
+    // of those that the keys share.
     #[test]
-    fn guesses_stay_right() {
+    fn heads_skip_what_the_keys_share() {
         let mut page = Page::new();
         let mut i = 0;
         while i < 101 {
-            let two = key(i * 37 % 101 * 5);
-            let long = [b'p', b'r', b'e', b'f', b'i', b'x', two[0], two[1], b'e', b'n', b'd'];
-            let at = place(&page, &long);
-            assert!(at <= page.len());
-            assert!(page.insert(at, &long, b"value"));
+            add(&mut page, i * 37 % 101 * 5);
             i += 1;
-            assert!(guesses_are_right(&page, 0));
+            assert!(page.heads.skip() >= 6);
         }
         while page.len() > 40 {
             let at = page.len() % 7;
             assert!(at < page.len());
             page.remove(at);
-            assert!(guesses_are_right(&page, 0));
+            assert!(page.heads.skip() >= 6);
         }
-        // These share less with the others, so that every head changes, and those of the first keys are equal.
+        // Each of these shares less with the others.
         assert!(page.insert(0, b"pea", b"value"));
-        assert!(guesses_are_right(&page, 40));
+        assert!(page.heads.skip() == 1);
         assert!(page.insert(0, b"", b"value"));
-        assert!(guesses_are_right(&page, 40));
-        let end = page.len();
-        assert!(page.insert(end, b"q", b"value"));
-        assert!(guesses_are_right(&page, 40));
-        assert!(page.len() == 43);
+        assert!(page.heads.skip() == 0);
+        assert!(page.len() == 42);
     }
 
     // A page with cells takes runs from others: one whose keys share as much, then one whose keys share less.
     #[test]
-    fn guesses_stay_right_after_appending() {
+    fn appended_cells_come_after_with_heads() {
         let mut page = Page::new();
         let mut more = Page::new();
         let mut i = 0;
         while i < 60 {
-            let two = key(i);
-            let long = [b'p', b'r', b'e', b'f', b'i', b'x', two[0], two[1], b'e', b'n', b'd'];
-            let into = if i < 25 { &mut page } else { &mut more };
-            let end = into.len();
-            assert!(into.insert(end, &long, b"value"));
+            add(if i < 25 { &mut page } else { &mut more }, i);
             i += 1;
         }
         assert!(page.len() == 25 && more.len() == 35 && more.used() < 1000);
         assert!(page.used() < 1000);
         page.append(&more, 3, 30);
         assert!(page.len() == 52 && page.key(25) == more.key(3) && page.key(51) == more.key(29));
-        assert!(guesses_are_right(&page, 0));
+        assert!(page.heads.skip() >= 6);
         let mut last = Page::new();
         assert!(last.insert(0, b"q", b"1"));
         assert!(last.insert(1, b"r", b"2"));
         assert!(last.len() == 2 && last.used() < 100 && page.used() < 2000);
         page.append(&last, 0, 2);
         assert!(page.len() == 54 && page.key(53) == b"r");
-        assert!(guesses_are_right(&page, 60));
+        assert!(page.heads.skip() == 0);
     }
 }

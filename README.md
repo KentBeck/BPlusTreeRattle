@@ -17,7 +17,7 @@ It is ordered as `&[u8]` is. It has `new`, `len`, `is_empty`, `get`, `insert`, `
 
 It is a tree of nodes, each a leaf or a branch. A leaf is one 4 KiB page of bytes that holds its entries in key order, with no pointers in it. Inside a page the values lie side by side, apart from the keys, so a scan that reads only values reads little else. A branch keeps its children in order with a separator between each pair. The separators are in one 4 KiB page of bytes too, each cut to the shortest string that tells its two neighbours apart when it is made, and the children are in a `Vec`. A node whose entries or separators no longer fit its page splits in two: its parent takes the new half, and a root that splits gets a new root above it, so the tree grows to any depth. When a node below the root is left with fewer than 1024 bytes of entries or separators, it merges with a neighbour, splitting the result again if it is too full; a root branch left with one child gives way to it, so the tree shrinks too. A removal can also split a branch, when a merge below it swaps a separator for a longer one.
 
-Beside each page is a row of guesses: four bytes of each of its keys, taken after the bytes that the keys share. A search looks there first, side by side in a line or two of memory, and then checks the guess against the keys in the page. No contract relies on a guess, so a wrong one costs time and never a wrong answer. Keys that don't share a beginning, or that differ later than those four bytes, make the guesses less use.
+Beside each page is a row of heads: four bytes of each of its keys, taken after the bytes that the keys share. A search looks there first, side by side in a line or two of memory. The heads are proved right, so they say where a key goes, but for the keys in the page whose head is the same as its own; one look at a key in the page checks that the searched key shares the skipped bytes too. Keys that don't share a beginning, or that differ later than those four bytes, make the heads less use, never wrong.
 
 A key and its value may take at most 1014 bytes together. `insert` requires this in its contract, so a caller must prove it, and nothing is checked at run time.
 
@@ -44,26 +44,26 @@ A node is one block of memory. A leaf has a row of 64 slots for keys and one of 
 
 ## Speed
 
-Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with random keys and 8-byte values, in nanoseconds (the best of 5 interleaved runs at a million keys and of 25 at 100,000, on a shared machine, so read them as rough):
+Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with random keys and 8-byte values, in nanoseconds (the best of 5 interleaved runs at a million keys and of 20 to 25 at 100,000, on a shared machine, which was busier than usual for the million, so read them as rough):
 
 | 1,000,000 keys | 8-byte keys: this map | `BTreeMap` | 72-byte keys: this map | `BTreeMap` |
 |---|---|---|---|---|
-| insert | 320 | 555 | 717 | 992 |
-| get | 285 | 733 | 520 | 1070 |
-| remove | 335 | 722 | 640 | 925 |
-| range of 100 | 730 | 2613 | 1459 | 2649 |
-| range of 10,000 | 49,223 | 150,708 | 80,351 | 77,089 |
+| insert | 415 | 822 | 780 | 1313 |
+| get | 299 | 832 | 600 | 1181 |
+| remove | 374 | 719 | 667 | 1160 |
+| range of 100 | 881 | 1748 | 1587 | 3454 |
+| range of 10,000 | 55,491 | 87,897 | 102,236 | 109,860 |
 | memory of the whole process | 46 MB | 107 MB | 143 MB | 213 MB |
 
 | 100,000 keys | 8-byte keys: this map | `BTreeMap` | 72-byte keys: this map | `BTreeMap` |
 |---|---|---|---|---|
-| insert | 165 | 286 | 340 | 455 |
-| get | 94 | 235 | 216 | 443 |
-| remove | 131 | 222 | 266 | 379 |
-| range of 100 | 421 | 747 | 789 | 1363 |
-| range of 10,000 | 25,157 | 31,905 | 32,604 | 30,591 |
+| insert | 168 | 293 | 311 | 460 |
+| get | 81 | 227 | 191 | 451 |
+| remove | 134 | 231 | 229 | 398 |
+| range of 100 | 404 | 772 | 793 | 1300 |
+| range of 10,000 | 25,217 | 33,077 | 32,860 | 29,256 |
 
-The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys, where the two are about level. These ranges read only the values; for a caller that reads the keys too the two are also about level there. With long keys that differ at the front, this map's lead at `insert` is small (274 against 313 at 100,000 keys; `remove` is 209 against 282). `BTreeMap`'s ranges over 8-byte keys at a million ran far slower than in an earlier sitting (76,858 for 10,000 then), so don't read much into that gap. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
+The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys, where the two are about level. These ranges read only the values; for a caller that reads the keys too the two are also about level there. With long keys that differ at the front, this map's lead at `insert` is smaller (283 against 339 at 100,000 keys; `remove` is 238 against 299). `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
 With random `u64` keys and `u64` values, in nanoseconds (medians of 14 interleaved runs, 21 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 

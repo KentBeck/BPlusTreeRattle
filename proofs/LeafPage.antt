@@ -11,11 +11,12 @@ from RattleGenerated.Prelude use
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
-from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.bplustree.specs.Bytes use Around, bytes_keys
 from Rattle.bplustree.specs.Keyed use
     Above, AllBelow, Ascending, Below, find, grown, keys_of, put, shrunk, without, StartsAtLeast
 from Rattle.bplustree.specs.Leaf use CutAt, around, both, Dealt, Divides, Halved, Parted, SmallSep
-from Rattle.bplustree.specs.Page use count_of, Fits, HDR, LARGEST, Modest, PAGE, insert_at, key_of_cell, page_fill, remove_at, run, value_of_cell, weight
+from Rattle.bplustree.specs.Page use
+    Fits, HDR, LARGEST, Modest, PAGE, insert_at, key_of_cell, page_fill, remove_at, run, value_of_cell, weight
 from Rattle.bplustree.crate.proofs.BranchK use ascending-below-at
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
 from Rattle.bplustree.crate.proofs.Cells use
@@ -26,7 +27,7 @@ from Rattle.bplustree.crate.proofs.EntriesK use without-absent
 from Rattle.bplustree.crate.proofs.SortedK use ascending-rising, rising-above-drop
 from Rattle.bplustree.crate.proofs.Page use asc-below-take, drop-all, keys-elem, length-keys
 from Rattle.bplustree.crate.proofs.PageAppend use run-split, run-none, run-snoc
-from Rattle.bplustree.crate.proofs.PageInsert use count-cells, insert-end, weight-snoc
+from Rattle.bplustree.crate.proofs.PageInsert use insert-end, weight-snoc
 from Rattle.bplustree.crate.proofs.PageWrite use weight-app
 from Rattle.bplustree.crate.needs use
     leaf-cut-overflow_add-used-goal, leaf-cut-loop-k-preserved-goal, leaf-cut-returns-then-len-ne0-goal,
@@ -34,9 +35,7 @@ from Rattle.bplustree.crate.needs use
     leaf-deal-returns-clause-all-goal, leaf-deal-returns-clause-dealt-goal,
     leaf-impl-Leaf-until-returns-then-eq-clause-belongs-goal, page-impl-Page-seek-loop-lo-init-goal,
     page-impl-Page-seek-loop-lo-preserved-goal, page-impl-Page-seek-returns-in-Equal-goal,
-    page-impl-Page-seek-returns-goal, page-impl-Page-note-key_in-requires-goal,
-    page-impl-Page-note-key_in-2-requires-goal, page-impl-Page-note-key_in-3-requires-goal,
-    page-impl-Page-note-key_in-4-requires-goal, leaf-impl-Leaf-absorb-returns-clause-small-goal,
+    page-impl-Page-seek-returns-goal, leaf-impl-Leaf-absorb-returns-clause-small-goal,
     leaf-place-returns-clause-small-goal, leaf-impl-Leaf-insert-returns-clause-small-goal, leaf-divider-returns-goal,
     leaf-impl-Leaf-remove-returns-then-found-clause-shrinks-goal, leaf-impl-Leaf-remove-returns-clause-shrinks-goal,
     leaf-impl-Leaf-insert-returns-clause-grows-goal, leaf-impl-Leaf-insert-returns-clause-parts-goal,
@@ -70,12 +69,12 @@ leaf-seek-returns known = known.seek.ensures.value
 
 pub page-impl-Page-seek-loop-lo-init {𝓁} : page-impl-Page-seek-loop-lo-init-goal {𝓁}
 page-impl-Page-seek-loop-lo-init known =
-  let cs = known.args.self.now in
-  let len : known.len-hi.result ≡ length cs = grind (known.len-hi.ensures.value) in
-  let none : drop (length cs) (keys_of cs) ≡ [] = drop-all (keys_of cs) (length cs) (grind (length-keys cs)) in
-  (omega, omega only len, tt,
-   subst⁻¹ (λ n. Above bytes_keys known.args.key.now (drop n (keys_of cs))) len
-     (subst⁻¹ (Above bytes_keys known.args.key.now) none tt))
+  let bs = known.fields_of-self.bytes in
+  let is = known.fields_of-self.is in
+  let key = known.args.key.now in
+  let a : Around key (keys_of known.args.self.now) known.confirm-lo.result.0 known.confirm-lo.result.1 =
+        subst⁻¹ (λ cs. Around key (keys_of cs) known.confirm-lo.result.0 known.confirm-lo.result.1) is known.confirm-lo.ensures.value in
+  (a.0, omega only (a.1, length-keys known.args.self.now), a.2, a.3)
 
 pub page-impl-Page-seek-loop-lo-preserved {𝓁} : page-impl-Page-seek-loop-lo-preserved-goal {𝓁}
 page-impl-Page-seek-loop-lo-preserved known =
@@ -83,13 +82,15 @@ page-impl-Page-seek-loop-lo-preserved known =
   let cs = known.args.self.now in
   let ks = keys_of cs in
   let key = known.args.key.now in
-  let mid = known.pick-mid.result in
+  let mid = known.mid.result in
+  let within : (known.loop-lo.lo ≤ mid) × (mid < known.loop-lo.hi) =
+        (omega only (known.mid.is, known.loop-lo-test.is), omega only (known.mid.is, known.loop-lo-test.is)) in
   let x = key_of_cell cs mid in
-  let within = known.pick-mid.ensures.value in
+  let within = within in
   let at : get_elem? ks mid ≡ Some x = keys-elem cs mid (omega only (within.1, I.1)) in
   elim known.match-cmp_key.branch [
     | inl way ↦
-        let lt : bytes_keys.lt x key = grind (way.in-Less.is, known.cmp_key.ensures.value) in
+        let lt : bytes_keys.lt x key = grind (way.in-Less.is, known.cmp_key-2.ensures.value) in
         let next : known.match-cmp_key.lo ≡ suc mid = grind (way.lo-is, way.lo.is) in
         (omega only (next, way.hi-is, within.1), omega only (way.hi-is, I.1),
          subst⁻¹ (λ n. Below bytes_keys key (take n ks)) next (asc-below-take ks mid x key known.requires at lt),
@@ -97,7 +98,7 @@ page-impl-Page-seek-loop-lo-preserved known =
     | inr way ↦
         let lt : bytes_keys.lt key x = elim (bytes_laws.lt-or-le key x) [
           | inl lt ↦ lt
-          | inr le ↦ absurd (grind (way.in-Greater.is, known.cmp_key.ensures.value, le))
+          | inr le ↦ absurd (grind (way.in-Greater.is, known.cmp_key-2.ensures.value, le))
         ] in
         (omega only (way.lo-is, way.hi-is, within.0), omega only (way.hi-is, within.1, I.1),
          subst⁻¹ (λ n. Below bytes_keys key (take n ks)) way.lo-is I.2,
@@ -110,11 +111,13 @@ page-impl-Page-seek-returns-in-Equal known =
   let cs = known.args.self.now in
   let ks = keys_of cs in
   let key = known.args.key.now in
-  let mid = known.pick-mid.result in
+  let mid = known.mid.result in
+  let within : (known.loop-lo.lo ≤ mid) × (mid < known.loop-lo.hi) =
+        (omega only (known.mid.is, known.loop-lo-test.is), omega only (known.mid.is, known.loop-lo-test.is)) in
   let x = key_of_cell cs mid in
-  let inside : mid < length cs = omega only (known.pick-mid.ensures.value.1, known.loop-lo.invariant.1) in
+  let inside : mid < length cs = omega only (within.1, known.loop-lo.invariant.1) in
   let at : get_elem? ks mid ≡ Some x = keys-elem cs mid inside in
-  let same : x ≡ key = text-same x key (grind (known.in-Equal.is, known.cmp_key.ensures.value)) in
+  let same : x ≡ key = text-same x key (grind (known.in-Equal.is, known.cmp_key-2.ensures.value)) in
   (subst (λ k. Below bytes_keys k (take mid ks)) same (ascending-below-at bytes_laws mid x ks known.requires at), inl (refl, inside, same))
 
 pub page-impl-Page-seek-returns {𝓁} : page-impl-Page-seek-returns-goal {𝓁}
@@ -124,33 +127,6 @@ page-impl-Page-seek-returns known =
   let same : known.loop-lo.hi ≡ known.loop-lo.lo = omega only (I.0, known.loop-lo-test.is) in
   (I.2, inr (refl, omega only (I.0, I.1),
     subst (λ n. Above bytes_keys known.args.key.now (drop n ks)) same I.3))
-
-pub page-impl-Page-note-key_in-requires {𝓁} : page-impl-Page-note-key_in-requires-goal {𝓁}
-page-impl-Page-note-key_in-requires known =
-  let bs = known.fields_of-self.bytes in
-  let all : length known.args.self.old ≡ count_of bs = ap length known.fields_of-self.is ∙ count-cells bs in
-  (known.invariant_of-self.formed, omega only (known.requires, all))
-
-pub page-impl-Page-note-key_in-2-requires {𝓁} : page-impl-Page-note-key_in-2-requires-goal {𝓁}
-page-impl-Page-note-key_in-2-requires known =
-  let bs = known.fields_of-self.bytes in
-  let all : length known.args.self.old ≡ count_of bs = ap length known.fields_of-self.is ∙ count-cells bs in
-  (known.invariant_of-self.formed, omega only (known.requires, all))
-
-pub page-impl-Page-note-key_in-3-requires {𝓁} : page-impl-Page-note-key_in-3-requires-goal {𝓁}
-page-impl-Page-note-key_in-3-requires known =
-  let bs = known.fields_of-self.bytes in
-  let all : length known.args.self.old ≡ count_of bs = ap length known.fields_of-self.is ∙ count-cells bs in
-  (known.invariant_of-self.formed, elim known.if-i-eq0.branch [
-    | inl way ↦ omega only (known.requires, all, known.if-count-eq1.is, way.near-is, way.if-i-eq0.is)
-    | inr way ↦ omega only (known.requires, all, way.near-is, way.near.is, way.if-i-eq0.is)
-  ])
-
-pub page-impl-Page-note-key_in-4-requires {𝓁} : page-impl-Page-note-key_in-4-requires-goal {𝓁}
-page-impl-Page-note-key_in-4-requires known =
-  let bs = known.fields_of-self.bytes in
-  let all : length known.args.self.old ≡ count_of bs = ap length known.fields_of-self.is ∙ count-cells bs in
-  (known.invariant_of-self.formed, omega only (known.requires, all, known.loop-k-test.is))
 
 pub leaf-impl-Leaf-until-returns-then-eq-clause-belongs {𝓁} : leaf-impl-Leaf-until-returns-then-eq-clause-belongs-goal {𝓁}
 leaf-impl-Leaf-until-returns-then-eq-clause-belongs known =

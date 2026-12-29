@@ -4,15 +4,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod PageRead ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc
-from RattleGenerated.Prelude use List, Some, [], drop, length, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, inl, inr
+from RattleGenerated.Prelude use List, Some, [], drop, length, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, inl, inr
 from native.List use get_elem?
 from std.Path use ap, subst, subst⁻¹, ◌∙◌
 from Rattle.bplustree.specs.Bytes use bytes_keys
-from Rattle.bplustree.specs.Keyed use Above, AtMost, StartsAbove, keys_of
+from Rattle.bplustree.specs.Keyed use Above, AtMost, Below, StartsAbove, keys_of
 from Rattle.bplustree.specs.Page use HDR, PAGE, WellFormed, count_of, key_at, key_of_cell, slot_at, value_at
 from Rattle.bplustree.crate.proofs.SortedK use rising-above-drop, rising-atmost-take
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
-from Rattle.bplustree.crate.proofs.Page use drop-all, key-cells, keys-elem, length-keys, slot-ok
+from Rattle.bplustree.crate.proofs.Page use key-cells, keys-elem, length-keys, slot-ok
 from Rattle.bplustree.crate.proofs.PageInsert use between-bytes, count-cells, value-cells
 from Rattle.bplustree.crate.needs use
     page-impl-Page-route-loop-lo-init-goal,
@@ -32,24 +32,29 @@ pub starts-above : {k : Key} {ks : List Key} → Above bytes_keys k ks → Start
 starts-above {ks = []} _ = tt
 starts-above {ks = _ ∷ _} all = all.0
 
+below-atmost : (k : Key) (ks : List Key) → Below bytes_keys k ks → AtMost bytes_keys k ks
+below-atmost _ [] _ = tt
+below-atmost k (j ∷ ks) below = (bytes_laws.lt-le j k below.0, below-atmost k ks below.1)
+
 -- ---- The goals of `Page::route`
 
 pub page-impl-Page-route-loop-lo-init {𝓁} : page-impl-Page-route-loop-lo-init-goal {𝓁}
 page-impl-Page-route-loop-lo-init known =
-  let cs = known.args.self.now in
-  let none : drop (length cs) (keys_of cs) ≡ [] = drop-all (keys_of cs) (length cs) (grind (length-keys cs)) in
-  (omega, grind (known.len-hi.ensures.value), tt,
-   subst⁻¹ (λ n. Above bytes_keys known.args.key.now (drop n (keys_of cs))) (grind (known.len-hi.ensures.value))
-     (subst⁻¹ (Above bytes_keys known.args.key.now) none tt))
+  let a = known.window-lo.ensures.value in
+  let ks = keys_of known.args.self.now in
+  (a.0, omega only (a.1, length-keys known.args.self.now),
+   below-atmost known.args.key.now (take known.window-lo.result.0 ks) a.2, a.3)
 
 pub page-impl-Page-route-loop-lo-preserved {𝓁} : page-impl-Page-route-loop-lo-preserved-goal {𝓁}
 page-impl-Page-route-loop-lo-preserved known =
   let I = known.loop-lo.invariant in
   let cs = known.args.self.now in
   let key = known.args.key.now in
-  let mid = known.pick-mid.result in
+  let mid = known.mid.result in
+  let within : (known.loop-lo.lo ≤ mid) × (mid < known.loop-lo.hi) =
+        (omega only (known.mid.is, known.loop-lo-test.is), omega only (known.mid.is, known.loop-lo-test.is)) in
   let x = key_of_cell cs mid in
-  let inside : mid < length cs = omega only (known.pick-mid.ensures.value.1, I.1) in
+  let inside : mid < length cs = omega only (within.1, I.1) in
   let at : get_elem? (keys_of cs) mid ≡ Some x = keys-elem cs mid inside in
   elim known.if-eq.branch [
     | inl way ↦
@@ -57,14 +62,14 @@ page-impl-Page-route-loop-lo-preserved known =
           | inl lt ↦ lt
           | inr le ↦ absurd (grind (way.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value, le))
         ] in
-        (grind (way.lo-is, way.hi-is, known.pick-mid.ensures.value, known.loop-lo-test.is),
-         grind (way.hi-is, known.pick-mid.ensures.value, known.loop-lo-test.is, I.1),
+        (grind (way.lo-is, way.hi-is, within, known.loop-lo-test.is),
+         grind (way.hi-is, within, known.loop-lo-test.is, I.1),
          subst⁻¹ (λ n. AtMost bytes_keys key (take n (keys_of cs))) way.lo-is I.2,
          subst⁻¹ (λ n. Above bytes_keys key (drop n (keys_of cs))) way.hi-is
            (rising-above-drop bytes_laws (keys_of cs) mid x key known.requires at lt))
     | inr way ↦
         let le : bytes_keys.le x key = grind (way.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value) in
-        (grind (way.lo-is, way.hi-is, way.lo.is, known.pick-mid.ensures.value, known.loop-lo-test.is),
+        (grind (way.lo-is, way.hi-is, way.lo.is, within, known.loop-lo-test.is),
          grind (way.hi-is, I.1),
          let next : known.if-eq.lo ≡ suc mid = grind (way.lo-is, way.lo.is) in
          subst⁻¹ (λ n. AtMost bytes_keys key (take n (keys_of cs))) next

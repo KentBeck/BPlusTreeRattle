@@ -1,6 +1,8 @@
-//! Guesses at where a key is among a page's keys: a few bytes of each key, in order and side by side, so that a search
-//! reads a line or two of memory and not a cell a step. No contract says that a guess is right. A search checks it
-//! against the keys themselves, so a wrong guess costs time and nothing else.
+//! Four bytes of each of a page's keys, in order and side by side, so that a search reads a line or two of memory and not
+//! a cell a step. The keys share the bytes before those four. If a key that is searched for shares them too, the heads
+//! say where it goes, but for the keys whose head is the same as its own. See `specs/Heads.antt`.
+
+use core::marker::Model;
 
 /// Four bytes of each key, as a number that orders as they do: those after the first `skip`, which the keys share.
 #[derive(Drop)]
@@ -9,37 +11,61 @@ pub(crate) struct Heads {
     skip: usize,
 }
 
+/// Contracts see the heads and how many bytes come before them.
+impl Model for Heads {
+    ghost Value = { List ℕ × ℕ };
+    ghost Heads = { λ heads skip. (heads, skip) };
+}
+
 /// The four bytes of `key` from `skip` on, highest first, with zeros past its end.
 #[total]
 #[inline(always)]
-fn head(key: &[u8], skip: usize) -> u32 {
-    if skip < key.len() && 4 <= key.len() - skip {
-        let four = &key[skip..skip + 4];
-        return (four[0] as u32) << 24 | (four[1] as u32) << 16 | (four[2] as u32) << 8 | four[3] as u32;
-    }
-    let mut head: u32 = 0;
+fn head(key: &[u8], skip: usize) -> u32
+    ensures { result ≡ specs.heads.head_of skip key.now }
+{
     if skip < key.len() {
-        head = (key[skip] as u32) << 24;
-        if 1 < key.len() - skip {
-            head = head | (key[skip + 1] as u32) << 16;
-            if 2 < key.len() - skip {
-                head = head | (key[skip + 2] as u32) << 8;
-            }
+        let left = key.len() - skip;
+        if 4 <= left {
+            return (key[skip] as u32) * 16777216 + (key[skip + 1] as u32) * 65536 + (key[skip + 2] as u32) * 256
+                + key[skip + 3] as u32;
         }
+        let first = (key[skip] as u32) * 16777216;
+        if left == 1 {
+            return first;
+        }
+        let two = first + (key[skip + 1] as u32) * 65536;
+        if left == 2 {
+            return two;
+        }
+        return two + (key[skip + 2] as u32) * 256;
     }
-    head
+    0
 }
 
 impl Heads {
     #[total]
-    pub(crate) fn new() -> Heads {
+    pub(crate) fn new() -> Heads
+        ensures { result ≡ ([], 0) }
+    {
         Heads { heads: Vec::new(), skip: 0 }
     }
 
-    /// How many heads are below `h`, if they ascend. No branch depends on `h`.
+    /// How many bytes come before the heads.
     #[total]
     #[inline(always)]
-    fn below(&self, h: u32) -> usize {
+    pub(crate) fn skip(&self) -> usize
+        ensures { result ≡ self.now.1 }
+    {
+        self.skip
+    }
+
+    /// How many heads are below `h`. No branch depends on `h`.
+    #[total]
+    #[inline(always)]
+    fn below(&self, h: u32) -> usize
+        requires { specs.heads.Rising self.now.0 }
+        ensures { specs.heads.Parts h self.now.0 result }
+    {
         let heads = self.heads.as_slice();
         let mut left = heads.len();
         if left == 0 {
@@ -54,25 +80,32 @@ impl Heads {
         if heads[at] < h { at + 1 } else { at }
     }
 
-    /// Where the first key that isn't below `key` may be.
+    /// Where the heads that are the same as `key`'s start and end.
     #[total]
     #[inline(always)]
-    pub(crate) fn first(&self, key: &[u8]) -> usize {
-        self.below(head(key, self.skip))
-    }
-
-    /// Where the last key that is at most `key` may be.
-    #[total]
-    #[inline(always)]
-    pub(crate) fn last(&self, key: &[u8]) -> usize {
+    pub(crate) fn window(&self, key: &[u8]) -> (usize, usize)
+        requires { specs.heads.Rising self.now.0 }
+        ensures { specs.heads.Around (specs.heads.head_of self.now.1 key.now) self.now.0 result.0 result.1 }
+    {
         let h = head(key, self.skip);
-        let count = if h == u32::MAX { self.heads.len() } else { self.below(h + 1) };
-        if count == 0 { 0 } else { count - 1 }
+        let lo = self.below(h);
+        if lo == self.heads.len() || self.heads[lo] != h {
+            return (lo, lo);
+        }
+        if lo + 1 == self.heads.len() || self.heads[lo + 1] != h {
+            return (lo, lo + 1);
+        }
+        if h == u32::MAX {
+            return (lo, self.heads.len());
+        }
+        (lo, self.below(h + 1))
     }
 
     /// Forgets the heads, to start again with `key`'s alone.
     #[total]
-    pub(crate) fn start(&mut self, key: &[u8]) {
+    pub(crate) fn start(&mut self, key: &[u8])
+        ensures { specs.heads.Guides self.new (key.now ∷ []) }
+    {
         self.heads.clear();
         self.skip = if key.len() > 4 { key.len() - 4 } else { 0 };
         self.push(key);
@@ -80,51 +113,66 @@ impl Heads {
 
     /// Puts `key`'s head after the others.
     #[total]
-    pub(crate) fn push(&mut self, key: &[u8]) {
+    pub(crate) fn push(&mut self, key: &[u8])
+        ensures { self.new ≡ (self.old.0 ++ specs.heads.head_of self.old.1 key.now ∷ [], self.old.1) }
+    {
         let h = head(key, self.skip);
         self.heads.push(h);
     }
 
-    /// Puts `key`'s head at `i`, next to that of `near`. False if `key` doesn't share the bytes that the others share:
-    /// then there are no heads any more, and fewer bytes to skip, and the caller pushes every key's.
+    /// Puts `key`'s head at `i`. `near` is one of the other keys. False if `key` doesn't share the bytes that the others
+    /// share: then there are no heads any more, and fewer bytes to skip, and the caller pushes every key's.
     #[total]
-    pub(crate) fn insert(&mut self, i: usize, key: &[u8], near: &[u8]) -> bool {
-        if self.skip <= key.len() && self.skip <= near.len() && &key[..self.skip] == &near[..self.skip] {
-            if i <= self.heads.len() {
-                let h = head(key, self.skip);
-                self.heads.insert(i, h);
-            }
+    pub(crate) fn insert(&mut self, i: usize, key: &[u8], near: &[u8]) -> bool
+        requires { i ≤ length self.old.0 }
+        ensures {
+            ((result ≡ true) × (take self.old.1 key.now ≡ take self.old.1 near.now)
+               × (self.new ≡ (take i self.old.0 ++ specs.heads.head_of self.old.1 key.now ∷ drop i self.old.0, self.old.1)))
+              ⊎ ((result ≡ false) × (self.new.0 ≡ []) × (self.new.1 ≤ self.old.1) × (self.new.1 ≤ length key.now)
+                   × (take self.new.1 key.now ≡ take self.new.1 near.now))
+        }
+    {
+        if share(key, near, self.skip) {
+            let h = head(key, self.skip);
+            self.heads.insert(i, h);
             return true;
         }
         self.heads.clear();
-        self.skip = shared(key, near);
+        self.skip = shared(key, near, self.skip);
         false
     }
 
     #[total]
-    pub(crate) fn remove(&mut self, i: usize) {
-        if i < self.heads.len() {
-            self.heads.remove(i);
-        }
+    pub(crate) fn remove(&mut self, i: usize)
+        requires { i < length self.old.0 }
+        ensures { self.new ≡ (take i self.old.0 ++ drop (i + 1) self.old.0, self.old.1) }
+    {
+        self.heads.remove(i);
     }
 }
 
-/// How many bytes two strings share at the start.
+/// How many bytes two strings share at the start, of the first `most`.
 #[total]
-fn shared(a: &[u8], b: &[u8]) -> usize {
+fn shared(a: &[u8], b: &[u8], most: usize) -> usize
+    ensures {
+        (result ≤ most) × (result ≤ length a.now) × (result ≤ length b.now) × (take result a.now ≡ take result b.now)
+    }
+{
     let mut p = 0;
-    while p < a.len() && p < b.len() && a[p] == b[p] {
+    while p < most && p < a.len() && p < b.len() && a[p] == b[p] {
         p += 1;
     }
     p
 }
 
-/// The cell to look at next: `guess`, if it is one of those left, and otherwise the middle one.
+/// Whether two strings share their first `most` bytes.
 #[total]
 #[inline(always)]
-pub(crate) fn pick(guess: usize, lo: usize, hi: usize) -> usize
-    requires { lo < hi }
-    ensures { (lo ≤ result) × (result < hi) }
+pub(crate) fn share(a: &[u8], b: &[u8], most: usize) -> bool
+    ensures { (result ≡ true) → take most a.now ≡ take most b.now }
 {
-    if lo <= guess && guess < hi { guess } else { lo + (hi - lo) / 2 }
+    if most > a.len() || most > b.len() {
+        return false;
+    }
+    &a[..most] == &b[..most]
 }

@@ -386,11 +386,11 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_guess_still_finds_the_place() {
+    fn equal_heads_still_find_the_place() {
         let mut leaf = Leaf::new();
         let mut i = 0;
-        // The page keeps four bytes of each key to guess by. Here they are equal in half the keys, so that most guesses are
-        // wrong.
+        // The page keeps four bytes of each key to search by. Here they are equal in half the keys, so that most windows
+        // hold more than the key's own cell.
         while i < 100 {
             let two = key(i * 2);
             let k = [b'a' + (i / 50) as u8, 0, 0, 0, 0, two[0], two[1]];

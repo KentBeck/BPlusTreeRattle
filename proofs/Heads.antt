@@ -1,0 +1,213 @@
+-- Heads order as the keys do, if the keys share the bytes before them. So a key's head says which keys are below it and
+-- which are above, but for those with the same head.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, Some, [], drop, inl, inr, length, refl, take, ℕ, ⊤, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Traits.Cmp use Equal, IsAtMost, nat_cmp, text_cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, equals_itself, nat_total
+from Rattle.bplustree.specs.Bytes use bytes_keys, Around as KeysAround
+from Rattle.bplustree.specs.Heads use Around, Guides, Rising, Start, digits, head_of, heads_of, others
+from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, nat_keys, Rising as KRising
+from Rattle.bplustree.crate.proofs.Bytes use bytes_laws, nil-atmost
+from Rattle.bplustree.crate.proofs.Order use lt-nat
+
+abbrev Key : Type 0
+Key = List ℕ
+
+-- Every item is below 256.
+abbrev pub AreBytes : Key → Type 0
+AreBytes xs = (i v : ℕ) → get_elem? xs i ≡ Some v → v < 256
+
+pub rest-bytes : (x : ℕ) (xs : Key) → AreBytes (x ∷ xs) → AreBytes xs
+rest-bytes _ _ b = λ i v e. b (suc i) v e
+
+drop-bytes : (n : ℕ) (xs : Key) → AreBytes xs → AreBytes (drop n xs)
+drop-bytes zero _ b = b
+drop-bytes (suc _) [] b = b
+drop-bytes (suc n) (x ∷ xs) b = drop-bytes n xs (rest-bytes x xs b)
+
+-- ---- Order
+
+times-more : (a b m : ℕ) → a < b → a * m + m ≤ b * m
+times-more a zero _ lt = absurd (omega only lt)
+times-more zero (suc b) m _ = grind
+times-more (suc a) (suc b) m lt = grind (times-more a b m (omega only lt))
+
+digits-bound : (n : ℕ) (xs : Key) → AreBytes xs → digits n xs < 256 ^ n
+digits-bound zero _ _ = omega
+digits-bound (suc n) [] _ = grind (digits-bound n [] (λ i v e. absurd (grind only e)))
+digits-bound (suc n) (x ∷ xs) b =
+  let m = times-more x 256 (256 ^ n) (b 0 x refl) in
+  grind (m, digits-bound n xs (rest-bytes x xs b))
+
+digits-order : (n : ℕ) (a b : Key) → AreBytes a → AreBytes b → IsAtMost text_cmp a b → digits n a ≤ digits n b
+digits-order zero _ _ _ _ _ = omega
+digits-order (suc _) [] _ _ _ _ = omega
+digits-order (suc _) (_ ∷ _) [] _ _ le = absurd (le refl)
+digits-order (suc n) (x ∷ xs) (y ∷ ys) ab bb le =
+  by_ordering (nat_cmp x y)
+    (λ e. omega only (times-more x y (256 ^ n) (lt-nat x y e), digits-bound n xs (rest-bytes x xs ab)))
+    (λ e. let same : x ≡ y = grind (e) in
+          let rec = digits-order n xs ys (rest-bytes x xs ab) (rest-bytes y ys bb) (λ g. le (grind only (g, e))) in
+          subst⁻¹ (λ z. z * 256 ^ n + digits n xs ≤ y * 256 ^ n + digits n ys) same (omega only rec))
+    (λ e. absurd (le (grind only (e))))
+
+-- What two strings share at the start doesn't change how they compare.
+drop-order : (n : ℕ) (a b : Key) → take n a ≡ take n b → IsAtMost text_cmp a b → IsAtMost text_cmp (drop n a) (drop n b)
+drop-order zero _ _ _ le = le
+drop-order (suc _) [] b _ _ = nil-atmost (drop (suc _) b)
+drop-order (suc _) (_ ∷ _) [] _ le = absurd (le refl)
+drop-order (suc n) (x ∷ xs) (y ∷ ys) same le =
+  let e : x ≡ y = grind only same in
+  let rest : take n xs ≡ take n ys = grind only same in
+  let eq : nat_cmp x y ≡ Equal = grind (e, equals_itself nat_total y) in
+  drop-order n xs ys rest (λ g. le (grind only (g, eq)))
+
+pub head-order : (skip : ℕ) (a b : Key) → AreBytes a → AreBytes b → take skip a ≡ take skip b → bytes_keys.le a b
+    → head_of skip a ≤ head_of skip b
+head-order skip a b ab bb same le =
+  digits-order 4 (drop skip a) (drop skip b) (drop-bytes skip a ab) (drop-bytes skip b bb) (drop-order skip a b same le)
+
+-- A smaller head is a smaller key's.
+pub head-below : (skip : ℕ) (a b : Key) → AreBytes a → AreBytes b → take skip a ≡ take skip b
+    → head_of skip a < head_of skip b → bytes_keys.lt a b
+head-below skip a b ab bb same lt = elim (bytes_laws.lt-or-le a b) [
+    | inl below ↦ below
+    | inr le ↦ absurd (omega only (lt, head-order skip b a bb ab (sym same) le))
+  ]
+
+-- ---- A page's keys
+
+abbrev pub AllBytes : List Key → Type 0
+AllBytes [] = ⊤
+AllBytes (k ∷ ks) = AreBytes k × AllBytes ks
+
+pub start-at : (skip : ℕ) (start : Key) (ks : List Key) (i : ℕ) (k : Key) → Start skip start ks → get_elem? ks i ≡ Some k
+    → take skip k ≡ start
+start-at _ _ [] _ _ _ e = absurd (grind only e)
+start-at skip start (j ∷ _) zero k s e = let same : j ≡ k = grind only e in subst (λ x. take skip x ≡ start) same s.0
+start-at skip start (_ ∷ ks) (suc i) k s e = start-at skip start ks i k s.1 e
+
+below-heads : (skip : ℕ) (start key : Key) (ks : List Key) (n : ℕ) → AllBytes ks → AreBytes key → Start skip start ks
+    → take skip key ≡ start → Below nat_keys (head_of skip key) (take n (heads_of skip ks)) → Below bytes_keys key (take n ks)
+below-heads _ _ _ _ zero _ _ _ _ _ = tt
+below-heads _ _ _ [] (suc _) _ _ _ _ _ = tt
+below-heads skip start key (k ∷ ks) (suc n) bs b s same below =
+  (head-below skip k key bs.0 b (s.0 ∙ sym same) below.0, below-heads skip start key ks n bs.1 b s.1 same below.1)
+
+above-heads : (skip : ℕ) (start key : Key) (ks : List Key) (n : ℕ) → AllBytes ks → AreBytes key → Start skip start ks
+    → take skip key ≡ start → Above nat_keys (head_of skip key) (drop n (heads_of skip ks)) → Above bytes_keys key (drop n ks)
+above-heads _ _ _ [] zero _ _ _ _ _ = tt
+above-heads _ _ _ [] (suc _) _ _ _ _ _ = tt
+above-heads skip start key (k ∷ ks) zero bs b s same above =
+  (head-below skip key k b bs.0 (same ∙ sym s.0) above.0, above-heads skip start key ks zero bs.1 b s.1 same above.1)
+above-heads skip start key (_ ∷ ks) (suc n) bs b s same above = above-heads skip start key ks n bs.1 b s.1 same above
+
+length-heads : (skip : ℕ) (ks : List Key) → length (heads_of skip ks) ≡ length ks
+length-heads _ [] = refl
+length-heads skip (_ ∷ ks) = ap suc (length-heads skip ks)
+
+pub guides-length : (heads : List ℕ × ℕ) (ks : List Key) → Guides heads ks → length heads.0 ≡ length ks
+guides-length heads ks g = ap length g.0 ∙ length-heads heads.1 ks
+
+-- The heads around a key's are those of the keys around it, if it shares what they do.
+pub around-keys : (heads : List ℕ × ℕ) (key near : Key) (ks : List Key) (at lo hi : ℕ) → Guides heads ks → AllBytes ks
+    → AreBytes key → get_elem? ks at ≡ Some near → take heads.1 near ≡ take heads.1 key
+    → Around (head_of heads.1 key) heads.0 lo hi → KeysAround key ks lo hi
+around-keys heads key near ks at lo hi g bs b there same a =
+  let start = g.1.0 in
+  let mine : take heads.1 key ≡ start = sym same ∙ start-at heads.1 start ks at near g.1.2 there in
+  let h = head_of heads.1 key in
+  (a.0, omega only (a.1, guides-length heads ks g),
+   below-heads heads.1 start key ks lo bs b g.1.2 mine (subst (λ l. Below nat_keys h (take lo l)) g.0 a.2),
+   above-heads heads.1 start key ks hi bs b g.1.2 mine (subst (λ l. Above nat_keys h (drop hi l)) g.0 a.3))
+
+atleast-heads : (skip : ℕ) (start k : Key) (ks : List Key) → AllBytes ks → AreBytes k → Start skip start ks
+    → take skip k ≡ start → AtLeast bytes_keys k ks → AtLeast nat_keys (head_of skip k) (heads_of skip ks)
+atleast-heads _ _ _ [] _ _ _ _ _ = tt
+atleast-heads skip start k (j ∷ ks) bs b s same le =
+  (head-order skip k j b bs.0 (same ∙ sym s.0) le.0,
+   atleast-heads skip start k ks bs.1 b s.1 same le.1)
+
+rising-heads : (skip : ℕ) (start : Key) (ks : List Key) → AllBytes ks → Start skip start ks → KRising bytes_keys ks
+    → Rising (heads_of skip ks)
+rising-heads _ _ [] _ _ _ = tt
+rising-heads skip start (k ∷ ks) bs s up =
+  (atleast-heads skip start k ks bs.1 bs.0 s.1 s.0 up.0, rising-heads skip start ks bs.1 s.1 up.1)
+
+pub guides-rising : (heads : List ℕ × ℕ) (ks : List Key) → Guides heads ks → AllBytes ks → KRising bytes_keys ks
+    → Rising heads.0
+guides-rising heads ks g bs up = subst⁻¹ Rising g.0 (rising-heads heads.1 g.1.0 ks bs g.1.2 up)
+
+-- ---- Keeping the heads
+
+map-insert : (skip : ℕ) (ks : List Key) (i : ℕ) (k : Key) → i < length ks → get_elem? ks i ≡ Some k
+    → heads_of skip ks ≡ take i (heads_of skip (others i ks)) ++ head_of skip k ∷ drop i (heads_of skip (others i ks))
+map-insert _ [] _ _ lt _ = absurd (omega only lt)
+map-insert skip (j ∷ ks) zero k _ e =
+  let same : j ≡ k = grind only e in
+  ap (λ x. head_of skip x ∷ heads_of skip ks) same
+map-insert skip (j ∷ ks) (suc i) k lt e = ap (λ l. head_of skip j ∷ l) (map-insert skip ks i k (omega only lt) e)
+
+start-insert : (skip : ℕ) (start : Key) (ks : List Key) (i : ℕ) (k : Key) → get_elem? ks i ≡ Some k → take skip k ≡ start
+    → Start skip start (others i ks) → Start skip start ks
+start-insert _ _ [] _ _ _ _ _ = tt
+start-insert skip start (j ∷ _) zero k e same s = let jk : j ≡ k = grind only e in (subst⁻¹ (λ x. take skip x ≡ start) jk same, s)
+start-insert skip start (_ ∷ ks) (suc i) k e same s = (s.0, start-insert skip start ks i k e same s.1)
+
+-- One more head, for a key that shares what the others do.
+pub guides-insert : (heads : List ℕ × ℕ) (ks : List Key) (i at : ℕ) (k near : Key) → Guides heads (others i ks)
+    → i < length ks → get_elem? ks i ≡ Some k → get_elem? (others i ks) at ≡ Some near → take heads.1 k ≡ take heads.1 near
+    → Guides (take i heads.0 ++ head_of heads.1 k ∷ drop i heads.0, heads.1) ks
+guides-insert heads ks i at k near g lt e there same =
+  let mine = same ∙ start-at heads.1 g.1.0 (others i ks) at near g.1.2 there in
+  ((λ d. take i (g.0 d) ++ head_of heads.1 k ∷ drop i (g.0 d)) ∙ sym (map-insert heads.1 ks i k lt e),
+   (g.1.0, g.1.1, start-insert heads.1 g.1.0 ks i k e mine g.1.2))
+
+take-take : (m n : ℕ) (xs : Key) → m ≤ n → take m (take n xs) ≡ take m xs
+take-take zero _ _ _ = refl
+take-take (suc _) zero _ le = absurd (omega only le)
+take-take (suc _) (suc _) [] _ = refl
+take-take (suc m) (suc n) (x ∷ xs) le = ap (λ l. x ∷ l) (take-take m n xs (omega only le))
+
+length-less : (m : ℕ) (xs : Key) → m ≤ length xs → length (take m xs) ≡ m
+length-less zero _ _ = refl
+length-less (suc _) [] le = absurd (omega only le)
+length-less (suc m) (_ ∷ xs) le = ap suc (length-less m xs (omega only le))
+
+start-less : (skip less : ℕ) (start : Key) (ks : List Key) → less ≤ skip → Start skip start ks → Start less (take less start) ks
+start-less _ _ _ [] _ _ = tt
+start-less skip less start (k ∷ ks) le s =
+  (sym (take-take less skip k le) ∙ ap (take less) s.0, start-less skip less start ks le s.1)
+
+-- With fewer bytes skipped, a key that shares those with one of the others shares them with all.
+pub start-fewer : (heads : List ℕ × ℕ) (ks : List Key) (i at less : ℕ) (k near : Key) → Guides heads (others i ks)
+    → get_elem? ks i ≡ Some k → get_elem? (others i ks) at ≡ Some near → less ≤ heads.1 → take less k ≡ take less near
+    → (start : Key) × (length start ≡ less) × Start less start ks
+start-fewer heads ks i at less k near g e there le same =
+  let start = take less g.1.0 in
+  let rest = start-less heads.1 less g.1.0 (others i ks) le g.1.2 in
+  (start, length-less less g.1.0 (omega only (le, g.1.1)),
+   start-insert less start ks i k e (same ∙ start-at less start (others i ks) at near rest there) rest)
+
+start-remove : (skip : ℕ) (start : Key) (ks : List Key) (i : ℕ) → Start skip start ks → Start skip start (others i ks)
+start-remove _ _ [] zero _ = tt
+start-remove _ _ [] (suc _) _ = tt
+start-remove _ _ (_ ∷ _) zero s = s.1
+start-remove skip start (_ ∷ ks) (suc i) s = (s.0, start-remove skip start ks i s.1)
+
+map-remove : (skip : ℕ) (ks : List Key) (i : ℕ)
+    → take i (heads_of skip ks) ++ drop (suc i) (heads_of skip ks) ≡ heads_of skip (others i ks)
+map-remove _ [] zero = refl
+map-remove _ [] (suc _) = refl
+map-remove _ (_ ∷ _) zero = refl
+map-remove skip (k ∷ ks) (suc i) = ap (λ l. head_of skip k ∷ l) (map-remove skip ks i)
+
+pub guides-remove : (heads : List ℕ × ℕ) (ks : List Key) (i : ℕ) → Guides heads ks
+    → Guides (take i heads.0 ++ drop (suc i) heads.0, heads.1) (others i ks)
+guides-remove heads ks i g =
+  ((λ d. take i (g.0 d) ++ drop (suc i) (g.0 d)) ∙ map-remove heads.1 ks i,
+   (g.1.0, g.1.1, start-remove heads.1 g.1.0 ks i g.1.2))

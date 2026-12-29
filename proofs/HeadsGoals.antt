@@ -1,0 +1,663 @@
+-- The goals of `src/heads.rt`, and those of `src/page.rt` about heads.
+
+from RattleGenerated.Prelude use ThisTarget
+mod HeadsGoals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    true, List, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, take_of_length-le
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.bplustree.specs.Heads use Around, Guides, Parts, Rising, Start, digits, head_of, heads_of, others
+from Rattle.bplustree.specs.Keyed use Above, AtLeast, Below, keys_of, nat_keys, Rising as KRising
+from Rattle.bplustree.specs.Page use PAGE, byte_at, bytes_from, cells_from, cells_of, count_of, insert_at, key_of_cell, remove_at, run, slot_at, weight
+from Rattle.bplustree.crate.proofs.BranchK use ascending-below-at
+from Rattle.bplustree.crate.proofs.Bytes use bytes_laws
+from Rattle.bplustree.crate.proofs.Cells use text-same
+from Rattle.bplustree.crate.proofs.SortedK use ascending-rising
+from Rattle.bplustree.crate.proofs.Heads use
+    AllBytes, AreBytes, around-keys, guides-insert, guides-length, guides-remove, guides-rising, rest-bytes, start-fewer
+from Rattle.bplustree.crate.proofs.Page use keys-elem, length-keys
+from Rattle.bplustree.crate.proofs.PageInsert use count-cells
+from Rattle.bplustree.crate.needs use
+    heads-head-returns-then-left-goal, heads-head-returns-then-left-eq1-goal, heads-head-returns-then-left-eq2-goal,
+    heads-head-returns-then-skip-len-goal, heads-impl-Heads-below-loop-left-preserved-goal,
+    heads-impl-Heads-below-returns-goal, heads-impl-Heads-window-returns-then-deref-h-goal,
+    heads-impl-Heads-window-returns-then-deref-h-2-goal, heads-impl-Heads-window-returns-goal,
+    heads-shared-loop-p-preserved-goal, heads-share-returns-goal, page-note-insert-requires-goal,
+    page-note-returns-then-insert-goal, page-note-loop-k-preserved-goal, page-note-returns-goal,
+    page-confirm-returns-then-share-goal, page-confirm-returns-goal, page-impl-Page-insert-note-requires-goal,
+    page-impl-Page-insert-invariant_of-self-2-goal, page-impl-Page-remove-remove-requires-goal,
+    page-impl-Page-remove-invariant_of-self-goal, page-impl-Page-window-window-lo-requires-goal,
+    page-impl-Page-seek-window-a-requires-goal, page-impl-Page-seek-cmp_key-requires-goal,
+    page-impl-Page-seek-returns-then-eq-goal, page-impl-Page-seek-confirm-lo-requires-goal,
+    page-impl-Page-append-loop-at-init-goal, page-impl-Page-append-note-requires-goal,
+    page-impl-Page-append-invariant_of-self-goal
+
+abbrev Key : Type 0
+Key = List ℕ
+
+abbrev Cells : Type 0
+Cells = List (Key × Key)
+
+-- ---- The keys of a page
+
+length-take-to : {A : Type 0} (n : ℕ) (xs : List A) → n ≤ length xs → length (take n xs) ≡ n
+length-take-to zero _ _ = refl
+length-take-to (suc _) [] le = absurd (omega only le)
+length-take-to (suc n) (_ ∷ xs) le = ap suc (length-take-to n xs (omega only le))
+
+counted : (bs : List ℕ) (n : ℕ) → n ≤ count_of bs → length (take n (keys_of (cells_of bs))) ≡ n
+counted bs n le = length-take-to n (keys_of (cells_of bs)) (omega only (le, length-keys (cells_of bs), count-cells bs))
+
+length-others : (ks : List Key) (i : ℕ) → i < length ks → suc (length (others i ks)) ≡ length ks
+length-others [] _ lt = absurd (omega only lt)
+length-others (_ ∷ _) zero _ = refl
+length-others (_ ∷ ks) (suc i) lt = ap suc (length-others ks i (omega only lt))
+
+-- ---- Bytes and digits
+
+byte-small : (bs : List ℕ) (i : ℕ) → AreBytes bs → byte_at bs i < 256
+byte-small [] _ _ = omega
+byte-small (x ∷ _) zero b = b 0 x refl
+byte-small (x ∷ bs) (suc i) b = byte-small bs i (rest-bytes x bs b)
+
+more-bytes : (x : ℕ) (xs : List ℕ) → x < 256 → AreBytes xs → AreBytes (x ∷ xs)
+more-bytes x xs lt b = λ i v e. at i v e
+  where
+    at : (i v : ℕ) → get_elem? (x ∷ xs) i ≡ Some v → v < 256
+    at zero v e = let same : x ≡ v = grind only e in subst (λ y. y < 256) same lt
+    at (suc i) v e = b i v e
+
+from-bytes : (bs : List ℕ) (from n : ℕ) → AreBytes bs → AreBytes (bytes_from bs from n)
+from-bytes _ _ zero _ = λ i v e. absurd (grind only e)
+from-bytes bs from (suc n) b =
+  more-bytes (byte_at bs from) (bytes_from bs (suc from) n) (byte-small bs from b) (from-bytes bs (suc from) n b)
+
+keys-bytes : (bs : List ℕ) (i n : ℕ) → AreBytes bs → AllBytes (keys_of (cells_from bs i n))
+keys-bytes _ _ zero _ = tt
+keys-bytes bs i (suc n) b = (from-bytes bs (PAGE - (slot_at bs i).0) (slot_at bs i).1 b, keys-bytes bs (suc i) n b)
+
+digit-at : (n i j x : ℕ) (xs : Key) → get_elem? xs i ≡ Some x → j ≡ suc i
+    → digits (suc n) (drop i xs) ≡ x * 256 ^ n + digits n (drop j xs)
+digit-at _ _ _ _ [] e _ = absurd (grind only e)
+digit-at n zero j x (y ∷ xs) e next =
+  let same : y ≡ x = grind only e in
+  (λ d. same d * 256 ^ n + digits n xs) ∙ ap (λ m. x * 256 ^ n + digits n (drop m (y ∷ xs))) (sym next)
+digit-at n (suc i) zero x (_ ∷ _) _ next = absurd (omega only next)
+digit-at n (suc i) (suc j) x (_ ∷ xs) e next = digit-at n i j x xs e (omega only next)
+
+digit-end : (n i : ℕ) (xs : Key) → length xs ≤ i → digits n (drop i xs) ≡ 0
+digit-end zero _ _ _ = refl
+digit-end (suc _) zero [] _ = refl
+digit-end (suc _) (suc _) [] _ = refl
+digit-end (suc _) zero (_ ∷ _) le = absurd (omega only le)
+digit-end (suc n) (suc i) (_ ∷ xs) le = digit-end (suc n) i xs (omega only le)
+
+-- ---- Numbers in order
+
+atleast-elem : (k : ℕ) (hs : List ℕ) (m x : ℕ) → AtLeast nat_keys k hs → get_elem? hs m ≡ Some x → k ≤ x
+atleast-elem _ [] _ _ _ e = absurd (grind only e)
+atleast-elem k (y ∷ _) zero x a e = let same : y ≡ x = grind only e in subst (λ z. k ≤ z) same a.0
+atleast-elem k (_ ∷ ys) (suc m) x a e = atleast-elem k ys m x a.1 e
+
+atleast-lower : (k y : ℕ) (hs : List ℕ) → k ≤ y → AtLeast nat_keys y hs → AtLeast nat_keys k hs
+atleast-lower _ _ [] _ _ = tt
+atleast-lower k y (z ∷ hs) le a = (omega only (le, a.0), atleast-lower k y hs le a.1)
+
+below-take : (hs : List ℕ) (m x h : ℕ) → Rising hs → get_elem? hs m ≡ Some x → x < h → Below nat_keys h (take (suc m) hs)
+below-take [] _ _ _ _ e _ = absurd (grind only e)
+below-take (y ∷ _) zero x h _ e lt = let same : y ≡ x = grind only e in (omega only (same, lt), tt)
+below-take (y ∷ ys) (suc m) x h up e lt =
+  (omega only (atleast-elem y ys m x up.0 e, lt), below-take ys m x h up.1 e lt)
+
+atleast-drop : (hs : List ℕ) (m x h : ℕ) → Rising hs → get_elem? hs m ≡ Some x → h ≤ x → AtLeast nat_keys h (drop m hs)
+atleast-drop [] _ _ _ _ e _ = absurd (grind only e)
+atleast-drop (y ∷ ys) zero x h up e le =
+  let same : y ≡ x = grind only e in (omega only (same, le), atleast-lower h y ys (omega only (same, le)) up.0)
+atleast-drop (_ ∷ ys) (suc m) x h up e le = atleast-drop ys m x h up.1 e le
+
+atleast-more : (h : ℕ) (hs : List ℕ) (m n : ℕ) → m ≤ n → AtLeast nat_keys h (drop m hs) → AtLeast nat_keys h (drop n hs)
+atleast-more _ _ zero zero _ a = a
+atleast-more _ _ (suc _) zero le _ = absurd (omega only le)
+atleast-more _ [] _ (suc _) _ _ = tt
+atleast-more h (_ ∷ hs) zero (suc n) _ a = atleast-more h hs zero n omega a.1
+atleast-more h (_ ∷ hs) (suc m) (suc n) le a = atleast-more h hs m n (omega only le) a
+
+above-more : (h : ℕ) (hs : List ℕ) → AtLeast nat_keys (suc h) hs → Above nat_keys h hs
+above-more _ [] _ = tt
+above-more h (_ ∷ hs) a = (omega only a.0, above-more h hs a.1)
+
+elem-dropped : (hs : List ℕ) (m n x h : ℕ) → m ≤ n → AtLeast nat_keys h (drop m hs) → get_elem? hs n ≡ Some x → h ≤ x
+elem-dropped [] _ _ _ _ _ _ e = absurd (grind only e)
+elem-dropped hs zero n x h _ a e = atleast-elem h hs n x a e
+elem-dropped _ (suc _) zero _ _ le _ _ = absurd (omega only le)
+elem-dropped (_ ∷ hs) (suc m) (suc n) x h le a e = elem-dropped hs m n x h (omega only le) a e
+
+drop-end : {A : Type 0} (hs : List A) (n : ℕ) → length hs ≤ n → drop n hs ≡ []
+drop-end [] zero _ = refl
+drop-end [] (suc _) _ = refl
+drop-end (_ ∷ _) zero le = absurd (omega only le)
+drop-end (_ ∷ hs) (suc n) le = drop-end hs n (omega only le)
+
+-- Nothing at `i` or past it is `h`, if nothing before it is above `h` and what is at `i`, if anything, isn't `h`.
+above-from : (h : ℕ) (hs : List ℕ) (i : ℕ) → Rising hs → AtLeast nat_keys h (drop i hs)
+    → (length hs ≤ i) ⊎ ((x : ℕ) × (get_elem? hs i ≡ Some x) × (x ≡ h → ⊥)) → Above nat_keys h (drop i hs)
+above-from h hs i up a way = elim way [
+    | inl past ↦ subst⁻¹ (Above nat_keys h) (drop-end hs i past) tt
+    | inr at ↦
+        let le = elem-dropped hs i i at.0 h omega a at.1 in
+        let lt : h < at.0 = elim (nat-split h at.0) [ | inl lt ↦ lt | inr ge ↦ absurd (at.2 (omega only (le, ge))) ] in
+        above-more h (drop i hs) (atleast-drop hs i at.0 (suc h) up at.1 (omega only lt))
+  ]
+  where
+    nat-split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+    nat-split a b = omega
+
+-- ---- The goals of `head`
+
+pub heads-head-returns-then-left {𝓁} : heads-head-returns-then-left-goal {𝓁}
+heads-head-returns-then-left known =
+  let k = known.args.key.now in
+  let s = known.args.skip in
+  omega only (digit-at 3 s (s + 1) known.element-key.value k known.element-key.is omega,
+    digit-at 2 (s + 1) (s + 2) known.element-key-2.value k known.element-key-2.is omega,
+    digit-at 1 (s + 2) (s + 3) known.element-key-3.value k known.element-key-3.is omega,
+    digit-at 0 (s + 3) (s + 4) known.element-key-4.value k known.element-key-4.is omega)
+
+pub heads-head-returns-then-left-eq1 {𝓁} : heads-head-returns-then-left-eq1-goal {𝓁}
+heads-head-returns-then-left-eq1 known =
+  let k = known.args.key.now in
+  let s = known.args.skip in
+  omega only (known.first.is, digit-at 3 s (s + 1) known.element-key.value k known.element-key.is omega,
+    digit-end 3 (s + 1) k (omega only (known.if-left-eq1.is, known.left.is, known.len.ensures.value, known.len-then-skip-len.ensures.value, known.if-skip-len.is)))
+
+pub heads-head-returns-then-left-eq2 {𝓁} : heads-head-returns-then-left-eq2-goal {𝓁}
+heads-head-returns-then-left-eq2 known =
+  let k = known.args.key.now in
+  let s = known.args.skip in
+  omega only (known.first.is, known.two.is, digit-at 3 s (s + 1) known.element-key.value k known.element-key.is omega,
+    digit-at 2 (s + 1) (s + 2) known.element-key-2.value k known.element-key-2.is omega,
+    digit-end 2 (s + 2) k (omega only (known.if-left-eq2.is, known.left.is, known.len.ensures.value, known.len-then-skip-len.ensures.value, known.if-skip-len.is)))
+
+pub heads-head-returns-then-skip-len {𝓁} : heads-head-returns-then-skip-len-goal {𝓁}
+heads-head-returns-then-skip-len known =
+  let k = known.args.key.now in
+  let s = known.args.skip in
+  omega only (known.first.is, known.two.is, digit-at 3 s (s + 1) known.element-key.value k known.element-key.is omega,
+    digit-at 2 (s + 1) (s + 2) known.element-key-2.value k known.element-key-2.is omega,
+    digit-at 1 (s + 2) (s + 3) known.element-key-3.value k known.element-key-3.is omega,
+    digit-end 1 (s + 3) k (omega only (known.if-left.is, known.left.is, known.len.ensures.value, known.len-then-skip-len.ensures.value, known.if-skip-len.is)))
+
+-- ---- The goals of `Heads::below` and `Heads::window`
+
+pub heads-impl-Heads-below-loop-left-preserved {𝓁} : heads-impl-Heads-below-loop-left-preserved-goal {𝓁}
+heads-impl-Heads-below-loop-left-preserved known =
+  let I = known.loop-left.invariant in
+  let hs = known.as_slice-heads.result.now in
+  let same : hs ≡ known.args.self.now.0 = known.as_slice-heads.ensures.value ∙ sym (ap (λ p. p.0) known.fields_of-self.is) in
+  let up : Rising hs = subst⁻¹ Rising same known.requires in
+  let h = known.args.h in
+  let at = known.loop-left.at in
+  let left = known.loop-left.left in
+  let half = known.half.result in
+  let m = at + half - 1 in
+  let fits : (1 ≤ half) × (half < left) = (omega only (known.half.is, known.loop-left-test.is), omega only (known.half.is, known.loop-left-test.is)) in
+  let probed : get_elem? hs m ≡ Some known.element-heads.value = known.element-heads.is in
+  elim known.if-heads-h.branch [
+    | inl way ↦
+        let next : known.at.result ≡ suc m = omega only (known.at.is, way.value-is, fits) in
+        let end : known.at.result + known.left.result ≡ at + left = omega only (known.at.is, way.value-is, known.left.is, fits) in
+        (omega only (known.left.is, fits), omega only (end, I.1),
+         subst⁻¹ (λ n. Below nat_keys h (take n hs)) next (below-take hs m known.element-heads.value h up probed way.if-heads-h.is),
+         subst⁻¹ (λ n. AtLeast nat_keys h (drop n hs)) end I.3)
+    | inr way ↦
+        let stay : known.at.result ≡ at = omega only (known.at.is, way.value-is) in
+        (omega only (known.left.is, fits), omega only (stay, known.left.is, fits, I.1),
+         subst⁻¹ (λ n. Below nat_keys h (take n hs)) stay I.2,
+         atleast-more h hs m (known.at.result + known.left.result) (omega only (stay, known.left.is, known.half.is, fits))
+           (atleast-drop hs m known.element-heads.value h up probed way.if-heads-h.is))
+  ]
+
+pub heads-impl-Heads-below-returns {𝓁} : heads-impl-Heads-below-returns-goal {𝓁}
+heads-impl-Heads-below-returns known =
+  let I = known.loop-left.invariant in
+  let hs = known.as_slice-heads.result.now in
+  let same : hs ≡ known.args.self.now.0 = known.as_slice-heads.ensures.value ∙ sym (ap (λ p. p.0) known.fields_of-self.is) in
+  let up : Rising hs = subst⁻¹ Rising same known.requires in
+  let h = known.args.h in
+  let at = known.loop-left.at in
+  let one : known.loop-left.left ≡ 1 = omega only (I.0, known.loop-left-test.is) in
+  subst (λ l. Parts h l known.if-heads-h-2.value) same (elim known.if-heads-h-2.branch [
+    | inl way ↦
+        let next : known.if-heads-h-2.value ≡ suc at = omega only (way.value-is) in
+        let end : suc at ≡ at + known.loop-left.left = omega only one in
+        subst⁻¹ (Parts h hs) next
+          (omega only (I.1, one), below-take hs at known.element-heads.value h up known.element-heads.is way.if-heads-h-2.is,
+           subst⁻¹ (λ n. AtLeast nat_keys h (drop n hs)) end I.3)
+    | inr way ↦
+        subst⁻¹ (Parts h hs) way.value-is
+          (omega only I.1, I.2, atleast-drop hs at known.element-heads.value h up known.element-heads.is way.if-heads-h-2.is)
+  ])
+
+pub heads-impl-Heads-window-returns-then-deref-h {𝓁} : heads-impl-Heads-window-returns-then-deref-h-goal {𝓁}
+heads-impl-Heads-window-returns-then-deref-h known =
+  let hs = known.args.self.now.0 in
+  let is = known.fields_of-self.is in
+  let h = known.head-h.result in
+  let mine : head_of known.args.self.now.1 known.args.key.now ≡ h =
+        ap (λ p. head_of p.1 known.args.key.now) is ∙ sym known.head-h.ensures.value in
+  let p = known.below-lo.ensures.value in
+  let lo = known.below-lo.result in
+  subst⁻¹ (λ x. Around x hs lo lo) mine
+    (omega, p.0, p.1, above-from h hs lo known.requires p.2 (elim known.after-if-lo-len-2.branch [
+       | inl way ↦ inl (omega only (way.if-lo-len.is, known.len.ensures.value, ap (λ p. length p.0) is))
+       | inr way ↦ inr (way.element-value.value,
+           subst⁻¹ (λ l. get_elem? l lo ≡ Some way.element-value.value) (ap (λ p. p.0) is ∙ sym way.deref.ensures.value) way.element-value.is,
+           way.if-deref-h.is)
+     ]))
+
+pub heads-impl-Heads-window-returns-then-deref-h-2 {𝓁} : heads-impl-Heads-window-returns-then-deref-h-2-goal {𝓁}
+heads-impl-Heads-window-returns-then-deref-h-2 known =
+  let hs = known.args.self.now.0 in
+  let is = known.fields_of-self.is in
+  let h = known.head-h.result in
+  let mine : head_of known.args.self.now.1 known.args.key.now ≡ h =
+        ap (λ p. head_of p.1 known.args.key.now) is ∙ sym known.head-h.ensures.value in
+  let p = known.below-lo.ensures.value in
+  let lo = known.below-lo.result in
+  let long : length hs ≡ known.len.result = ap (λ p. length p.0) is ∙ sym known.len.ensures.value in
+  subst⁻¹ (λ x. Around x hs lo (lo + 1)) mine
+    (omega, omega only (p.0, long, known.if-lo-len.is), p.1,
+     above-from h hs (lo + 1) known.requires (atleast-more h hs lo (lo + 1) omega p.2) (elim known.after-if-lo-len-4.branch [
+       | inl way ↦ inl (omega only (way.if-lo-len-2.is, known.len-2.ensures.value, ap (λ p. length p.0) is))
+       | inr way ↦ inr (way.element-value-2.value,
+           subst⁻¹ (λ l. get_elem? l (lo + 1) ≡ Some way.element-value-2.value) (ap (λ p. p.0) is ∙ sym way.deref-else-lo-len.ensures.value)
+             way.element-value-2.is,
+           way.if-deref-h-else-lo-len.is)
+     ]))
+
+pub heads-impl-Heads-window-returns {𝓁} : heads-impl-Heads-window-returns-goal {𝓁}
+heads-impl-Heads-window-returns known =
+  let hs = known.args.self.now.0 in
+  let h = known.head-h.result in
+  let mine : head_of known.args.self.now.1 known.args.key.now ≡ h =
+        ap (λ p. head_of p.1 known.args.key.now) known.fields_of-self.is ∙ sym known.head-h.ensures.value in
+  let p = known.below-lo.ensures.value in
+  let q = known.below.ensures.value in
+  let lo = known.below-lo.result in
+  let there : get_elem? hs lo ≡ Some known.element-value.value = 
+        subst⁻¹ (λ l. get_elem? l lo ≡ Some known.element-value.value)
+          (ap (λ p. p.0) known.fields_of-self.is ∙ sym known.deref.ensures.value) known.element-value.is in
+  let is : known.element-value.value ≡ h = known.if-deref-h.is in
+  subst⁻¹ (λ x. Around x hs lo known.below.result) mine
+    (elim (split lo known.below.result) [
+       | inl le ↦ le
+       | inr gt ↦ absurd (omega only (is, elem-dropped hs known.below.result lo known.element-value.value (h + 1) (omega only gt) q.2 there))
+     ], q.0, p.1, above-more h (drop known.below.result hs) (subst (λ n. AtLeast nat_keys n (drop known.below.result hs)) {x = h + 1} {y = suc h} omega q.2))
+  where
+    split : (a b : ℕ) → (a ≤ b) ⊎ (b < a)
+    split a b = omega
+
+-- ---- The goals of `shared` and `share`
+
+take-next : (a b : List ℕ) (p x y : ℕ) → take p a ≡ take p b → get_elem? a p ≡ Some x → get_elem? b p ≡ Some y → x ≡ y
+    → take (suc p) a ≡ take (suc p) b
+take-next [] _ _ _ _ _ e _ _ = absurd (grind only e)
+take-next (_ ∷ _) [] _ _ _ _ _ e _ = absurd (grind only e)
+take-next (u ∷ _) (v ∷ _) zero x y _ ea eb xy =
+  let same : u ≡ v = grind only (ea, eb, xy) in λ d. same d ∷ []
+take-next (u ∷ a) (v ∷ b) (suc p) x y s ea eb xy =
+  let same : u ≡ v = grind only s in
+  let rest : take p a ≡ take p b = grind only s in
+  λ d. same d ∷ take-next a b p x y rest ea eb xy d
+
+pub heads-shared-loop-p-preserved {𝓁} : heads-shared-loop-p-preserved-goal {𝓁}
+heads-shared-loop-p-preserved known =
+  let I = known.loop-p.invariant in
+  let a = known.args.a.now in
+  let b = known.args.b.now in
+  let p = known.loop-p.p in
+  let next : known.p.result ≡ suc p = known.p.is ∙ omega in
+  (omega only (next, known.if-p-most.is), omega only (next, known.if-p-len.is, known.len.ensures.value),
+   omega only (next, known.if-p-len-then-p-len.is, known.len-then-p-len.ensures.value),
+   subst⁻¹ (λ n. take n a ≡ take n b) next
+     (take-next a b p known.element-a.value known.element-b.value I.3 known.element-a.is known.element-b.is known.if-a-b.is))
+
+same-list : (a b : List ℕ) → list_eq (λ x y. is_eq (nat_cmp x y)) a b ≡ true → a ≡ b
+same-list [] [] _ = refl
+same-list [] (_ ∷ _) e = absurd (grind only e)
+same-list (_ ∷ _) [] e = absurd (grind only e)
+same-list (x ∷ a) (y ∷ b) e =
+  let head : x ≡ y = grind only e in
+  let rest : list_eq (λ x y. is_eq (nat_cmp x y)) a b ≡ true = grind only e in
+  λ d. head d ∷ same-list a b rest d
+
+pub heads-share-returns {𝓁} : heads-share-returns-goal {𝓁}
+heads-share-returns known = λ yes.
+  sym known.index.ensures.value ∙ same-list known.index.result.now known.index-2.result.now (sym known.eq.ensures.value ∙ yes)
+    ∙ known.index-2.ensures.value
+
+-- ---- The goals of `note`
+
+pub page-note-insert-requires {𝓁} : page-note-insert-requires-goal {𝓁}
+page-note-insert-requires known =
+  let q = known.requires in
+  let ks = take known.args.count (keys_of (cells_of known.args.bytes.now)) in
+  let i = known.args.i in
+  omega only (guides-length known.args.heads.old (others i ks) q.3, length-others ks i (omega only (q.1, counted known.args.bytes.now known.args.count q.2)),
+    counted known.args.bytes.now known.args.count q.2, q.1)
+
+-- Its neighbour is one of the others.
+near-others : (ks : List Key) (i near : ℕ) → i < length ks → 1 < length ks → ((i ≡ 0) × (near ≡ 1)) ⊎ (near + 1 ≡ i)
+    → (at : ℕ) × (get_elem? (others i ks) at ≡ get_elem? ks near)
+near-others ks i near lt many way = elim way [
+    | inl first ↦ (0, (λ d. get_elem? (others (first.0 d) ks) 0) ∙ second ks many ∙ ap (get_elem? ks) (sym first.1))
+    | inr before ↦ (near, front ks i near (omega only before))
+  ]
+  where
+    second : (ks : List Key) → 1 < length ks → get_elem? (others 0 ks) 0 ≡ get_elem? ks 1
+    second [] lt = absurd (omega only lt)
+    second (_ ∷ []) lt = absurd (omega only lt)
+    second (_ ∷ _ ∷ _) _ = refl
+    front : (ks : List Key) (i j : ℕ) → j < i → get_elem? (others i ks) j ≡ get_elem? ks j
+    front _ zero _ lt = absurd (omega only lt)
+    front [] (suc _) _ _ = refl
+    front (_ ∷ _) (suc _) zero _ = refl
+    front (_ ∷ ks) (suc i) (suc j) lt = front ks i j (omega only lt)
+
+take-elem : {A : Type 0} (n i : ℕ) (xs : List A) → i < n → get_elem? (take n xs) i ≡ get_elem? xs i
+take-elem zero _ _ lt = absurd (omega only lt)
+take-elem (suc _) _ [] _ = refl
+take-elem (suc _) zero (_ ∷ _) _ = refl
+take-elem (suc n) (suc i) (_ ∷ xs) lt = take-elem n i xs (omega only lt)
+
+-- Key `i` of a page, among its first `n`.
+page-key : (bs : List ℕ) (n i : ℕ) → n ≤ count_of bs → i < n
+    → get_elem? (take n (keys_of (cells_of bs))) i ≡ Some (key_of_cell (cells_of bs) i)
+page-key bs n i le lt =
+  take-elem n i (keys_of (cells_of bs)) lt ∙ keys-elem (cells_of bs) i (omega only (le, lt, count-cells bs))
+
+pub page-note-returns-then-insert {𝓁} : page-note-returns-then-insert-goal {𝓁}
+page-note-returns-then-insert known =
+  let q = known.requires in
+  let bs = known.args.bytes.now in
+  let n = known.args.count in
+  let i = known.args.i in
+  let ks = take n (keys_of (cells_of bs)) in
+  let near = known.if-i-eq0.near in
+  let size = counted bs n q.2 in
+  let way : ((i ≡ 0) × (near ≡ 1)) ⊎ (near + 1 ≡ i) = elim known.if-i-eq0.branch [
+        | inl way ↦ inl (way.if-i-eq0.is, way.near-is)
+        | inr way ↦ inr (omega only (way.near-is, way.near.is, way.if-i-eq0.is))
+      ] in
+  let many : 1 < n = omega only (q.1, known.if-count-eq1.is) in
+  let inside : near < n = elim way [ | inl w ↦ omega only (w.1, many) | inr w ↦ omega only (w, q.1) ] in
+  let there = near-others ks i near (omega only (size, q.1)) (omega only (size, many)) way in
+  elim known.insert.ensures.value [
+    | inl did ↦
+        subst⁻¹ (λ h. Guides h ks) (known.end-heads ∙ did.2)
+          (guides-insert known.args.heads.old ks i there.0 known.key_in-2.result.now known.key_in-3.result.now q.3 (omega only (size, q.1))
+            (page-key bs n i q.2 q.1 ∙ ap Some (sym known.key_in-2.ensures.value))
+            (there.1 ∙ page-key bs n near q.2 inside ∙ ap Some (sym known.key_in-3.ensures.value)) did.1)
+    | inr not ↦ absurd (grind (known.if-insert.is, not.0))
+  ]
+
+heads-snoc : (skip : ℕ) (ks : List Key) (k : ℕ) (x : Key) → get_elem? ks k ≡ Some x
+    → heads_of skip (take (suc k) ks) ≡ heads_of skip (take k ks) ++ head_of skip x ∷ []
+heads-snoc _ [] _ _ e = absurd (grind only e)
+heads-snoc skip (y ∷ _) zero x e = let same : y ≡ x = grind only e in ap (λ z. head_of skip z ∷ []) same
+heads-snoc skip (y ∷ ks) (suc k) x e = ap (λ l. head_of skip y ∷ l) (heads-snoc skip ks k x e)
+
+pub page-note-loop-k-preserved {𝓁} : page-note-loop-k-preserved-goal {𝓁}
+page-note-loop-k-preserved known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let bs = known.args.bytes.now in
+  let ks = keys_of (cells_of bs) in
+  let k = known.loop-k.k in
+  let skip = known.loop-k.heads.1 in
+  let new = known.push.ensures.value in
+  let next : known.k.result ≡ suc k = known.k.is ∙ omega in
+  let x = known.key_in-4.result.now in
+  let there : get_elem? ks k ≡ Some x =
+        keys-elem (cells_of bs) k (omega only (known.loop-k-test.is, q.2, count-cells bs)) ∙ ap Some (sym known.key_in-4.ensures.value) in
+  (omega only (next, known.loop-k-test.is), ap (λ h. h.1) new ∙ I.1,
+   ap (λ h. h.0) new ∙ ap (λ l. l ++ head_of skip x ∷ []) I.2 ∙ sym (heads-snoc skip ks k x there)
+     ∙ (λ d. heads_of (sym (ap (λ h. h.1) new) d) (take (sym next d) ks)))
+
+pub page-note-returns {𝓁} : page-note-returns-goal {𝓁}
+page-note-returns known =
+  let I = known.loop-k.invariant in
+  let q = known.requires in
+  let bs = known.args.bytes.now in
+  let n = known.args.count in
+  let i = known.args.i in
+  let ks = take n (keys_of (cells_of bs)) in
+  let near = known.if-i-eq0.near in
+  let size = counted bs n q.2 in
+  let way : ((i ≡ 0) × (near ≡ 1)) ⊎ (near + 1 ≡ i) = elim known.if-i-eq0.branch [
+        | inl way ↦ inl (way.if-i-eq0.is, way.near-is)
+        | inr way ↦ inr (omega only (way.near-is, way.near.is, way.if-i-eq0.is))
+      ] in
+  let many : 1 < n = omega only (q.1, known.if-count-eq1.is) in
+  let inside : near < n = elim way [ | inl w ↦ omega only (w.1, many) | inr w ↦ omega only (w, q.1) ] in
+  let there = near-others ks i near (omega only (size, q.1)) (omega only (size, many)) way in
+  let over : known.loop-k.k ≡ n = omega only (I.0, known.loop-k-test.is) in
+  let start : (start : Key) × (length start ≡ known.borrow-insert.new.1) × Start known.borrow-insert.new.1 start ks =
+        elim known.insert.ensures.value [
+        | inl did ↦ absurd (grind (known.if-insert.is, did.0))
+        | inr not ↦
+            start-fewer known.args.heads.old ks i there.0 known.borrow-insert.new.1 known.key_in-2.result.now known.key_in-3.result.now q.3
+              (page-key bs n i q.2 q.1 ∙ ap Some (sym known.key_in-2.ensures.value))
+              (there.1 ∙ page-key bs n near q.2 inside ∙ ap Some (sym known.key_in-3.ensures.value)) not.2 not.4
+      ] in
+  subst⁻¹ (λ h. Guides h ks) known.end-heads
+    (I.2 ∙ ap (λ k. heads_of known.loop-k.heads.1 (take k (keys_of (cells_of bs)))) over,
+     subst⁻¹ (λ s. (start : Key) × (length start ≡ s) × Start s start ks) I.1 start)
+
+-- ---- The goals of `confirm`
+
+pub page-confirm-returns-then-share {𝓁} : page-confirm-returns-then-share-goal {𝓁}
+page-confirm-returns-then-share known =
+  let q = known.requires in
+  let bs = known.args.bytes.now in
+  let heads = known.args.heads.now in
+  let key = known.args.key.now in
+  let near = known.if-lo-count.near in
+  let count = known.low-count.ensures.value.0 in
+  let some : 0 < count_of bs = omega only (count, known.if-count-eq0.is) in
+  let inside : near < count_of bs = elim known.if-lo-count.branch [
+        | inl way ↦ omega only (way.near-is, way.if-lo-count.is, count)
+        | inr way ↦ omega only (way.near-is, way.near.is, count, some)
+      ] in
+  let there = keys-elem (cells_of bs) near (omega only (inside, count-cells bs)) in
+  let same : take heads.1 (key_of_cell (cells_of bs) near) ≡ take heads.1 key = elim known.after-if-skip-eq0-2.branch [
+        | inl way ↦ ap (λ n. take n (key_of_cell (cells_of bs) near)) (sym known.skip-skip.ensures.value ∙ way.if-skip-eq0.is)
+                      ∙ ap (λ n. take n key) (sym way.if-skip-eq0.is ∙ known.skip-skip.ensures.value)
+        | inr way ↦ (λ d. take (sym known.skip-skip.ensures.value d) (sym way.key_in.ensures.value d)) ∙ way.share.ensures.value way.if-share.is
+                      ∙ ap (λ n. take n key) known.skip-skip.ensures.value
+      ] in
+  around-keys heads key (key_of_cell (cells_of bs) near) (keys_of (cells_of bs)) near known.args.lo known.args.hi q.1
+    (keys-bytes bs 0 (count_of bs) known.ranges.bytes-facts.1) known.ranges.key-items there same q.3
+
+pub page-confirm-returns {𝓁} : page-confirm-returns-goal {𝓁}
+page-confirm-returns known =
+  let bs = known.args.bytes.now in
+  let ks = keys_of (cells_of bs) in
+  let count = known.low-count.ensures.value.0 in
+  let all : known.low-count.result ≤ length ks = omega only (count, count-cells bs, length-keys (cells_of bs)) in
+  (omega, all, tt, subst⁻¹ (Above bytes_keys known.args.key.now) (drop-end ks known.low-count.result (omega only (count, count-cells bs, length-keys (cells_of bs)))) tt)
+
+-- ---- The goals of `Page`
+
+others-insert : (cs : Cells) (i : ℕ) (c : Key × Key) → i ≤ length cs → others i (keys_of (insert_at cs i c)) ≡ keys_of cs
+others-insert _ zero _ _ = refl
+others-insert [] (suc _) _ le = absurd (omega only le)
+others-insert (x ∷ cs) (suc i) c le = ap (λ l. x.0 ∷ l) (others-insert cs i c (omega only le))
+
+keys-remove : (cs : Cells) (i : ℕ) → keys_of (remove_at cs i) ≡ others i (keys_of cs)
+keys-remove [] zero = refl
+keys-remove [] (suc _) = refl
+keys-remove (_ ∷ _) zero = refl
+keys-remove (x ∷ cs) (suc i) = ap (λ l. x.0 ∷ l) (keys-remove cs i)
+
+others-last : (ks : List Key) (k : ℕ) → k < length ks → others k (take (suc k) ks) ≡ take k ks
+others-last [] _ lt = absurd (omega only lt)
+others-last (_ ∷ _) zero _ = refl
+others-last (x ∷ ks) (suc k) lt = ap (λ l. x ∷ l) (others-last ks k (omega only lt))
+
+append-longer : (a b : Cells) → length a ≤ length (a ++ b)
+append-longer [] _ = omega
+append-longer (_ ∷ a) b = omega only (append-longer a b)
+
+take-front : (a b : Cells) → take (length a) (keys_of (a ++ b)) ≡ keys_of a
+take-front [] _ = refl
+take-front (x ∷ a) b = ap (λ l. x.0 ∷ l) (take-front a b)
+
+-- All of a page's keys.
+all-keys : (bs : List ℕ) (n : ℕ) → count_of bs ≤ n → take n (keys_of (cells_of bs)) ≡ keys_of (cells_of bs)
+all-keys bs n le = take_of_length-le (keys_of (cells_of bs)) (omega only (le, length-keys (cells_of bs), count-cells bs))
+
+length-insert : (cs : Cells) (i : ℕ) (c : Key × Key) → i ≤ length cs → length (insert_at cs i c) ≡ suc (length cs)
+length-insert _ zero _ _ = refl
+length-insert [] (suc _) _ le = absurd (omega only le)
+length-insert (_ ∷ cs) (suc i) c le = ap suc (length-insert cs i c (omega only le))
+
+pub page-impl-Page-insert-note-requires {𝓁} : page-impl-Page-insert-note-requires-goal {𝓁}
+page-impl-Page-insert-note-requires known =
+  let fb = known.fields_of-self.bytes in
+  let mb = known.borrow-make_room.new in
+  let nb = known.borrow-insert_cell.new in
+  let heads = known.fields_of-self.heads in
+  let i = known.args.i in
+  let c : Key × Key = (known.args.key.now, known.args.value.now) in
+  let done = known.insert_cell.ensures.value in
+  let count = known.low-count.ensures.value.0 in
+  let kept : cells_of mb ≡ cells_of fb = elim known.make_room.ensures.value [
+        | inl did ↦ did.2
+        | inr full ↦ absurd (grind (known.if-not-make_room.is, full.0))
+      ] in
+  let within : i ≤ length (cells_of mb) = omega only (known.requires, ap length known.fields_of-self.is, ap length kept) in
+  let more : length (cells_of nb) ≡ suc (length (cells_of mb)) = ap length done.1 ∙ length-insert (cells_of mb) i c within in
+  let was : others i (take known.low-count.result (keys_of (cells_of nb))) ≡ keys_of (cells_of fb) =
+        ap (others i) (all-keys nb known.low-count.result (omega only count)) ∙ ap (λ cs. others i (keys_of cs)) done.1
+          ∙ others-insert (cells_of mb) i c within ∙ ap keys_of kept in
+  (done.0, omega only (more, within, count, count-cells nb), omega only count,
+   subst⁻¹ (Guides heads) was known.invariant_of-self.guided)
+
+pub page-impl-Page-insert-invariant_of-self-2 {𝓁} : page-impl-Page-insert-invariant_of-self-2-goal {𝓁}
+page-impl-Page-insert-invariant_of-self-2 known =
+  let nb = known.borrow-insert_cell.new in
+  let guided = known.note.ensures.value in
+  record {
+    formed = known.insert_cell.ensures.value.0;
+    guided = subst (Guides known.borrow-note.new) (all-keys nb known.low-count.result (omega only known.low-count.ensures.value.0)) guided;
+  }
+
+pub page-impl-Page-remove-remove-requires {𝓁} : page-impl-Page-remove-remove-requires-goal {𝓁}
+page-impl-Page-remove-remove-requires known =
+  let bs = known.fields_of-self.bytes in
+  omega only (known.requires, ap length known.fields_of-self.is, length-keys (cells_of bs),
+    guides-length known.fields_of-self.heads (keys_of (cells_of bs)) known.invariant_of-self.guided)
+
+pub page-impl-Page-remove-invariant_of-self {𝓁} : page-impl-Page-remove-invariant_of-self-goal {𝓁}
+page-impl-Page-remove-invariant_of-self known =
+  let bs = known.fields_of-self.bytes in
+  let heads = known.fields_of-self.heads in
+  let i = known.args.i in
+  let done = known.remove_cell.ensures.value in
+  let new : known.borrow-remove.new ≡ (take i heads.0 ++ drop (suc i) heads.0, heads.1) =
+        known.remove.ensures.value ∙ ap (λ n. (take i heads.0 ++ drop n heads.0, heads.1)) {x = i + 1} {y = suc i} omega in
+  record {
+    formed = done.0;
+    guided = subst⁻¹ (λ h. Guides h (keys_of (cells_of known.borrow-remove_cell.new))) new
+      (subst⁻¹ (λ ks. Guides (take i heads.0 ++ drop (suc i) heads.0, heads.1) ks) (ap keys_of done.1 ∙ keys-remove (cells_of bs) i)
+        (guides-remove heads (keys_of (cells_of bs)) i known.invariant_of-self.guided));
+  }
+
+pub page-impl-Page-window-window-lo-requires {𝓁} : page-impl-Page-window-window-lo-requires-goal {𝓁}
+page-impl-Page-window-window-lo-requires known =
+  let bs = known.fields_of-self.bytes in
+  guides-rising known.fields_of-self.heads (keys_of (cells_of bs)) known.invariant_of-self.guided
+    (keys-bytes bs 0 (count_of bs) known.ranges-fields_of-self.self-bytes-facts.1)
+    (subst (λ cs. KRising bytes_keys (keys_of cs)) known.fields_of-self.is known.requires)
+
+pub page-impl-Page-seek-window-a-requires {𝓁} : page-impl-Page-seek-window-a-requires-goal {𝓁}
+page-impl-Page-seek-window-a-requires known =
+  let bs = known.fields_of-self.bytes in
+  guides-rising known.fields_of-self.heads (keys_of (cells_of bs)) known.invariant_of-self.guided
+    (keys-bytes bs 0 (count_of bs) known.ranges-fields_of-self.self-bytes-facts.1)
+    (subst (λ cs. KRising bytes_keys (keys_of cs)) known.fields_of-self.is
+      (ascending-rising bytes_laws (keys_of known.args.self.now) known.requires))
+
+pub page-impl-Page-seek-cmp_key-requires {𝓁} : page-impl-Page-seek-cmp_key-requires-goal {𝓁}
+page-impl-Page-seek-cmp_key-requires known =
+  let bs = known.fields_of-self.bytes in
+  omega only (known.if-a-b.is, known.window-a.ensures.value.1, ap length known.fields_of-self.is, length-keys (cells_of bs),
+    guides-length known.fields_of-self.heads (keys_of (cells_of bs)) known.invariant_of-self.guided)
+
+pub page-impl-Page-seek-returns-then-eq {𝓁} : page-impl-Page-seek-returns-then-eq-goal {𝓁}
+page-impl-Page-seek-returns-then-eq known =
+  let bs = known.fields_of-self.bytes in
+  let cs = known.args.self.now in
+  let ks = keys_of cs in
+  let key = known.args.key.now in
+  let at = known.window-a.result.0 in
+  let x = key_of_cell cs at in
+  let inside : at < length cs =
+        omega only (known.if-a-b.is, known.window-a.ensures.value.1, ap length known.fields_of-self.is, length-keys (cells_of bs),
+          guides-length known.fields_of-self.heads (keys_of (cells_of bs)) known.invariant_of-self.guided) in
+  let same : x ≡ key = text-same x key (grind (known.if-eq.is, known.eq.ensures.value, known.cmp_key.ensures.value)) in
+  (subst (λ k. Below bytes_keys k (take at ks)) same (ascending-below-at bytes_laws at x ks known.requires (keys-elem cs at inside)),
+   inl (refl, inside, same))
+
+pub page-impl-Page-seek-confirm-lo-requires {𝓁} : page-impl-Page-seek-confirm-lo-requires-goal {𝓁}
+page-impl-Page-seek-confirm-lo-requires known =
+  (known.invariant_of-self.formed, known.invariant_of-self.guided,
+   subst (λ cs. KRising bytes_keys (keys_of cs)) known.fields_of-self.is
+     (ascending-rising bytes_laws (keys_of known.args.self.now) known.requires),
+   known.window-a.ensures.value)
+
+pub page-impl-Page-append-loop-at-init {𝓁} : page-impl-Page-append-loop-at-init-goal {𝓁}
+page-impl-Page-append-loop-at-init known =
+  let fb = known.fields_of-self.bytes in
+  let mb = known.borrow-make_room.new in
+  let nb = known.borrow-copy_run.new in
+  let q = known.requires in
+  let old = known.len-old.result in
+  let done = known.copy_run.ensures.value in
+  let kept : cells_of mb ≡ cells_of fb = elim known.make_room.ensures.value [
+        | inl did ↦ did.2
+        | inr full ↦ absurd (omega only (full.1, q.2, known.weigh.ensures.value.0, ap weight known.fields_of-self.is))
+      ] in
+  let more = run (cells_of known.fields_of-other.bytes) known.args.from known.args.to in
+  let cells : cells_of nb ≡ cells_of fb ++ more = done.1 ∙ ap (λ cs. cs ++ more) kept in
+  let size : old ≡ length (cells_of fb) = known.len-old.ensures.value ∙ ap length known.fields_of-self.is in
+  let was : take old (keys_of (cells_of nb)) ≡ keys_of (cells_of fb) =
+        (λ d. take (size d) (keys_of (cells d))) ∙ take-front (cells_of fb) more in
+  (omega only (size, ap length cells, append-longer (cells_of fb) more, known.low-count.ensures.value.0, count-cells nb),
+   subst⁻¹ (Guides known.fields_of-self.heads) was known.invariant_of-self.guided)
+
+pub page-impl-Page-append-note-requires {𝓁} : page-impl-Page-append-note-requires-goal {𝓁}
+page-impl-Page-append-note-requires known =
+  let I = known.loop-at.invariant in
+  let nb = known.borrow-copy_run.new in
+  let at = known.loop-at.at in
+  let ks = keys_of (cells_of nb) in
+  let count = known.low-count.ensures.value.0 in
+  let inside : at < length ks = omega only (known.loop-at-test.is, count, length-keys (cells_of nb), count-cells nb) in
+  (known.copy_run.ensures.value.0, omega, omega only (known.loop-at-test.is, count),
+   subst⁻¹ (Guides known.loop-at.self-heads) (ap (λ n. others at (take n ks)) {x = at + 1} {y = suc at} omega ∙ others-last ks at inside) I.1)
+
+pub page-impl-Page-append-invariant_of-self {𝓁} : page-impl-Page-append-invariant_of-self-goal {𝓁}
+page-impl-Page-append-invariant_of-self known =
+  let I = known.loop-at.invariant in
+  let nb = known.borrow-copy_run.new in
+  record {
+    formed = known.copy_run.ensures.value.0;
+    guided = subst (Guides known.loop-at.self-heads)
+      (all-keys nb known.loop-at.at (omega only (known.loop-at-test.is, known.low-count.ensures.value.0))) I.1;
+  }
