@@ -68,15 +68,17 @@ impl Leaf {
         self.page.lower(key)
     }
 
-    /// Where the keys below `hi` end. Usually that's after the last, and only that one is read.
+    /// Where the keys below `hi` end. With `whole`, they all are, and none is read. Otherwise that's usually after the
+    /// last, and only that one is.
     #[total]
     #[inline(always)]
-    pub(crate) fn until(&self, hi: &[u8]) -> usize
+    pub(crate) fn until(&self, hi: &[u8], whole: bool) -> usize
+        requires { (whole ≡ true) → specs.Below hi.now (specs.bytes.keys self.now) }
         ensures belongs { specs.bytes.BelongsAt hi.now (specs.bytes.keys self.now) result }
         ensures sorted { specs.bytes.Ascending (specs.bytes.keys self.now) }
     {
         let len = self.page.len();
-        if len == 0 || self.page.cmp_key(len - 1, hi) == Ordering::Less {
+        if whole || len == 0 || self.page.cmp_key(len - 1, hi) == Ordering::Less {
             return len;
         }
         self.page.lower(hi)

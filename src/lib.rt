@@ -239,12 +239,14 @@ impl<'a> Iterator for Range<'a> {
             if rung.kids.len() == 0 {
                 continue;
             }
+            // If the separator after the child is at most `hi`, the last key of its first leaf needn't be read.
+            let whole = rung.seps.reached(rung.kids.len() - 1, self.hi);
             self.stack.push(Rung { seps: rung.seps, kids: &rung.kids[1..] });
             let mut node: &'a Node = &rung.kids[0];
             loop {
                 match node {
                     Node::Leaf(next) => {
-                        let end = next.until(self.hi);
+                        let end = next.until(self.hi, whole);
                         if end < next.len() {
                             self.stack.clear();
                         }
@@ -357,7 +359,7 @@ impl BPlusTreeMap {
             match node {
                 Node::Leaf(leaf) => {
                     let i = leaf.lower(lo);
-                    let end = leaf.until(hi);
+                    let end = leaf.until(hi, false);
                     if end < leaf.len() {
                         stack.clear();
                     }

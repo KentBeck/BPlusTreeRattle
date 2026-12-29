@@ -92,6 +92,11 @@ cap_after = Kcap_after
 abbrev pub BelowCap : Option Key → List Key → Type 0
 BelowCap = KBelowCap bytes_keys
 
+-- There is a separator next, and it is at most `hi`.
+abbrev pub AtMostNext : Key → List Key → Type 0
+AtMostNext _ [] = ⊥
+AtMostNext hi (s ∷ _) = bytes_keys.le s hi
+
 -- Every key is at least the cap; with no cap, there are none.
 abbrev pub Past : Option Key → List Key → Type 0
 Past = KPast bytes_keys

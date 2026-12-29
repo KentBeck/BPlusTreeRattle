@@ -4,6 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod LeafPage ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
+from native.List use take_of_length-le
 from native.List use get_elem?
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌/◌
@@ -141,8 +142,11 @@ leaf-impl-Leaf-until-returns-then-eq-clause-belongs known =
   let len : n ≡ length ks = grind (known.len-len.ensures.value, known.fields_of-self.is, length-keys cs) in
   let ends : StartsAtLeast bytes_keys hi (drop n ks) =
         subst⁻¹ (StartsAtLeast bytes_keys hi) (drop-all ks n (omega only len)) tt in
-  let below : Below bytes_keys hi (take n ks) = elim known.after-if-len-eq0-2.branch [
-        | inl way ↦ subst⁻¹ (λ m. Below bytes_keys hi (take m ks)) {x = n} {y = 0} (omega only way.if-len-eq0.is) tt
+  let below : Below bytes_keys hi (take n ks) = elim known.after-if-whole-2.branch [
+        | inl either ↦ elim either.after-if-whole-3.branch [
+            | inl way ↦ subst⁻¹ (Below bytes_keys hi) (take_of_length-le ks (omega only len)) (known.requires way.if-whole.is)
+            | inr way ↦ subst⁻¹ (λ m. Below bytes_keys hi (take m ks)) {x = n} {y = 0} (omega only way.if-len-eq0.is) tt
+          ]
         | inr way ↦
             let m = n - 1 in
             let one : suc m ≡ n = omega only way.if-len-eq0.is in

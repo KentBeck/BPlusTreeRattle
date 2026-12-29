@@ -158,6 +158,26 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
    - Refused mutations, 12: slots moved one short or to the wrong place; `seek` that keeps a cell it has ruled out or says "not found"; `lower` that doesn't step past a cell; `pick` past the end; `range` and `next` going on past a cut leaf, `next` with no cut or stopping one early; `until` that takes a last key equal to `hi`, or looks at the first key.
    - The `u64` map's code is untouched. In these builds its sum of 10,000 at 100,000 keys reads 10% slower (5843 and 6489), with the same instructions, starting at another place in a cache line; at 1M it is level. Differences of that size between two builds need this check.
 
+- 10h. Long ranges over long keys. One step done, one prototyped.
+   - Done and proved: `next` asks the parent's separator first (`Seps::reached`). If the separator after a child is at most `hi`, every key of the child is below `hi`, and its leaf's last key isn't read. The loop's flag `whole` carries that down, with the invariant that the node is then `Under` `hi`.
+     - By itself it gains little: 10% on ranges of 10,000 short keys in the prototype, 3 to 6% in best times, with no gain in medians, in a noisier sitting of the proved one. It is what lets packed values draw level, below.
+     - Refused mutations, 5: a comparison the wrong way, the wrong separator, the wrong count of children, `whole` without asking in `next` and in `range`.
+   - `bench strings` reads only values. With keys read too (unproved builds, a one-line change to `sum` in `bench/src/strings.rt`), 72-byte keys, 100,000, ranges of 10,000, best and median of 9: 52,144 and 65,980, `BTreeMap` 70,576 and 78,976. So only a caller that ignores the keys sees the gap.
+   - Layouts tried, unproved, 72-byte keys, 100,000, values only, best and median of 9 in one sitting, ns:
+
+     | | range of 100 | range of 10,000 |
+     |---|---|---|
+     | as now, before the separators | 1038, 1324 | 60,151, 66,241 |
+     | separators asked | 1068, 1366 | 59,434, 71,994 |
+     | lengths in the slot, value before key, separators asked | 967, 1128 | 47,634, 58,976 |
+     | values packed together | 878, 907 | 38,978, 41,815 |
+     | values packed together, separators asked | 767, 815 | 29,612, 34,730 |
+     | `BTreeMap` | 1220, 1382 | 27,350, 33,830 |
+
+   - Packed values: a page has two heaps, values growing up from a line set when it is compacted, keys growing down from the end. Slots are 8 bytes (where the key and the value are, and their lengths), so an entry takes 2 bytes more, and the header 4.
+     - Costs: inserts and removes of 8-byte keys 4 to 7% slower, 2 MB more at 1M entries, no gain when the keys are read, and `Page`'s proofs done again for the new layout. The limit of 1014 bytes for a key and its value would drop by a few bytes, unless offsets and lengths are packed into fewer bits.
+     - Not decided.
+
 ### Fixed-size nodes, prototyped
 
 Kent didn't ask for byte strings of any length, and asked about fixed-size keys and values, a fixed number to a node, sized for the L1 and L2 caches. Tried as an unproved prototype, `bench/src/fixed.rt`, timed by `bench/src/lines.rt` (`bench N fixed [LEAF BRANCH [count|halve|both]]`; `bench 0 fixed LEAF BRANCH` checks against `BTreeMap` on 400,000 random operations, which every size passes).

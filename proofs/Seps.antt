@@ -10,6 +10,9 @@ from RattleGenerated.Prelude use
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.bplustree.specs use AtMostNext
+from Rattle.bplustree.specs.Bytes use bytes_keys
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.bplustree.specs.Keyed use keys_of
 from Rattle.bplustree.specs.Leaf use Heavy, Small, around
 from Rattle.bplustree.specs.Page use
@@ -24,6 +27,7 @@ from Rattle.bplustree.crate.proofs.Page use keys-elem, length-keys
 from Rattle.bplustree.crate.proofs.PageWrite use weight-app
 from Rattle.bplustree.crate.needs use
     seps-impl-Seps-len-returns-goal,
+    seps-impl-Seps-reached-returns-goal, seps-impl-Seps-reached-overflow_sub-len-goal,
     seps-impl-Seps-weight-returns-goal,
     seps-impl-Seps-remove-key-requires-goal,
     seps-impl-Seps-remove-remove-requires-goal,
@@ -154,6 +158,29 @@ pub seps-impl-Seps-len-returns {𝓁} : seps-impl-Seps-len-returns-goal {𝓁}
 seps-impl-Seps-len-returns known =
   let cs = known.fields_of-self.page in
   grind (known.len.ensures.value, length-keys cs, known.fields_of-self.is)
+
+pub seps-impl-Seps-reached-overflow_sub-len {𝓁} : seps-impl-Seps-reached-overflow_sub-len-goal {𝓁}
+seps-impl-Seps-reached-overflow_sub-len known =
+  omega only (subst (λ l. known.args.left ≤ length l) known.fields_of-self.is known.requires, known.len.ensures.value,
+    length-keys known.fields_of-self.page)
+
+pub seps-impl-Seps-reached-returns {𝓁} : seps-impl-Seps-reached-returns-goal {𝓁}
+seps-impl-Seps-reached-returns known on = elim known.after-if-left-gt0.branch [
+    | inl way ↦
+        let cs = known.fields_of-self.page in
+        let ks = keys_of cs in
+        let hi = known.args.hi.now in
+        let m = way.len.result - known.args.left in
+        let x = key_of_cell cs m in
+        let some : m < length cs = omega only (way.if-left-gt0.is,
+              subst (λ l. known.args.left ≤ length l) known.fields_of-self.is known.requires, way.len.ensures.value, length-keys cs) in
+        let at : get_elem? ks m ≡ Some x = keys-elem cs m some in
+        let le : bytes_keys.le x hi = λ e. absurd (grind (e, on, way.value-is, way.if-not-eq.is, way.eq.ensures.value, way.cmp_key.ensures.value)) in
+        let from : length ks - known.args.left ≡ m = omega only (length-keys cs, way.len.ensures.value) in
+        subst⁻¹ (λ l. AtMostNext hi (drop (length l - known.args.left) l)) known.fields_of-self.is
+          (subst⁻¹ (AtMostNext hi) (ap (λ n. drop n ks) from ∙ drop_next ks m at) le)
+    | inr way ↦ absurd (grind (on, way.value-is))
+  ]
 
 pub seps-impl-Seps-weight-returns {𝓁} : seps-impl-Seps-weight-returns-goal {𝓁}
 seps-impl-Seps-weight-returns known =

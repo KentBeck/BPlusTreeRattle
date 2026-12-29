@@ -15,12 +15,12 @@ from Rattle.bplustree.crate.given use
     impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-impl-Page-note-given,
     heads-shared-given, heads-impl-Heads-below-given, page-compact-given, page-impl-Page-route-given, page-impl-Page-append-given, leaf-deal-given
 from Rattle.bplustree.contracts use Node-Value
-from Rattle.bplustree.specs use BelowCap, Capped, Cut, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
+from Rattle.bplustree.specs use BelowCap, Capped, Cut, Under, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
 from Rattle.bplustree.specs.Page use run, WellFormed, cells_of, garbage_of
 from Rattle.bplustree.specs.Bytes use bytes_keys, common
 from Rattle.bplustree.specs.Leaf use Dealt
 from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, AtMost as KAtMost, Above as KAbove, keys_of as Kkeys_of
-from RattleGenerated.Prelude use List, None, drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ⊤
+from RattleGenerated.Prelude use List, None, drop, length, take, ◌++◌, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ⊤, true
 from RattleOwnership.References use RefValue
 
 -- The entries in range are those of the node and the levels' trail, whose keys are all at least `lo`; and each level
@@ -50,7 +50,8 @@ impl-Iterator-for-Range-a-next = record {
     (until now.fields_of-self.hi.now (now.node.now.all ++ trail now.fields_of-self.stack) ≡ now.args.self.old)
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)
     × Capped None now.fields_of-self.stack
-    × UnderCap (cap_of None now.fields_of-self.stack) now.node.now;
+    × UnderCap (cap_of None now.fields_of-self.stack) now.node.now
+    × ((now.whole ≡ true) → Under now.fields_of-self.hi.now now.node.now);
 }
 
 -- Each call goes to a smaller node.

@@ -14,15 +14,15 @@ from Rattle.bplustree.crate.proofs.CursorK use
     rung-length, rung-none, stop-above, trail-past, trail-snoc
 from Rattle.bplustree.crate.proofs.Page use keys-elem, length-keys
 from Rattle.bplustree.specs use
-    AtLeast, BelowCap, Capped, Cut, Key, Node, UnderCap, between, branch_node, cap_after, cap_of, entries_of, keys_of,
+    AtLeast, AtMostNext, Below, BelowCap, Capped, Cut, Key, Node, Under, UnderCap, between, branch_node, cap_after, cap_of, entries_of, keys_of,
     last_rung, leaf_node, trail, until
 from Rattle.bplustree.specs.Bytes use bytes_keys
-from Rattle.bplustree.specs.Keyed use Ascending as KAscending, BelongsAt as KBelongsAt, StartsAtLeast as KStartsAtLeast
+from Rattle.bplustree.specs.Keyed use seps_in, AtMost as KAtMost, Ascending as KAscending, BelongsAt as KBelongsAt, StartsAtLeast as KStartsAtLeast
 from Rattle.bplustree.crate.proofs.RangesK use atleast-from, until-append, until-atleast
 from Rattle.bplustree.crate.proofs.SortedK use ascending-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, drop_next
 from Rattle.bplustree.specs.Page use key_of_cell, page_fill
-from RattleGenerated.Prelude use List, None, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use List, None, Option, Some, true, [], drop, inl, inr, length, refl, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from native.List use drop-drop, get_elem?
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
@@ -43,7 +43,8 @@ from Rattle.bplustree.crate.needs use
     impl-Iterator-for-Range-a-next-loop-i-preserved-2-goal,
     impl-BPlusTreeMap-range-returns-in-Leaf-goal,
     impl-BPlusTreeMap-range-invariant_of-result-goal,
-    impl-Iterator-for-Range-a-next-returns-then-i-end-goal
+    impl-Iterator-for-Range-a-next-returns-then-i-end-goal, impl-Iterator-for-Range-a-next-until-end-requires-goal,
+    impl-Iterator-for-Range-a-next-reached-whole-requires-goal
 
 -- ---- What a level has left
 
@@ -67,6 +68,24 @@ rung-next : (seps : List Key) (cs : List Node) → 1 ≤ length cs → length cs
 rung-next seps cs some le =
   (λ k. (ap (λ n. drop n seps) {x = length seps - length (drop 1 cs)} {y = (length seps - length cs) + 1} (omega only (drop-length 1 cs, some, le)) k, drop 1 cs))
     ∙ (λ k. (sym (drop-drop 1 (length seps - length cs) seps) k, drop 1 cs))
+
+-- ---- A child whose keys are all in range
+
+under-wider : (s hi : Key) (n : Node) → bytes_keys.le s hi → Under s n → Under hi n
+under-wider s hi n le u = (below-up (keys_of n.all) u.0, atmost-up (seps_in n.walk) u.1)
+  where
+    below-up : (ks : List Key) → Below s ks → Below hi ks
+    below-up [] _ = tt
+    below-up (k ∷ ks) b = (laws.lt-le-trans k s hi b.0 le, below-up ks b.1)
+    atmost-up : (ks : List Key) → KAtMost bytes_keys s ks → KAtMost bytes_keys hi ks
+    atmost-up [] _ = tt
+    atmost-up (k ∷ ks) b = (laws.le-trans k s hi b.0 le, atmost-up ks b.1)
+
+-- The child before `rest` is under `hi`, if the first of `rest` is at most `hi`.
+under-next : (cap : Option Key) (hi : Key) (rest : List Key) (n : Node) → UnderCap (cap_after cap rest) n
+    → AtMostNext hi rest → Under hi n
+under-next _ _ [] _ _ none = absurd none
+under-next _ hi (s ∷ _) n u le = under-wider s hi n le u
 
 -- ---- Where a leaf is cut
 
@@ -271,10 +290,16 @@ impl-Iterator-for-Range-a-next-loop-node-init known =
   let done = drop-past laws i known.loop-i.self-leaf.now (omega only (known.if-i-end.is, whole)) in
   let tr : c.all ++ trail (S2 ++ pushed ∷ []) ≡ drop i known.loop-i.self-leaf.now ++ trail S =
         grind (trail-snoc laws S2 pushed, append_assoc, enter.3, trail-snoc laws S2 r, split, done) in
+  let next = rung-next rung.seps.now rung.kids.now some lens ∙ ap (λ l. (drop 1 l.0, drop 1 l.1)) (sym same) in
+  let rest : drop (length rung.seps.now - (known.len-2.result - 1)) rung.seps.now ≡ drop 1 r.0 =
+        ap (λ n. drop (length rung.seps.now - n) rung.seps.now) {y = length (drop 1 rung.kids.now)}
+          (omega only (drop-length 1 rung.kids.now, known.len-2.ensures.value)) ∙ (λ k. (next k).0) in
   subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
-      × (hi ≡ hi) × Capped None T × UnderCap (cap_of None T) c) stack_is
+      × (hi ≡ hi) × Capped None T × UnderCap (cap_of None T) c × ((known.reached-whole.result ≡ true) → Under hi c)) stack_is
     (ap (until hi) tr ∙ inv.0 ∙ sym known.fields_of-self.is, inv.1, capped-snoc laws None S2 pushed un.0 enter.0 enter.1,
-      subst⁻¹ (λ k. UnderCap k c) (cap-snoc laws None S2 pushed) enter.2)
+      subst⁻¹ (λ k. UnderCap k c) (cap-snoc laws None S2 pushed) enter.2,
+      λ on. under-next (cap_of None S2) hi (drop 1 r.0) c enter.2
+        (subst (AtMostNext hi) rest (known.reached-whole.ensures.value on)))
 
 pub impl-Iterator-for-Range-a-next-loop-node-preserved {𝓁} : impl-Iterator-for-Range-a-next-loop-node-preserved-goal {𝓁}
 impl-Iterator-for-Range-a-next-loop-node-preserved known =
@@ -301,10 +326,12 @@ impl-Iterator-for-Range-a-next-loop-node-preserved known =
         grind (trail-snoc laws S pushed, append_assoc, entries-first laws cs c found) in
   let child = cap-child laws cap [] seps cs 0 c f (omega) found (cap-branch-child laws page_fill cap seps cs 0 c under found) in
   subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
-      × (hi ≡ known.fields_of-self.hi.now) × Capped None T × UnderCap (cap_of None T) c) stack_is
+      × (hi ≡ known.fields_of-self.hi.now) × Capped None T × UnderCap (cap_of None T) c
+      × ((known.reached-whole.result ≡ true) → Under hi c)) stack_is
     (ap (until hi) tr ∙ grind (node_is, inv.0), inv.1,
       capped-snoc laws None S pushed inv.2 (cap-ok laws page_fill cap seps cs 0 under) (rung-drop laws [] seps cs 0 f (omega)),
-      subst⁻¹ (λ k. UnderCap k c) (cap-snoc laws None S pushed) child)
+      subst⁻¹ (λ k. UnderCap k c) (cap-snoc laws None S pushed) child,
+      λ on. cap-branch-child laws page_fill (Some hi) seps cs 0 c (subst (Under hi) node_is (inv.4 on)) found)
 
 pub impl-Iterator-for-Range-a-next-loop-i-preserved-2 {𝓁} : impl-Iterator-for-Range-a-next-loop-i-preserved-2-goal {𝓁}
 impl-Iterator-for-Range-a-next-loop-i-preserved-2 known =
@@ -323,6 +350,24 @@ impl-Iterator-for-Range-a-next-loop-i-preserved-2 known =
         ] in
   let done = enter-cut hi l known.until-end.result S T inv.2 under e.sorted e.belongs way in
   (sym (done.0 l) ∙ grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, done.1, done.2, done.3)
+
+pub impl-Iterator-for-Range-a-next-until-end-requires {𝓁} : impl-Iterator-for-Range-a-next-until-end-requires-goal {𝓁}
+impl-Iterator-for-Range-a-next-until-end-requires known on =
+  let node_is : known.loop-node.node.now ≡ leaf_node known.in-Leaf.field-0 = grind (known.in-Leaf.is) in
+  (subst (Under known.fields_of-self.hi.now) node_is (known.loop-node.invariant.4 on)).0
+
+pub impl-Iterator-for-Range-a-next-reached-whole-requires {𝓁} : impl-Iterator-for-Range-a-next-reached-whole-requires-goal {𝓁}
+impl-Iterator-for-Range-a-next-reached-whole-requires known =
+  let S = known.loop-i.self-stack in
+  let S2 = known.borrow-pop.new in
+  let r = known.in-Some.field-0 in
+  let rung = known.fields_of-rung in
+  let split : S ≡ S2 ++ r ∷ [] =
+        pop-split laws S r (grind (known.pop.ensures.last, known.in-Some.is)) ∙ ap (λ t. t ++ r ∷ []) (sym known.pop.ensures.rest) in
+  let un = capped-unsnoc laws None S2 r (subst (Capped None) split known.loop-i.invariant.2) in
+  let lens = rung-lens rung.seps.now rung.kids.now
+        (subst (λ l. length l.0 ≡ length l.1) rung.is (rung-length laws r.0 r.1 un.2)) in
+  omega only (lens, known.len-2.ensures.value)
 
 pub impl-BPlusTreeMap-range-returns-in-Leaf {𝓁} : impl-BPlusTreeMap-range-returns-in-Leaf-goal {𝓁}
 impl-BPlusTreeMap-range-returns-in-Leaf known =

@@ -26,7 +26,7 @@ Contracts see the map as the list of its entries, `(key, value)`, in ascending k
 - `get(k)` lends the value at `k` in that list, as an `Option<&[u8]>`.
 - `insert(k, v)` copies `k` and `v` in and returns the old value, leaves exactly the old list with `(k, v)` put in its place, and grows `len` by one exactly when `k` was new.
 - `remove(k)` returns the removed value, leaves exactly the old list without `k`'s entry, and shrinks `len` by one exactly when `k` was there.
-- `range(lo, hi)` is an `Iterator` that lends exactly the entries with `lo ≤ key < hi`, in key order, one at a time, as `(&[u8], &[u8])`; nothing is copied. It goes down to the leaf where `lo` belongs and keeps the path it came down as a stack: for each branch above its leaf, its separators and a slice of the children after the one it went into. When its leaf runs out it pops a level, pushes back the rest of it, and goes down that level's first child to its leftmost leaf. It compares the last key of each leaf with `hi`: if that is in range, so is the whole leaf, and no other key is compared. Its contract is std's iterator contract: each `next` returns the first entry still in range, and `None` once there are none.
+- `range(lo, hi)` is an `Iterator` that lends exactly the entries with `lo ≤ key < hi`, in key order, one at a time, as `(&[u8], &[u8])`; nothing is copied. It goes down to the leaf where `lo` belongs and keeps the path it came down as a stack: for each branch above its leaf, its separators and a slice of the children after the one it went into. When its leaf runs out it pops a level, pushes back the rest of it, and goes down that level's first child to its leftmost leaf. It compares one key a leaf with `hi`, the separator after it or else its last key: if that shows the whole leaf to be in range, no other key is compared. Its contract is std's iterator contract: each `next` returns the first entry still in range, and `None` once there are none.
 - `len()` is the list's length, and `is_empty()` says whether it's zero.
 
 Invariants that hold after every operation:
@@ -63,7 +63,7 @@ Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with random keys and 8-byte v
 | range of 100 | 412 | 697 | 1156 | 1219 |
 | range of 10,000 | 25,517 | 32,132 | 55,294 | 29,927 |
 
-The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys, where `BTreeMap` takes about half the time. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
+The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys, where `BTreeMap` takes about half the time. These ranges read only the values. A caller that reads the keys too finds this map at least level there: 52,144 against 70,576 at 100,000 keys, the best of 9 runs. `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
 With random `u64` keys and `u64` values, in nanoseconds (medians of 14 interleaved runs, 21 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 

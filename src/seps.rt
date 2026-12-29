@@ -2,6 +2,7 @@
 
 use core::marker::Model;
 use crate::leaf::share;
+use core::cmp::Ordering;
 use crate::page::{HDR, PAGE, Page};
 
 ghost {
@@ -45,6 +46,16 @@ impl Seps {
         ensures { result ≡ specs.seps.weight self.now }
     {
         self.page.used() - HDR
+    }
+
+    /// Whether `hi` is at or above the first of the last `left` separators: then every key before it is below `hi`.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn reached(&self, left: usize, hi: &[u8]) -> bool
+        requires { left ≤ length self.now }
+        ensures { (result ≡ true) → specs.AtMostNext hi.now (drop (length self.now - left) self.now) }
+    {
+        left > 0 && self.page.cmp_key(self.page.len() - left, hi) != Ordering::Greater
     }
 
     /// The child where `key` goes: how many separators are at or below it.
