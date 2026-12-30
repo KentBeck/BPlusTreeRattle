@@ -1,9 +1,9 @@
 -- Facts about a map's entries: zip, find and put, for any key order that keeps the laws.
 
-from RattleGenerated.Prelude use List, None, Some, [], cond, length, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use List, None, Some, [], cond, false, inl, inr, length, refl, true, ◌++◌, ◌∷◌, ◌≡◌
 from std.Path use ap
 from Rattle.bplustree.specs.Keyed use Keys, Above, Below, find, lookup, put, without, zip
-from Rattle.bplustree.crate.proofs.Keys use Laws, eqb-of-gt, eqb-of-lt, eqb-refl, ltb-of-le, ltb-of-lt
+from Rattle.bplustree.crate.proofs.Keys use Laws, eqb-of-gt, eqb-of-lt, eqb-refl, eqb-sym, ltb-of-le, ltb-of-lt
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 
 mod _ {K : Type 0} {O : Keys K} (L : Laws O) {V : Type 0} where
@@ -76,3 +76,36 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) {V : Type 0} where
     by_bool (O.eqb e.0 key)
       (λ same. absurd (grind (none, same)))
       λ other. grind (without-absent key rest (grind (none, other)), other)
+
+  -- ---- Get after insert. `insert` leaves `put key v entries` and `get` gives `find`, so these say what a `get` gives
+  -- after an `insert`. `docs/get-after-insert.md` tells the whole proof in words.
+
+  -- The key that was put has its new value.
+  pub find-put-same : (key : K) (v : V) (entries : List (K × V)) → find O (put O key v entries) key ≡ Some v
+  find-put-same key v [] = grind (eqb-refl L key)
+  find-put-same key v (e ∷ rest) =
+    by_bool (O.ltb key e.0)
+      (λ before. grind (before, eqb-refl L key))
+      λ not_before. by_bool (O.eqb key e.0)
+        (λ same. grind (not_before, same, eqb-sym L key e.0 same))
+        λ other.
+          let passed : O.eqb e.0 key ≡ false =
+                by_bool (O.eqb e.0 key) (λ same. absurd (grind (other, eqb-sym L e.0 key same))) λ e. e in
+          grind (not_before, other, passed, find-put-same key v rest)
+
+  -- Every other key has the value it had.
+  pub find-put-other : (key j : K) (v : V) (entries : List (K × V)) → O.eqb key j ≡ false
+      → find O (put O key v entries) j ≡ find O entries j
+  find-put-other key j v [] other = grind other
+  find-put-other key j v (e ∷ rest) other =
+    by_bool (O.ltb key e.0)
+      (λ before. grind (before, other))
+      λ not_before. by_bool (O.eqb key e.0)
+        (λ same.
+          let both = L.eqb-true key e.0 same in
+          let still : O.eqb e.0 j ≡ false = elim (L.eqb-false key j other) [
+                | inl lt ↦ eqb-of-lt L e.0 j (L.le-lt-trans e.0 key j both.1 lt)
+                | inr lt ↦ eqb-of-gt L e.0 j (L.lt-le-trans j key e.0 lt both.0)
+              ] in
+          grind (not_before, same, still))
+        λ apart. grind (not_before, apart, find-put-other key j v rest other)

@@ -88,6 +88,8 @@ With random `u64` keys and `u64` values, in nanoseconds (the best of 55 interlea
 
 These are best runs because the machine was busy, above all at the larger size, where in a quiet sitting both maps are faster; read them as rough. Sums of 100 at the smaller size, timed by themselves, take 137 against 153. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. A search looks at a whole row of 64, whose unused slots hold the largest number, in two rounds of probes, the last key of each eight and then one eight. The probes of a round don't wait for each other, and no branch depends on the key. `get` takes three rounds of fewer probes instead, which is faster when nothing waits for the answer, as then the processor works on several gets at once. Making room in a row for a small item takes the same steps wherever the item goes, so the processor has nothing to guess wrong there either. A range looks at the last key of each leaf: if it is in range, so is the whole leaf, and no other key is compared. As it enters a leaf it also reads a little of the next, so that the processor fetches that one meanwhile, if the range goes that far. It keeps no level of the tree that lies past its end, so a short one usually needs no memory of its own.
 
+[Get after insert](docs/get-after-insert.md) tells in words why a `get` after an `insert` gives the value that was put, and says where each step of the proof is.
+
 See `CLAUDE.md` for the plan.
 
 ## Building
