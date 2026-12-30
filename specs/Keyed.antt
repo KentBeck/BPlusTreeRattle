@@ -6,6 +6,7 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌,
     ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from RattleOwnership.References use RefValue
+from native.List use get_elem?
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, Less, Ordering, is_eq
 
 -- How keys compare: below, at most, and the same as tests.
@@ -228,6 +229,23 @@ mod _ {K V : Type 0} where
   abbrev pub trail : List (List K × List (Node K V)) → List (K × V)
   trail [] = []
   trail (l ∷ ls) = trail ls ++ entries_of l.1
+
+  -- The levels with one more, unless it has no children left.
+  abbrev pub onto : List (List K × List (Node K V)) → List K × List (Node K V) → List (List K × List (Node K V))
+  onto ls (_, []) = ls
+  onto ls (seps, n ∷ ns) = ls ++ (seps, n ∷ ns) ∷ []
+
+  -- Every level has a child left.
+  abbrev pub Kept : List (List K × List (Node K V)) → Type 0
+  Kept [] = ⊤
+  Kept (l ∷ ls) = (1 ≤ length l.1) × Kept ls
+
+  -- The levels before and after taking the next child, `n`: the innermost level's first.
+  abbrev pub Steps : List (List K × List (Node K V)) → Option (Node K V) → List (List K × List (Node K V)) → Type 0
+  Steps old None new = (old ≡ []) × (new ≡ [])
+  Steps old (Some n) new =
+    (ls : List (List K × List (Node K V))) × (l : List K × List (Node K V))
+      × (old ≡ ls ++ l ∷ []) × (get_elem? l.1 0 ≡ Some n) × (new ≡ onto ls (drop 1 l.0, drop 1 l.1))
 
   -- The cap of the node the cursor is in.
   abbrev pub cap_of : Option K → List (List K × List (Node K V)) → Option K

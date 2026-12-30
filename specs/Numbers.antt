@@ -21,7 +21,7 @@ from Rattle.bplustree.specs.Keyed use
     fill_at as Kfill_at, Short as KShort, Pair as KPair, Grows as KGrows, Merged as KMerged, Enough as KEnough,
     Near as KNear, Loses as KLoses, counts, Fits as KFits, Rung as KRung, trail as Ktrail, AllUnder as KAllUnder,
     CapOK as KCapOK, Capped as KCapped, cap_of as Kcap_of, both_now as Kboth_now, UnderCap as KUnderCap,
-    cap_after as Kcap_after
+    cap_after as Kcap_after, onto as Konto, Kept as KKept, Steps as KSteps
 
 -- A map is the list of its entries, (key, value), whose keys ascend.
 
@@ -273,6 +273,18 @@ mod _ {V : Type 0} where
   -- The entries that the levels have left, the top level (the list's end) first.
   abbrev pub trail : List (List ℕ × List (Node V)) → List (ℕ × V)
   trail = Ktrail
+
+  -- The levels with one more, unless it has no children left.
+  abbrev pub onto : List (List ℕ × List (Node V)) → List ℕ × List (Node V) → List (List ℕ × List (Node V))
+  onto = Konto
+
+  -- Every level has a child left.
+  abbrev pub Kept : List (List ℕ × List (Node V)) → Type 0
+  Kept = KKept
+
+  -- The levels before and after taking the next child, if there is one.
+  abbrev pub Steps : List (List ℕ × List (Node V)) → Option (Node V) → List (List ℕ × List (Node V)) → Type 0
+  Steps = KSteps
 
   -- Every node is under `c`.
   abbrev pub AllUnder : ℕ → List (Node V) → Type 0

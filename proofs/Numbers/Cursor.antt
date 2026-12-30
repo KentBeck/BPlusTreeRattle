@@ -1,13 +1,13 @@
 -- Facts about a cursor's path: the levels above its leaf, each with the separators and children it has left.
 
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use List, Option, Some, [], drop, ◌+◌, length, ◌-◌, take, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, Option, Some, [], drop, ◌+◌, length, refl, ◌-◌, take, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr, None
 from native.List use get_elem?
 from std.List use append-nil
-from std.Path use subst, subst⁻¹
+from std.Path use subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Numbers use
     Ascending, BelongsAt, between, zip, AllUnder, AtLeast, AtMost, Below, BelowCap, CapOK, Capped, Past, Fenced, Node,
-    RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after, cap_of, entries_of, keys_of, trail, until
+    RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after, cap_of, entries_of, keys_of, Kept, onto, trail, until
 from Rattle.bplustree.crate.proofs.Numbers.Branch use keys-append, atleast-lower, fenced-atleast
 from Rattle.bplustree.specs.Keyed use counts
 from Rattle.bplustree.crate.proofs.Keys use nat_laws
@@ -48,6 +48,40 @@ mod _ {V : Type 0} where
   pub capped-unsnoc : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V))
       → Capped c (ls ++ l ∷ []) → Capped c ls × CapOK (cap_of c ls) l × Rung l.0 l.1
   capped-unsnoc = G.capped-unsnoc nat_laws
+
+  -- ---- The same for a level that is left out if it has no children
+
+  pub trail-onto : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V))
+      → trail (onto ls l) ≡ entries_of l.1 ++ trail ls
+  trail-onto = G.trail-onto nat_laws
+
+  pub cap-onto : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → Rung l.0 l.1
+      → cap_of c (onto ls l) ≡ cap_after (cap_of c ls) l.0
+  cap-onto = G.cap-onto nat_laws
+
+  pub capped-onto : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V))
+      → Capped c ls → CapOK (cap_of c ls) l → Rung l.0 l.1 → Capped c (onto ls l)
+  capped-onto = G.capped-onto nat_laws
+
+  -- What pushing the level beside a stack onto it, unless it's empty, leaves is what the two were.
+  pub onto-full : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → 1 ≤ length l.1
+      → onto ls l ≡ ls ++ l ∷ []
+  onto-full _ (_, []) full = absurd (omega only full)
+  onto-full _ (_, _ ∷ _) _ = refl
+
+  pub onto-none : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → length l.1 ≡ 0 → onto ls l ≡ ls
+  onto-none _ (_, []) _ = refl
+  onto-none _ (_, _ ∷ _) none = absurd (omega only none)
+
+  pub kept-snoc : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → Kept ls → 1 ≤ length l.1
+      → Kept (ls ++ l ∷ [])
+  kept-snoc [] _ _ full = (full, tt)
+  kept-snoc (_ ∷ ls) l k full = (k.0, kept-snoc ls l k.1 full)
+
+  pub kept-unsnoc : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → Kept (ls ++ l ∷ [])
+      → Kept ls × (1 ≤ length l.1)
+  kept-unsnoc [] _ k = (tt, k.0)
+  kept-unsnoc (_ ∷ ls) l k = let r = kept-unsnoc ls l k.1 in ((k.0, r.0), r.1)
 
   -- ---- Going down into child `j` of a branch
 
@@ -160,6 +194,27 @@ mod _ {V : Type 0} where
 
   pub trail-past : (c : Option ℕ) (ls : List (List ℕ × List (Node V))) → Capped c ls → Past (cap_of c ls) (keys_of (trail ls))
   trail-past = G.trail-past nat_laws
+
+-- If the first separator of the innermost level is at least `hi`, everything on the stack is.
+pub past-level : {V : Type 0} (hi s : ℕ) (seps : List ℕ) (kids : List (Node V)) (ls : List (List ℕ × List (Node V)))
+    → get_elem? seps 0 ≡ Some s → hi ≤ s → Rung seps kids → Capped None (onto ls (seps, kids))
+    → AtLeast hi (keys_of (trail (onto ls (seps, kids))))
+past-level _ _ [] _ _ found _ _ _ = absurd (grind only found)
+past-level hi s (x ∷ ss) kids ls found le rung capped =
+  let same : x ≡ s = grind found in
+  let xs = keys_of (trail (onto ls (x ∷ ss, kids))) in
+  let past = subst (λ k. Past k xs) (cap-onto None ls (x ∷ ss, kids) rung) (trail-past None (onto ls (x ∷ ss, kids)) capped) in
+  atleast-lower x hi xs past (subst⁻¹ (λ y. hi ≤ y) same le)
+
+-- What a stack holds, once its innermost level is the one beside it or, if that has no children, the last one before.
+pub innermost : {V : Type 0} (far far2 : List (List ℕ × List (Node V))) (near near2 : List ℕ × List (Node V)) → Kept far
+    → ((length near.1 ≡ 0) × (far ≡ far2 ++ near2 ∷ [])) ⊎ ((1 ≤ length near.1) × (near2 ≡ near) × (far2 ≡ far))
+    → (onto far near ≡ far2 ++ near2 ∷ []) × Kept far2 × (1 ≤ length near2.1)
+innermost far far2 near near2 kept (inl way) =
+  let un = kept-unsnoc far2 near2 (subst Kept way.1 kept) in
+  (onto-none far near way.0 ∙ way.1, un.0, un.1)
+innermost far far2 near near2 kept (inr way) =
+  (onto-full far near way.0 ∙ sym (λ i. way.2 i ++ way.1 i ∷ []), subst⁻¹ Kept way.2 kept, subst⁻¹ (λ l. 1 ≤ length l.1) way.1 way.0)
 
 pub stop-above : (cap : Option ℕ) (k hi : ℕ) (xs : List ℕ) → BelowCap cap (k ∷ []) → hi ≤ k → Past cap xs → AtLeast hi xs
 stop-above = G.stop-above nat_laws

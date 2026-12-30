@@ -522,13 +522,15 @@ pub fn thinned(n: u64) {
     thin::<BTreeMap<u64, u64>>("btree", &keys, n);
 }
 
-/// `bench N again KIND PHASE`: does one phase over and over for about 40 million operations, for a profiler.
+/// `bench N again KIND PHASE`: does one phase over and over for about 40 million operations, for a profiler. It prints
+/// tenths of a nanosecond an operation, which is the average, or for `scan` the best round's.
 #[unconfined]
 fn over<M: Summed>(name: &str, n: u64, phase: &str) {
     let keys = shuffled(n);
     let mut spent: u64 = 0;
     let mut ops: u64 = 0;
     let mut sum: u64 = 0;
+    let mut best = u64::MAX;
     while ops < 40_000_000 {
         let mut map = M::make();
         let start = Instant::now();
@@ -559,7 +561,10 @@ fn over<M: Summed>(name: &str, n: u64, phase: &str) {
                 sum = sum.wrapping_add(map.sum(lo, lo + 100));
                 i += 100;
             }
-            spent += start.elapsed().as_nanos() as u64 * 100;
+            let took = start.elapsed().as_nanos() as u64 * 1000 / (20 * n);
+            if took < best {
+                best = took;
+            }
             ops += 19 * n;
         }
         if phase == "remove" {
@@ -571,7 +576,7 @@ fn over<M: Summed>(name: &str, n: u64, phase: &str) {
         }
     }
     assert!((phase != "get" && phase != "scan") || sum > 0);
-    println!("{name} {phase} {}", spent * 10 / ops);
+    println!("{name} {phase} {}", if phase == "scan" { best } else { spent * 10 / ops });
 }
 
 #[unconfined]

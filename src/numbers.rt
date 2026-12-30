@@ -457,16 +457,77 @@ impl<'a, V> Model for Rung<'a, V> {
     ghost Rung = { λ seps kids. (seps.now, kids.now) };
 }
 
+/// The levels a cursor has left, the innermost last: a stack that keeps its last level beside it, where a short scan can
+/// use it without allocating or going to memory. A level with no children left isn't kept.
+#[derive(Drop)]
+struct Path<'a, V> {
+    near: Rung<'a, V>,
+    far: Vec<Rung<'a, V>>,
+    ghost kept: { specs.numbers.Kept far },
+}
+
+impl<'a, V> Model for Path<'a, V> {
+    ghost Value = { List (List ℕ × List (specs.numbers.Node V)) };
+    ghost Path = { λ near far. specs.numbers.onto far near };
+}
+
+impl<'a, V: Drop> Path<'a, V> {
+    #[inline(always)]
+    fn new() -> Path<'a, V>
+        ensures { result ≡ [] }
+    {
+        Path { near: Rung { seps: &[], kids: &[] }, far: Vec::new() }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, rung: Rung<'a, V>)
+        ensures { self.new ≡ specs.numbers.onto self.old rung }
+    {
+        let up = core::mem::replace(&mut self.near, rung);
+        if up.kids.len() > 0 {
+            self.far.push(up);
+        }
+    }
+
+    /// Takes the next child, the first of the innermost level's.
+    #[inline(always)]
+    fn step(&mut self, hi: u64) -> Option<&'a Node<V>>
+        requires { specs.numbers.Capped None self.old }
+        ensures { specs.numbers.Steps self.old (elim result [ Some n ↦ Some n.now | None ↦ None ]) self.new }
+    {
+        if self.near.kids.len() == 0 {
+            match self.far.pop() {
+                Some(rung) => self.near = rung,
+                None => return None,
+            }
+        }
+        let Rung { seps, kids } = self.near;
+        if seps.len() > 1 && seps[1] < hi {
+            fetch_second(kids);
+        }
+        self.near = Rung { seps: &seps[1..], kids: &kids[1..] };
+        Some(&kids[0])
+    }
+
+    #[inline(always)]
+    fn clear(&mut self)
+        ensures { self.new ≡ [] }
+    {
+        self.near = Rung { seps: &[], kids: &[] };
+        self.far.clear();
+    }
+}
+
 /// A cursor over the entries whose keys are in a range, in key order. It keeps the path from the root to its leaf.
 #[derive(Drop)]
 pub struct Range<'a, V> {
-    stack: Vec<Rung<'a, V>>,
+    path: Path<'a, V>,
     keys: &'a [u64],
     values: &'a [V],
     i: usize,
     hi: u64,
-    ghost capped: { specs.numbers.Capped None stack },
-    ghost under: { specs.numbers.BelowCap (specs.numbers.cap_of None stack) keys.now },
+    ghost capped: { specs.numbers.Capped None path },
+    ghost under: { specs.numbers.BelowCap (specs.numbers.cap_of None path) keys.now },
     ghost same_length: { length keys.now ≡ length values.now },
     ghost ascending: { specs.numbers.Ascending keys.now },
     ghost below: { specs.numbers.Below hi keys.now },
@@ -475,7 +536,7 @@ pub struct Range<'a, V> {
 /// Contracts see a cursor as the entries it has left.
 impl<'a, V> Model for Range<'a, V> {
     ghost Value = { List (ℕ × V) };
-    ghost Range = { λ stack keys values i hi. specs.numbers.until hi (drop i (specs.numbers.zip keys.now values.now) ++ specs.numbers.trail stack) };
+    ghost Range = { λ path keys values i hi. specs.numbers.until hi (drop i (specs.numbers.zip keys.now values.now) ++ specs.numbers.trail path) };
 }
 
 impl<'a, V: Drop> Iterator for Range<'a, V> {
@@ -493,23 +554,17 @@ impl<'a, V: Drop> Iterator for Range<'a, V> {
                 self.i = i + 1;
                 return Some((&self.keys[i], &self.values[i]));
             }
-            let rung = match self.stack.pop() {
-                Some(rung) => rung,
+            let mut node: &'a Node<V> = match self.path.step(self.hi) {
+                Some(node) => node,
                 None => return None,
             };
-            if rung.kids.len() == 0 {
-                continue;
-            }
-            fetch_second(rung.kids);
-            self.stack.push(Rung { seps: &rung.seps[1..], kids: &rung.kids[1..] });
-            let mut node: &'a Node<V> = &rung.kids[0];
             loop {
                 match node {
                     Node::Leaf(next) => {
                         let next = &**next;
                         let keys = next.keys.until(self.hi);
                         if keys.len() < next.keys.len() {
-                            self.stack.clear();
+                            self.path.clear();
                         }
                         self.keys = keys;
                         self.values = &next.values.items()[..keys.len()];
@@ -518,7 +573,7 @@ impl<'a, V: Drop> Iterator for Range<'a, V> {
                     }
                     Node::Branch(branch) => {
                         let branch = &**branch;
-                        self.stack.push(Rung { seps: branch.seps.items(), kids: &branch.children.items()[1..] });
+                        self.path.push(Rung { seps: branch.seps.items(), kids: &branch.children.items()[1..] });
                         node = &branch.children.items()[0];
                     }
                 }
@@ -657,7 +712,7 @@ impl<V: Drop> BPlusTreeMap<V> {
     pub fn range(&self, lo: u64, hi: u64) -> Range<'_, V>
         ensures { result ≡ specs.numbers.between lo hi self.now }
     {
-        let mut stack: Vec<Rung<'_, V>> = Vec::new();
+        let mut path: Path<'_, V> = Path::new();
         let mut node: &Node<V> = &self.root;
         loop {
             match node {
@@ -666,14 +721,23 @@ impl<V: Drop> BPlusTreeMap<V> {
                     let i = leaf.keys.place(lo);
                     let keys = leaf.keys.until(hi);
                     if keys.len() < leaf.keys.len() {
-                        stack.clear();
+                        path.clear();
                     }
-                    return Range { stack, keys, values: &leaf.values.items()[..keys.len()], i, hi };
+                    return Range { path, keys, values: &leaf.values.items()[..keys.len()], i, hi };
                 }
                 Node::Branch(branch) => {
                     let branch = &**branch;
                     let j = branch.seps.route(lo);
-                    stack.push(Rung { seps: &branch.seps.items()[j..], kids: &branch.children.items()[j + 1..] });
+                    let seps = &branch.seps.items()[j..];
+                    if seps.len() > 0 && seps[0] >= hi {
+                        path.clear();
+                    } else {
+                        let kids = &branch.children.items()[j + 1..];
+                        if seps.len() > 0 {
+                            fetch_second(&branch.children.items()[j..]);
+                        }
+                        path.push(Rung { seps, kids });
+                    }
                     node = &branch.children.items()[j];
                 }
             }

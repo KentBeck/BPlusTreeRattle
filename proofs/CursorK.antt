@@ -9,7 +9,7 @@ from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
     Fill, Keys, Ascending, StartsAtLeast, BelongsAt, between, until, AllUnder, AtLeast, AtMost, Below, BelowCap,
     CapOK, Capped, Past, Fenced, Node, RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after, cap_of,
-    entries_of, keys_of, trail, zip
+    entries_of, keys_of, onto, trail, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.bplustree.crate.proofs.Keys use Laws, leb-of-lt, ltb-of-lt
 from Rattle.bplustree.crate.proofs.BranchK use
@@ -69,6 +69,23 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
         → Capped O c (ls ++ l ∷ []) → Capped O c ls × CapOK O (cap_of c ls) l × Rung O l.0 l.1
     capped-unsnoc _ [] _ h = (tt, h.0, h.1)
     capped-unsnoc c (x ∷ ls) l h = let r = capped-unsnoc (cap_after c x.0) ls l h.2 in ((h.0, h.1, r.0), r.1, r.2)
+
+    -- ---- The same for a level that is left out if it has no children
+
+    pub trail-onto : (ls : List (List K × List (Node K V))) (l : List K × List (Node K V))
+        → trail (onto ls l) ≡ entries_of l.1 ++ trail ls
+    trail-onto _ (_, []) = refl
+    trail-onto ls (ss, n ∷ ns) = trail-snoc ls (ss, n ∷ ns)
+
+    pub cap-onto : (c : Option K) (ls : List (List K × List (Node K V))) (l : List K × List (Node K V)) → Rung O l.0 l.1
+        → cap_of c (onto ls l) ≡ cap_after (cap_of c ls) l.0
+    cap-onto c ls (ss, []) r = ap (cap_after (cap_of c ls)) (sym (rung-none ss [] refl r))
+    cap-onto c ls (ss, n ∷ ns) _ = cap-snoc c ls (ss, n ∷ ns)
+
+    pub capped-onto : (c : Option K) (ls : List (List K × List (Node K V))) (l : List K × List (Node K V))
+        → Capped O c ls → CapOK O (cap_of c ls) l → Rung O l.0 l.1 → Capped O c (onto ls l)
+    capped-onto _ _ (_, []) h _ _ = h
+    capped-onto c ls (ss, n ∷ ns) h ok r = capped-snoc c ls (ss, n ∷ ns) h ok r
 
     -- ---- Going down into child `j` of a branch
 

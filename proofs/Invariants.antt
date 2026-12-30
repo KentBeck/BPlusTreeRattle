@@ -9,7 +9,7 @@ pub from Rattle.bplustree.crate.invariants.Numbers use
     numbers-impl-BPlusTreeMap-V-range,
     numbers-impl-Iterator-for-Range-a-V-next, numbers-impl-Node-V-get-size, numbers-impl-Node-V-get-size-settled,
     numbers-Leaf-is_parametric, numbers-Branch-is_parametric, numbers-BPlusTreeMap-is_parametric,
-    numbers-Range-is_parametric
+    numbers-Path-is_parametric, numbers-Range-is_parametric
 
 from Rattle.bplustree.crate.given use
     impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-note-given,

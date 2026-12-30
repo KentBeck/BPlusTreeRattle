@@ -18,11 +18,11 @@ from Rattle.bplustree.contracts use row-Row-read
 from Rattle.bplustree.specs.Row use items
 from native.List use length-map
 from std.List use map, map-append
-from std.Path use ap, subst, sym, ◌∙◌
+from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use leaf_tag, sep_tag, seps_in, keys_in
 from Rattle.bplustree.specs.Numbers use
     weave, marks_of, AllCoherent, AllFull, AllUnder, AtLeast, AtMost, Below, CapOK, Capped, BelowCap, Rung, cap_after,
-    cap_of, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, leaf_node, sizes, top, zip
+    cap_of, Even, Fenced, Full, Level, Node, Over, Under, branch_node, entries_of, keys_of, Kept, leaf_node, onto, sizes, top, zip
 
 -- ---- Two readings of the members of a ring
 
@@ -318,6 +318,34 @@ mod _ {V W : Type 0} where
       → (ms : List Model) → map strip-level (map r ms) ≡ map strip-level (map s ms)
   levels-alike _ _ _ [] = refl
   levels-alike r s h (m ∷ ms) = λ i. h m i ∷ levels-alike r s h ms i
+
+  onto-strip : {U : Type 0} (ls : List (List ℕ × List (Node U))) (l : List ℕ × List (Node U))
+      → map strip-level (onto ls l) ≡ onto (map strip-level ls) (strip-level l)
+  onto-strip _ (_, []) = refl
+  onto-strip {U = U} ls (seps, n ∷ ns) = snoc ls
+    where
+      snoc : (ls : List (List ℕ × List (Node U)))
+          → map strip-level (ls ++ (seps, n ∷ ns) ∷ []) ≡ map strip-level ls ++ strip-level (seps, n ∷ ns) ∷ []
+      snoc [] = refl
+      snoc (x ∷ xs) = ap (λ t. strip-level x ∷ t) (snoc xs)
+
+  pub onto-alike : (ls : List (List ℕ × List (Node V))) (ms : List (List ℕ × List (Node W)))
+      (l : List ℕ × List (Node V)) (m : List ℕ × List (Node W)) → map strip-level ls ≡ map strip-level ms
+      → strip-level l ≡ strip-level m → map strip-level (onto ls l) ≡ map strip-level (onto ms m)
+  onto-alike ls ms l m p q = onto-strip ls l ∙ ap (λ t. onto t (strip-level l)) p
+    ∙ ap (onto (map strip-level ms)) q ∙ sym (onto-strip ms m)
+
+  kept-strip : {U : Type 0} (ls : List (List ℕ × List (Node U)))
+      → (Kept ls → Kept (map strip-level ls)) × (Kept (map strip-level ls) → Kept ls)
+  kept-strip [] = (λ k. k, λ k. k)
+  kept-strip (l ∷ ls) =
+    let same = length-map l.1 strip in
+    let rest = kept-strip ls in
+    (λ k. (subst⁻¹ (λ n. 1 ≤ n) same k.0, rest.0 k.1), λ k. (subst (λ n. 1 ≤ n) same k.0, rest.1 k.1))
+
+  pub kept-alike : (ls : List (List ℕ × List (Node V))) (ms : List (List ℕ × List (Node W)))
+      → map strip-level ls ≡ map strip-level ms → Kept ls → Kept ms
+  kept-alike ls ms same k = (kept-strip ms).1 (subst Kept same ((kept-strip ls).0 k))
 
   pub keys-leaf-alike : (ks : List ℕ) (r : Model → V) (s : Model → W) (ms : List Model)
       → keys_of (zip ks (map r ms)) ≡ keys_of (zip ks (map s ms))

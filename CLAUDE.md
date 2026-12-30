@@ -392,6 +392,30 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - Tried and dropped: halving in six steps (get 21, but insert, remove and chained gets 5 to 14 slower); three rounds everywhere (insert and remove about 2 slower); a leaner search in the leaf alone (26); seven probes and then halving (22, chained gets 5 slower); comparing with `<` instead of looking for `key - 1` (no gain); `probe` written with one sum (no gain once it covers a full row).
      - The sitting that said 187 against 164 at 1M was a bad one: in quiet ones the old search led there too.
      - Refused mutations, 12: a first round of eights, a round left out, no fourth key in a leaf, `key` for `key - 1`, no case for the largest key, `<` for `<=` in each function, a probe one late, a wrong answer from each function, and the two searches swapped.
+  8. (done) Short scans (Kent said "speed up short scans").
+     - **Kept: `Path`**, the levels a cursor has left, as a type of its own whose contract is a plain stack. It holds its innermost level beside the `Vec` (`near` and `far`), so a scan that stays in one branch uses no stack. `step` takes the next child in place, and `push` leaves out a level without children (`onto`). That no stored level is empty is the type's invariant (`Kept`), so `step` needs no loop.
+     - **Kept: `range` drops what is past `hi` on the way down.** If the separator after the child is at least `hi`, that level and all above it are out of range (`past-level`), and the path is cleared.
+     - **Kept: `fetch_second` only if the scan gets there**, by the separator; and `range` does it too, for the leaf after the first.
+     - Sums of 100 by themselves (`bench N again now scan`), best and median ns of 13 runs, before / now / `BTreeMap`: 112, 112 / 94, 95 / 111, 112 at 10,000 keys, 172, 177 / 137, 142 / 153, 157 at 100,000. At 1M the machine was busy: 400, 515 / 295, 342 / 392, 639 in one sitting, and level in another.
+     - All phases, best and median ns of 41 interleaved runs, and at 1M the best of 55 in three sittings, whose medians were too noisy to use:
+
+       | | insert | get | chained get | sum of 100 | sum of 10,000 | remove |
+       |---|---|---|---|---|---|---|
+       | 10,000: before | 44, 50 | 13, 13 | 38, 39 | 123, 127 | 4863, 5174 | 40, 42 |
+       | now | 45, 50 | 13, 13 | 38, 40 | 122, 129 | 4378, 4577 | 40, 42 |
+       | `BTreeMap` | 46, 51 | 14, 15 | 38, 40 | 132, 137 | 7842, 7888 | 38, 39 |
+       | 100,000: before | 61, 67 | 23, 28 | 64, 69 | 182, 233 | 5890, 6357 | 58, 62 |
+       | now | 62, 67 | 23, 26 | 63, 71 | 150, 199 | 4636, 4937 | 59, 63 |
+       | `BTreeMap` | 68, 71 | 28, 32 | 65, 73 | 159, 186 | 8201, 8976 | 58, 63 |
+       | 1M: before | 132 | 96 | 307 | 586 | 14,519 | 144 |
+       | now | 127 | 101 | 299 | 434 | 10,475 | 153 |
+       | `BTreeMap` | 143 | 121 | 326 | 556 | 19,342 | 160 |
+
+     - `get`, `insert` and `remove` didn't change, so their columns say how much is noise.
+     - Shape matters: the same `Path` with `pop` and then `push` took 187 at 100,000 keys, more than before, as the level went through an empty one and the running sum was pushed out of its register. Allocation was never the cost (1% of samples).
+     - Tried and dropped: only dropping levels past `hi` (no gain at 100,000); no early fetch (slower there); skipping the look at a leaf's last key when the separator says it is whole (no gain); the lookups' three-round search for `lo`, for `hi`, or both (each slower).
+     - Refused mutations, 10: a level dropped too soon (three ways), `clear` forgetting either part, `push` keeping an empty level or losing a last child, `step` taking the wrong child, keeping the child, or going up with a child left.
+     - The byte-string map's cursor still has the plain stack.
 
 ### Risks
 

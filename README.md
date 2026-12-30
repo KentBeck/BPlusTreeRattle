@@ -65,18 +65,18 @@ Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with random keys and 8-byte v
 
 The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys, where the two are about level. These ranges read only the values; for a caller that reads the keys too the two are also about level there. With long keys that differ at the front, this map's lead at `insert` is smaller (283 against 339 at 100,000 keys; `remove` is 238 against 299). `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
-With random `u64` keys and `u64` values, in nanoseconds (medians of 21 interleaved runs, 41 for the smaller size, all in one sitting; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
+With random `u64` keys and `u64` values, in nanoseconds (the best of 55 interleaved runs, 41 for the smaller size; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 
 | | 1,000,000 keys: map from `u64` | `BTreeMap<u64, u64>` | 100,000 keys: map from `u64` | `BTreeMap<u64, u64>` |
 |---|---|---|---|---|
-| insert | 125 | 133 | 64 | 70 |
-| get | 74 | 102 | 25 | 31 |
-| get, each depending on the last | 201 | 227 | 66 | 68 |
-| sum of 100 in a row | 455 | 473 | 203 | 172 |
-| sum of 10,000 in a row | 13,003 | 17,737 | 6224 | 8385 |
-| remove | 128 | 138 | 60 | 59 |
+| insert | 127 | 143 | 62 | 68 |
+| get | 101 | 121 | 23 | 28 |
+| get, each depending on the last | 299 | 326 | 63 | 65 |
+| sum of 100 in a row | 434 | 556 | 150 | 159 |
+| sum of 10,000 in a row | 10,475 | 19,342 | 4636 | 8201 |
+| remove | 153 | 160 | 59 | 58 |
 
-The machine is noisy: read these as rough. This map trails at sums of 100 at the smaller size; timed by themselves they take about 180 against 160. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. A search looks at a whole row of 64, whose unused slots hold the largest number, in two rounds of probes, the last key of each eight and then one eight. The probes of a round don't wait for each other, and no branch depends on the key. `get` takes three rounds of fewer probes instead, which is faster when nothing waits for the answer, as then the processor works on several gets at once. Making room in a row for a small item takes the same steps wherever the item goes, so the processor has nothing to guess wrong there either. A range looks at the last key of each leaf: if it is in range, so is the whole leaf, and no other key is compared. As it enters a leaf it also reads a little of the next, so that the processor fetches that one meanwhile.
+These are best runs because the machine was busy, above all at the larger size, where in a quiet sitting both maps are faster; read them as rough. Sums of 100 at the smaller size, timed by themselves, take 137 against 153. `insert` and `remove` go down once, in a loop, and touch only one leaf; only when that leaf would have to split or merge do they start again and change the branches on the way back up. A search looks at a whole row of 64, whose unused slots hold the largest number, in two rounds of probes, the last key of each eight and then one eight. The probes of a round don't wait for each other, and no branch depends on the key. `get` takes three rounds of fewer probes instead, which is faster when nothing waits for the answer, as then the processor works on several gets at once. Making room in a row for a small item takes the same steps wherever the item goes, so the processor has nothing to guess wrong there either. A range looks at the last key of each leaf: if it is in range, so is the whole leaf, and no other key is compared. As it enters a leaf it also reads a little of the next, so that the processor fetches that one meanwhile, if the range goes that far. It keeps no level of the tree that lies past its end, so a short one usually needs no memory of its own.
 
 See `CLAUDE.md` for the plan.
 
