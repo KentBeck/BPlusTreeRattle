@@ -12,7 +12,7 @@ pub from Rattle.bplustree.crate.invariants.Numbers use
     numbers-Path-is_parametric, numbers-Range-is_parametric
 
 from Rattle.bplustree.crate.given use
-    impl-Iterator-for-Range-a-next-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-note-given,
+    impl-Range-a-onward-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-note-given,
     heads-shared-given, heads-impl-Heads-below-given, page-copy_run-given, page-impl-Page-route-given, page-impl-Page-weigh-given, page-impl-Page-append-given, leaf-cut-given
 from Rattle.bplustree.contracts use Node-Value
 from Rattle.bplustree.specs use BelowCap, Capped, Cut, Under, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
@@ -37,16 +37,16 @@ impl-BPlusTreeMap-range = record {
 
 -- What is left to lend stays what it was; the stack stays capped, and the leaf, or the node on the way down, under
 -- its cap.
-abbrev pub impl-Iterator-for-Range-a-next {𝓁} : impl-Iterator-for-Range-a-next-given {𝓁, _}
-impl-Iterator-for-Range-a-next = record {
+abbrev pub impl-Range-a-onward {𝓁} : impl-Range-a-onward-given {𝓁, _}
+impl-Range-a-onward = record {
   loop-i = λ now.
-    (until now.fields_of-self.hi.now (drop now.fields_of-self.i now.fields_of-self.leaf.now ++ trail now.fields_of-self.path)
+    (until now.fields_of-self.hi.now (drop now.fields_of-self.i now.fields_of-self.leaf ++ trail now.fields_of-self.path)
       ≡ until now.fields_of-self-initial.hi.now
-          (drop now.fields_of-self-initial.i now.fields_of-self-initial.leaf.now ++ trail now.fields_of-self-initial.path))
+          (drop now.fields_of-self-initial.i now.fields_of-self-initial.leaf ++ trail now.fields_of-self-initial.path))
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)
     × Capped None now.fields_of-self.path
-    × BelowCap (cap_of None now.fields_of-self.path) (keys_of now.fields_of-self.leaf.now)
-    × Cut now.fields_of-self.hi.now now.fields_of-self.leaf.now now.fields_of-self.end now.fields_of-self.path;
+    × BelowCap (cap_of None now.fields_of-self.path) (keys_of now.fields_of-self.leaf)
+    × Cut now.fields_of-self.hi.now now.fields_of-self.leaf now.fields_of-self.end now.fields_of-self.path;
   loop-node = λ now.
     (until now.fields_of-self.hi.now (now.node.now.all ++ trail now.fields_of-self.path) ≡ now.args.self.old)
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)

@@ -21,7 +21,7 @@ from Rattle.bplustree.specs.Keyed use seps_in, AtMost as KAtMost, Ascending as K
 from Rattle.bplustree.crate.proofs.RangesK use atleast-from, until-append, until-atleast
 from Rattle.bplustree.crate.proofs.SortedK use ascending-drop
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, drop_next
-from Rattle.bplustree.specs.Page use key_of_cell, page_fill
+from Rattle.bplustree.specs.Page use key_of_cell, page_fill, value_of_cell
 from RattleGenerated.Prelude use List, None, Option, Some, true, [], drop, inl, inr, length, refl, take, ℕ, ⊤, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from native.List use drop-drop, get_elem?
 from std.List use append-nil, append_assoc
@@ -41,15 +41,17 @@ from Rattle.bplustree.crate.needs use
     impl-BPlusTreeMap-range-index-requires-goal,
     impl-BPlusTreeMap-range-loop-node-preserved-goal,
     impl-BPlusTreeMap-range-loop-node-init-goal,
-    impl-Iterator-for-Range-a-next-key-requires-goal,
-    impl-Iterator-for-Range-a-next-value-requires-goal,
-    impl-Iterator-for-Range-a-next-returns-in-None-goal,
-    impl-Iterator-for-Range-a-next-loop-i-preserved-goal,
-    impl-Iterator-for-Range-a-next-loop-node-init-goal,
-    impl-Iterator-for-Range-a-next-loop-node-preserved-goal,
+    impl-Iterator-for-Range-a-next-key-requires-goal, impl-Iterator-for-Range-a-next-value-requires-goal,
+    impl-Iterator-for-Range-a-next-returns-then-i-end-goal,
+    impl-Range-a-onward-key-requires-goal,
+    impl-Range-a-onward-value-requires-goal,
+    impl-Range-a-onward-returns-in-None-goal,
+    impl-Range-a-onward-loop-i-preserved-goal,
+    impl-Range-a-onward-loop-node-init-goal,
+    impl-Range-a-onward-loop-node-preserved-goal,
     impl-BPlusTreeMap-range-returns-in-Leaf-goal,
     impl-BPlusTreeMap-range-invariant_of-result-goal,
-    impl-Iterator-for-Range-a-next-returns-then-i-end-goal, impl-Iterator-for-Range-a-next-until-end-requires-goal
+    impl-Range-a-onward-returns-then-i-end-goal, impl-Range-a-onward-until-end-requires-goal
 
 -- ---- What a level has left
 
@@ -488,12 +490,12 @@ impl-BPlusTreeMap-range-loop-node-init known =
       × Capped None T × UnderCap (cap_of None T) root) known.new-path.ensures.value
     (grind (append-nil root.all), tt, tt, tt)
 
-pub impl-Iterator-for-Range-a-next-returns-in-None {𝓁} : impl-Iterator-for-Range-a-next-returns-in-None-goal {𝓁}
-impl-Iterator-for-Range-a-next-returns-in-None known =
+pub impl-Range-a-onward-returns-in-None {𝓁} : impl-Range-a-onward-returns-in-None-goal {𝓁}
+impl-Range-a-onward-returns-in-None known =
   let inv = known.loop-i.invariant in
   let S = known.loop-i.self-path in
   let i = known.loop-i.self-i in
-  let es = known.loop-i.self-leaf.now in
+  let es = known.loop-i.self-leaf in
   let hi = known.fields_of-self.hi.now in
   let none : (S ≡ []) × (known.borrow-step.new ≡ []) =
         subst (λ o. Steps S (elim o [ Some it ↦ Some it.0.now | None ↦ None ]) known.borrow-step.new) known.in-None.is
@@ -501,15 +503,15 @@ impl-Iterator-for-Range-a-next-returns-in-None known =
   let done = past-cut hi es known.loop-i.self-end i inv.4.0 inv.4.1 known.if-i-end.is in
   let empty_now : until hi (drop i es ++ trail S) ≡ [] =
         ap (λ T. until hi (drop i es ++ trail T)) none.0 ∙ ap (until hi) (append-nil (drop i es)) ∙ done in
-  record { lower = (known.fields_of-self.is ∙ sym inv.0 ∙ empty_now,
-    known.end-self ∙ ap (λ T. until hi (drop i es ++ trail T)) (none.1 ∙ sym none.0) ∙ empty_now) }
+  (known.fields_of-self.is ∙ sym inv.0 ∙ empty_now,
+    known.end-self ∙ ap (λ T. until hi (drop i es ++ trail T)) (none.1 ∙ sym none.0) ∙ empty_now)
 
-pub impl-Iterator-for-Range-a-next-loop-node-init {𝓁} : impl-Iterator-for-Range-a-next-loop-node-init-goal {𝓁}
-impl-Iterator-for-Range-a-next-loop-node-init known =
+pub impl-Range-a-onward-loop-node-init {𝓁} : impl-Range-a-onward-loop-node-init-goal {𝓁}
+impl-Range-a-onward-loop-node-init known =
   let inv = known.loop-i.invariant in
   let S = known.loop-i.self-path in
   let i = known.loop-i.self-i in
-  let es = known.loop-i.self-leaf.now in
+  let es = known.loop-i.self-leaf in
   let hi = known.fields_of-self.hi.now in
   let c = known.in-Some.field-0.0.now in
   let taken : Steps S (Some c) known.borrow-step.new =
@@ -532,8 +534,8 @@ impl-Iterator-for-Range-a-next-loop-node-init known =
     (ap (until hi) tr ∙ inv.0 ∙ sym known.fields_of-self.is, inv.1, capped-onto laws None S2 rest un.0 enter.0 enter.1,
       subst⁻¹ (λ k. UnderCap k c) (cap-onto laws None S2 rest enter.1) enter.2, below)
 
-pub impl-Iterator-for-Range-a-next-loop-node-preserved {𝓁} : impl-Iterator-for-Range-a-next-loop-node-preserved-goal {𝓁}
-impl-Iterator-for-Range-a-next-loop-node-preserved known =
+pub impl-Range-a-onward-loop-node-preserved {𝓁} : impl-Range-a-onward-loop-node-preserved-goal {𝓁}
+impl-Range-a-onward-loop-node-preserved known =
   let it = known.fields_of-branch in
   let seps = it.seps in
   let cs = it.children in
@@ -564,8 +566,8 @@ impl-Iterator-for-Range-a-next-loop-node-preserved known =
       subst⁻¹ (λ k. UnderCap k c) (cap-onto laws None S pushed (rung-drop laws [] seps cs 0 f (omega))) child,
       λ on. cap-branch-child laws page_fill (Some hi) seps cs 0 c (subst (Under hi) node_is (inv.4 on)) found)
 
-pub impl-Iterator-for-Range-a-next-loop-i-preserved {𝓁} : impl-Iterator-for-Range-a-next-loop-i-preserved-goal {𝓁}
-impl-Iterator-for-Range-a-next-loop-i-preserved known =
+pub impl-Range-a-onward-loop-i-preserved {𝓁} : impl-Range-a-onward-loop-i-preserved-goal {𝓁}
+impl-Range-a-onward-loop-i-preserved known =
   let inv = known.loop-node.invariant in
   let l = known.in-Leaf.field-0 in
   let S = known.loop-node.self-path in
@@ -580,10 +582,12 @@ impl-Iterator-for-Range-a-next-loop-i-preserved known =
           | inr way ↦ inr (omega only (way.if-end-len.is, known.len.ensures.value), way.self-path-is)
         ] in
   let done = enter-cut hi l known.until-end.result S T inv.2 under e.sorted e.belongs way in
-  (sym (done.0 l) ∙ grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, done.1, done.2, done.3)
+  subst⁻¹ (λ es. (until hi (es ++ trail T) ≡ until hi (drop known.fields_of-self.i known.fields_of-self.leaf ++ trail known.fields_of-self.path))
+      × (hi ≡ hi) × Capped None T × BelowCap (cap_of None T) (keys_of es) × Cut hi es known.until-end.result T) known.cells-leaf.ensures.value
+    (sym (done.0 l) ∙ grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, done.1, done.2, done.3)
 
-pub impl-Iterator-for-Range-a-next-until-end-requires {𝓁} : impl-Iterator-for-Range-a-next-until-end-requires-goal {𝓁}
-impl-Iterator-for-Range-a-next-until-end-requires known on =
+pub impl-Range-a-onward-until-end-requires {𝓁} : impl-Range-a-onward-until-end-requires-goal {𝓁}
+impl-Range-a-onward-until-end-requires known on =
   let node_is : known.loop-node.node.now ≡ leaf_node known.in-Leaf.field-0 = grind (known.in-Leaf.is) in
   (subst (Under known.fields_of-self.hi.now) node_is (known.loop-node.invariant.4 on)).0
 
@@ -605,7 +609,8 @@ impl-BPlusTreeMap-range-returns-in-Leaf known =
   let done = enter-cut hi l known.until-end.result S T inv.2 under e.sorted e.belongs way in
   let i = known.lower-i.result in
   let start = leaf-start laws known.args.lo.now hi i l (trail S) known.lower-i.ensures.sorted known.lower-i.ensures.belongs inv.1 in
-  sym (inv.0 ∙ ap (λ n. between known.args.lo.now hi (n.all ++ trail S)) node_is ∙ start ∙ done.0 (drop i l))
+  ap (λ es. until hi (drop i es ++ trail T)) known.cells.ensures.value
+    ∙ sym (inv.0 ∙ ap (λ n. between known.args.lo.now hi (n.all ++ trail S)) node_is ∙ start ∙ done.0 (drop i l))
 
 pub impl-BPlusTreeMap-range-invariant_of-result {𝓁} : impl-BPlusTreeMap-range-invariant_of-result-goal {𝓁}
 impl-BPlusTreeMap-range-invariant_of-result known =
@@ -623,7 +628,11 @@ impl-BPlusTreeMap-range-invariant_of-result known =
           | inr way ↦ inr (omega only (way.if-end-len.is, known.len.ensures.value), way.path-is)
         ] in
   let done = enter-cut hi l known.until-end.result S T inv.2 under e.sorted e.belongs way in
-  record { capped = done.1; under = done.2; cut = done.3; }
+  record {
+    capped = done.1;
+    under = subst⁻¹ (λ es. BelowCap (cap_of None T) (keys_of es)) known.cells.ensures.value done.2;
+    cut = subst⁻¹ (λ es. Cut hi es known.until-end.result T) known.cells.ensures.value done.3;
+  }
 
 -- ---- The cursor's next entry
 
@@ -636,27 +645,43 @@ inside-cut hi es c i S cut lt =
   let at : get_elem? (take c ks) i ≡ Some (key_of_cell es i) = grind (at_take ks c i lt, keys-elem es i inside) in
   (inside, below-at laws hi (take c ks) i (key_of_cell es i) cut.1.1 at)
 
+-- Before the cut, the cursor's next entry is the leaf's.
+gives : (hi : Key) (es : List (Key × Key)) (c i : ℕ) (S : List (List Key × List Node)) (k v : Key) → Cut hi es c S → i < c
+    → k ≡ key_of_cell es i → v ≡ value_of_cell es i
+    → until hi (drop i es ++ trail S) ≡ (k, v) ∷ until hi (drop (i + 1) es ++ trail S)
+gives hi es c i S k v cut lt k_is v_is =
+  let inside = inside-cut hi es c i S cut lt in
+  let at : get_elem? es i ≡ Some (k, v) = grind (cell-at i es inside.0, k_is, v_is) in
+  leaf-next laws hi i (k, v) es (trail S) at (subst⁻¹ (λ x. bytes_keys.lt x hi) k_is inside.1)
+
+pub impl-Range-a-onward-key-requires {𝓁} : impl-Range-a-onward-key-requires-goal {𝓁}
+impl-Range-a-onward-key-requires known =
+  (inside-cut known.fields_of-self.hi.now known.loop-i.self-leaf known.loop-i.self-end known.loop-i.self-i known.loop-i.self-path
+    known.loop-i.invariant.4 known.if-i-end.is).0
+
+pub impl-Range-a-onward-value-requires {𝓁} : impl-Range-a-onward-value-requires-goal {𝓁}
+impl-Range-a-onward-value-requires known =
+  (inside-cut known.fields_of-self.hi.now known.loop-i.self-leaf known.loop-i.self-end known.loop-i.self-i known.loop-i.self-path
+    known.loop-i.invariant.4 known.if-i-end.is).0
+
+pub impl-Range-a-onward-returns-then-i-end {𝓁} : impl-Range-a-onward-returns-then-i-end-goal {𝓁}
+impl-Range-a-onward-returns-then-i-end known =
+  known.fields_of-self.is ∙ sym known.loop-i.invariant.0 ∙ gives known.fields_of-self.hi.now known.loop-i.self-leaf known.loop-i.self-end known.loop-i.self-i known.loop-i.self-path
+      known.key.result.now known.value.result.now known.loop-i.invariant.4 known.if-i-end.is known.key.ensures.value known.value.ensures.value
+    ∙ ap (λ t. (known.key.result.now, known.value.result.now) ∷ t) (sym known.end-self)
+
 pub impl-Iterator-for-Range-a-next-key-requires {𝓁} : impl-Iterator-for-Range-a-next-key-requires-goal {𝓁}
 impl-Iterator-for-Range-a-next-key-requires known =
-  let l = known.loop-i in
-  (inside-cut known.fields_of-self.hi.now l.self-leaf.now l.self-end l.self-i l.self-path l.invariant.4 known.if-i-end.is).0
+  (inside-cut known.fields_of-self.hi.now known.fields_of-self.leaf known.fields_of-self.end known.fields_of-self.i known.fields_of-self.path
+    known.invariant_of-self.cut known.if-i-end.is).0
 
 pub impl-Iterator-for-Range-a-next-value-requires {𝓁} : impl-Iterator-for-Range-a-next-value-requires-goal {𝓁}
 impl-Iterator-for-Range-a-next-value-requires known =
-  let l = known.loop-i in
-  (inside-cut known.fields_of-self.hi.now l.self-leaf.now l.self-end l.self-i l.self-path l.invariant.4 known.if-i-end.is).0
+  (inside-cut known.fields_of-self.hi.now known.fields_of-self.leaf known.fields_of-self.end known.fields_of-self.i known.fields_of-self.path
+    known.invariant_of-self.cut known.if-i-end.is).0
 
 pub impl-Iterator-for-Range-a-next-returns-then-i-end {𝓁} : impl-Iterator-for-Range-a-next-returns-then-i-end-goal {𝓁}
 impl-Iterator-for-Range-a-next-returns-then-i-end known =
-  let inv = known.loop-i.invariant in
-  let S = known.loop-i.self-path in
-  let l = known.loop-i.self-leaf.now in
-  let i = known.loop-i.self-i in
-  let hi = known.fields_of-self.hi.now in
-  let e : Key × Key = (known.key.result.now, known.value.result.now) in
-  let inside = inside-cut hi l known.loop-i.self-end i S inv.4 known.if-i-end.is in
-  let at : get_elem? l i ≡ Some e = grind (cell-at i l inside.0, known.key.ensures.is, known.value.ensures.value) in
-  let below : bytes_keys.lt e.0 hi = subst⁻¹ (λ k. bytes_keys.lt k hi) known.key.ensures.is inside.1 in
-  let step = leaf-next laws hi i e l (trail S) at below in
-  let after : known.args.self.new ≡ until hi (drop (i + 1) l ++ trail S) = grind (known.end-self) in
-  record { lower = known.fields_of-self.is ∙ sym inv.0 ∙ step ∙ ap (λ t. e ∷ t) (sym after) }
+  record { lower = known.fields_of-self.is ∙ gives known.fields_of-self.hi.now known.fields_of-self.leaf known.fields_of-self.end known.fields_of-self.i known.fields_of-self.path
+      known.key.result.now known.value.result.now known.invariant_of-self.cut known.if-i-end.is known.key.ensures.value known.value.ensures.value
+    ∙ ap (λ t. (known.key.result.now, known.value.result.now) ∷ t) (sym known.end-self) }

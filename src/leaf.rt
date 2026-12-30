@@ -3,7 +3,7 @@
 
 use core::cmp::Ordering;
 use core::marker::Model;
-use crate::page::{HDR, PAGE, Page, shortest};
+use crate::page::{Cells, HDR, PAGE, Page, shortest};
 
 #[derive(Drop)]
 pub(crate) struct Leaf {
@@ -40,23 +40,13 @@ impl Leaf {
         self.page.used() - HDR
     }
 
-    /// The key of entry `i`, lent from the page.
+    /// All its entries, lent.
     #[total]
-    pub(crate) fn key(&self, i: usize) -> &[u8]
-        requires { i < length self.now }
-        ensures is { result.now ≡ specs.page.key_of_cell self.now i }
-        ensures sorted { specs.bytes.Ascending (specs.bytes.keys self.now) }
+    #[inline(always)]
+    pub(crate) fn cells(&self) -> Cells<'_>
+        ensures { result ≡ self.now }
     {
-        self.page.key(i)
-    }
-
-    /// The value of entry `i`, lent from the page.
-    #[total]
-    pub(crate) fn value(&self, i: usize) -> &[u8]
-        requires { i < length self.now }
-        ensures { result.now ≡ specs.page.value_of_cell self.now i }
-    {
-        self.page.value(i)
+        self.page.cells()
     }
 
     /// Where `key` belongs among the keys.

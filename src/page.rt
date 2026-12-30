@@ -24,11 +24,22 @@ impl Model for Page {
 
 /// The two bytes at `at`, little endian.
 #[total]
-fn rd(bytes: &Vec<u8>, at: usize) -> usize
+#[inline(always)]
+fn rd_at(bytes: &[u8], at: usize) -> usize
     requires { at + 1 < length bytes.now }
     ensures { (result ≡ specs.page.u16_at bytes.now at) × (result < 65536) }
 {
     (bytes[at] as usize) + (bytes[at + 1] as usize) * 256
+}
+
+/// The same, for a page's own bytes.
+#[total]
+#[inline(always)]
+fn rd(bytes: &Vec<u8>, at: usize) -> usize
+    requires { at + 1 < length bytes.now }
+    ensures { (result ≡ specs.page.u16_at bytes.now at) × (result < 65536) }
+{
+    rd_at(bytes.as_slice(), at)
 }
 
 /// Writes `x` as two bytes at `at`, little endian.
@@ -44,21 +55,41 @@ fn wr(bytes: &mut Vec<u8>, at: usize, x: usize)
 /// The first of the two numbers of 12 bits at `at`.
 #[total]
 #[inline(always)]
+fn low_at(bytes: &[u8], at: usize) -> usize
+    requires { at + 1 < length bytes.now }
+    ensures { (result ≡ specs.page.low_at bytes.now at) × (result < 4096) }
+{
+    rd_at(bytes, at) % 4096
+}
+
+/// The same, for a page's own bytes.
+#[total]
+#[inline(always)]
 fn low(bytes: &Vec<u8>, at: usize) -> usize
     requires { at + 1 < length bytes.now }
     ensures { (result ≡ specs.page.low_at bytes.now at) × (result < 4096) }
 {
-    rd(bytes, at) % 4096
+    low_at(bytes.as_slice(), at)
 }
 
 /// The second one.
+#[total]
+#[inline(always)]
+fn high_at(bytes: &[u8], at: usize) -> usize
+    requires { at + 2 < length bytes.now }
+    ensures { (result ≡ specs.page.high_at bytes.now at) × (result < 4096) }
+{
+    rd_at(bytes, at + 1) / 16
+}
+
+/// The same, for a page's own bytes.
 #[total]
 #[inline(always)]
 fn high(bytes: &Vec<u8>, at: usize) -> usize
     requires { at + 2 < length bytes.now }
     ensures { (result ≡ specs.page.high_at bytes.now at) × (result < 4096) }
 {
-    rd(bytes, at + 1) / 16
+    high_at(bytes.as_slice(), at)
 }
 
 /// Writes two numbers of 12 bits at `at`, in three bytes.
@@ -274,6 +305,38 @@ fn move_line(bytes: &mut Vec<u8>, line: usize)
     }
 }
 
+/// A page's cells, lent: its bytes themselves, so that a cursor reads them without going through the page each time.
+#[derive(Drop)]
+pub(crate) struct Cells<'a> {
+    bytes: &'a [u8],
+    ghost formed: { specs.page.WellFormed bytes.now },
+}
+
+impl<'a> Model for Cells<'a> {
+    ghost Value = { List (List ℕ × List ℕ) };
+    ghost Cells = { λ bytes. specs.page.cells_of bytes.now };
+}
+
+impl<'a> Cells<'a> {
+    #[total]
+    #[inline(always)]
+    pub(crate) fn key(&self, i: usize) -> &'a [u8]
+        requires { i < length self.now }
+        ensures { result.now ≡ specs.page.key_of_cell self.now i }
+    {
+        key_at(self.bytes, i)
+    }
+
+    #[total]
+    #[inline(always)]
+    pub(crate) fn value(&self, i: usize) -> &'a [u8]
+        requires { i < length self.now }
+        ensures { result.now ≡ specs.page.value_of_cell self.now i }
+    {
+        value_at(self.bytes, i)
+    }
+}
+
 /// Compares two byte strings. Always inlined: a call for each key made scans a quarter slower.
 #[inline(always)]
 #[total]
@@ -302,25 +365,45 @@ pub(crate) fn shortest<'a>(left: &[u8], right: &'a [u8]) -> &'a [u8]
 /// The key of cell `i`, lent from the bytes.
 #[total]
 #[inline(always)]
+fn key_at(bytes: &[u8], i: usize) -> &[u8]
+    requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
+    ensures { result.now ≡ specs.page.key_of_cell (specs.page.cells_of bytes.now) i }
+{
+    let start = PAGE - low_at(bytes, HDR + 6 * i);
+    let end = start + high_at(bytes, HDR + 6 * i);
+    &bytes[start..end]
+}
+
+/// The same, for a page's own bytes.
+#[total]
+#[inline(always)]
 fn key_in(bytes: &Vec<u8>, i: usize) -> &[u8]
     requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
     ensures { result.now ≡ specs.page.key_of_cell (specs.page.cells_of bytes.now) i }
 {
-    let start = PAGE - low(bytes, HDR + 6 * i);
-    let end = start + high(bytes, HDR + 6 * i);
-    &bytes[start..end]
+    key_at(bytes.as_slice(), i)
 }
 
 /// The value of cell `i`, lent from the bytes.
+#[total]
+#[inline(always)]
+fn value_at(bytes: &[u8], i: usize) -> &[u8]
+    requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
+    ensures { result.now ≡ specs.page.value_of_cell (specs.page.cells_of bytes.now) i }
+{
+    let start = HDR + low_at(bytes, HDR + 6 * i + 3);
+    let end = start + high_at(bytes, HDR + 6 * i + 3);
+    &bytes[start..end]
+}
+
+/// The same, for a page's own bytes.
 #[total]
 #[inline(always)]
 fn value_in(bytes: &Vec<u8>, i: usize) -> &[u8]
     requires { specs.page.WellFormed bytes.now × (i < specs.page.count_of bytes.now) }
     ensures { result.now ≡ specs.page.value_of_cell (specs.page.cells_of bytes.now) i }
 {
-    let start = HDR + low(bytes, HDR + 6 * i + 3);
-    let end = start + high(bytes, HDR + 6 * i + 3);
-    &bytes[start..end]
+    value_at(bytes.as_slice(), i)
 }
 
 /// Where the values should start in a page of `count` cells that weigh `weight`, with `spare` bytes to spare: with room
@@ -560,6 +643,15 @@ impl Page {
             }
         }
         lo
+    }
+
+    /// All its cells, lent.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn cells(&self) -> Cells<'_>
+        ensures { result ≡ self.now }
+    {
+        Cells { bytes: self.bytes.as_slice() }
     }
 
     /// The key of cell `i`, lent from the page.

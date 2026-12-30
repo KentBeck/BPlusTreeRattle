@@ -21,7 +21,7 @@ from Rattle.bplustree.crate.proofs.SortedK use ascending-rising
 from Rattle.bplustree.crate.needs use
     page-impl-Page-lower-window-lo-requires-goal, page-impl-Page-lower-loop-lo-init-goal, page-impl-Page-lower-loop-lo-preserved-goal, page-impl-Page-lower-returns-goal,
     page-shortest-loop-p-preserved-goal, page-shortest-returns-then-p-len-goal, page-shortest-returns-goal,
-    page-rd-returns-goal,
+    page-rd_at-returns-goal,
     page-impl-Page-len-returns-goal
 
 -- ---- Reading bytes
@@ -174,17 +174,17 @@ starts-of {ks = _ ∷ _} all = all.0
 
 -- ---- Goals
 
-pub page-rd-returns {𝓁} : page-rd-returns-goal {𝓁}
-page-rd-returns known =
+pub page-rd_at-returns {𝓁} : page-rd_at-returns-goal {𝓁}
+page-rd_at-returns known =
   let bs = known.args.bytes.now in
   let at = known.args.at in
-  let lo : byte_at bs at ≡ known.element-value.value =
-        byte-at-elem bs at _ (grind (known.deref.ensures.value, known.element-value.is)) in
-  let hi : byte_at bs (suc at) ≡ known.element-value-2.value =
-        byte-at-elem bs (suc at) _ (grind (known.deref-2.ensures.value, known.element-value-2.is)) in
-  let all = known.ranges.bytes-facts.1 in
-  let r0 = all at known.element-value.value (grind (known.deref.ensures.value, known.element-value.is)) in
-  let r1 = all (suc at) known.element-value-2.value (grind (known.deref-2.ensures.value, known.element-value-2.is)) in
+  let lo : byte_at bs at ≡ known.element-bytes.value =
+        byte-at-elem bs at _ known.element-bytes.is in
+  let hi : byte_at bs (suc at) ≡ known.element-bytes-2.value =
+        byte-at-elem bs (suc at) _ (grind (known.element-bytes-2.is)) in
+  let all = known.ranges.bytes-items in
+  let r0 = all at known.element-bytes.value known.element-bytes.is in
+  let r1 = all (suc at) known.element-bytes-2.value (grind (known.element-bytes-2.is)) in
   (grind (lo, hi), omega only (r0, r1))
 
 pub page-impl-Page-len-returns {𝓁} : page-impl-Page-len-returns-goal {𝓁}

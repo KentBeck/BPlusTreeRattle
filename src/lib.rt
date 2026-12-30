@@ -15,6 +15,7 @@ mod slots;
 
 use core::marker::Model;
 use crate::leaf::Leaf;
+use crate::page::Cells;
 use crate::seps::Seps;
 
 /// A node below the root merges with a neighbour when its cells take fewer bytes than this.
@@ -278,19 +279,19 @@ impl<'a> Path<'a> {
 #[derive(Drop)]
 pub struct Range<'a> {
     path: Path<'a>,
-    leaf: &'a Leaf,
+    leaf: Cells<'a>,
     i: usize,
     end: usize,
     hi: &'a [u8],
     ghost capped: { specs.Capped None path },
-    ghost under: { specs.BelowCap (specs.cap_of None path) (specs.keys_of leaf.now) },
-    ghost cut: { specs.Cut hi.now leaf.now end path },
+    ghost under: { specs.BelowCap (specs.cap_of None path) (specs.keys_of leaf) },
+    ghost cut: { specs.Cut hi.now leaf end path },
 }
 
 /// Contracts see a cursor as the entries it has left.
 impl<'a> Model for Range<'a> {
     ghost Value = { List (List ℕ × List ℕ) };
-    ghost Range = { λ path leaf i end hi. specs.until hi.now (drop i leaf.now ++ specs.trail path) };
+    ghost Range = { λ path leaf i end hi. specs.until hi.now (drop i leaf ++ specs.trail path) };
 }
 
 impl<'a> Iterator for Range<'a> {
@@ -300,13 +301,30 @@ impl<'a> Iterator for Range<'a> {
     ghost remaining = { specs.remaining.from_first specs.both_now };
 
     /// The next entry in the leaf, or, once the leaf is done, the first entry of the next leaf.
+    ///
+    /// Inlined, so that a caller that ignores the keys doesn't pay for finding them. The way to the next leaf isn't.
+    #[inline(always)]
     fn next(&mut self) -> Option<(&'a [u8], &'a [u8])> {
+        let i = self.i;
+        if i < self.end {
+            self.i = i + 1;
+            return Some((self.leaf.key(i), self.leaf.value(i)));
+        }
+        self.onward()
+    }
+}
+
+impl<'a> Range<'a> {
+    /// The same, for when the leaf is done.
+    #[inline(never)]
+    fn onward(&mut self) -> Option<(&'a [u8], &'a [u8])>
+        ensures { specs.iter.YieldsFirstBy specs.both_now self.old result self.new }
+    {
         loop {
-            let leaf: &'a Leaf = self.leaf;
             let i = self.i;
             if i < self.end {
                 self.i = i + 1;
-                return Some((leaf.key(i), leaf.value(i)));
+                return Some((self.leaf.key(i), self.leaf.value(i)));
             }
             // With `whole`, the last key of the child's first leaf needn't be read.
             let (mut node, whole): (&'a Node, bool) = match self.path.step(self.hi) {
@@ -320,7 +338,7 @@ impl<'a> Iterator for Range<'a> {
                         if end < next.len() {
                             self.path.clear();
                         }
-                        self.leaf = next;
+                        self.leaf = next.cells();
                         self.i = 0;
                         self.end = end;
                         break;
@@ -449,7 +467,7 @@ impl BPlusTreeMap {
                     if end < leaf.len() {
                         path.clear();
                     }
-                    return Range { path, leaf, i, end, hi };
+                    return Range { path, leaf: leaf.cells(), i, end, hi };
                 }
                 Node::Branch(branch) => {
                     let j = branch.seps.route(lo);

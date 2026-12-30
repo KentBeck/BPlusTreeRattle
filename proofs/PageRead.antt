@@ -18,9 +18,10 @@ from Rattle.bplustree.crate.needs use
     page-impl-Page-route-loop-lo-init-goal,
     page-impl-Page-route-loop-lo-preserved-goal,
     page-impl-Page-route-returns-goal,
-    page-key_in-index-requires-goal, page-key_in-returns-goal, page-value_in-index-requires-goal, page-value_in-returns-goal,
+    page-key_at-index-requires-goal, page-key_at-returns-goal, page-value_at-index-requires-goal, page-value_at-returns-goal,
     page-used_in-returns-goal,
-    page-impl-Page-key-key_in-requires-goal,
+    page-impl-Page-key-key_in-requires-goal, page-impl-Cells-a-key-key_at-requires-goal, page-impl-Cells-a-value-value_at-requires-goal,
+    page-impl-Cells-a-key-returns-goal, page-impl-Cells-a-value-returns-goal,
     page-impl-Page-key-returns-goal, page-impl-Page-value-value_in-requires-goal
 
 abbrev Key : Type 0
@@ -86,54 +87,54 @@ page-impl-Page-route-returns known =
         subst (λ n. Above bytes_keys known.args.key.now (drop n (keys_of cs))) same I.3 in
   (grind (I.0, I.1, length-keys cs), I.2, starts-above rest)
 
--- ---- The goals of `key_in` and `value_in`
+-- ---- The goals of `key_at` and `value_at`
 
-pub page-key_in-index-requires {𝓁} : page-key_in-index-requires-goal {𝓁}
-page-key_in-index-requires known =
+pub page-key_at-index-requires {𝓁} : page-key_at-index-requires-goal {𝓁}
+page-key_at-index-requires known =
   let bs = known.args.bytes.now in
   let i = known.args.i in
   let s = slot_at bs i in
   let r = slot-ok bs i known.requires.0 known.requires.1 in
-  let low = known.low.ensures.value.0 in
-  let high = known.high.ensures.value.0 in
-  let all : length known.deref.result.now ≡ 4096 = grind (known.deref.ensures.value, known.requires.0.0) in
+  let low = known.low_at.ensures.value.0 in
+  let high = known.high_at.ensures.value.0 in
+  let all : length bs ≡ 4096 = known.requires.0.0 in
   (omega only known.end.is, omega only (all, known.end.is, known.start.is, low, high, r.1, r.2, r.3, known.requires.0.0))
 
-pub page-key_in-returns {𝓁} : page-key_in-returns-goal {𝓁}
-page-key_in-returns known =
+pub page-key_at-returns {𝓁} : page-key_at-returns-goal {𝓁}
+page-key_at-returns known =
   let bs = known.args.bytes.now in
   let i = known.args.i in
   let s = slot_at bs i in
   let r = slot-ok bs i known.requires.0 known.requires.1 in
-  let a : known.start.result ≡ PAGE - s.0 = known.start.is ∙ ap (λ n. PAGE - n) known.low.ensures.value.0 in
-  let b : known.end.result ≡ PAGE - s.0 + s.1 = known.end.is ∙ (λ k. a k + known.high.ensures.value.0 k) in
+  let a : known.start.result ≡ PAGE - s.0 = known.start.is ∙ ap (λ n. PAGE - n) known.low_at.ensures.value.0 in
+  let b : known.end.result ≡ PAGE - s.0 + s.1 = known.end.is ∙ (λ k. a k + known.high_at.ensures.value.0 k) in
   let part : drop known.start.result (take known.end.result bs) ≡ key_at bs s =
         (λ d. drop (a d) (take (b d) bs))
           ∙ between-bytes bs (PAGE - s.0) s.1 (omega only (known.requires.0.0, r.1, r.2)) in
-  grind (known.index.ensures.value, known.deref.ensures.value, part, key-cells bs (count_of bs) i known.requires.1)
+  grind (known.index.ensures.value, part, key-cells bs (count_of bs) i known.requires.1)
 
-pub page-value_in-index-requires {𝓁} : page-value_in-index-requires-goal {𝓁}
-page-value_in-index-requires known =
+pub page-value_at-index-requires {𝓁} : page-value_at-index-requires-goal {𝓁}
+page-value_at-index-requires known =
   let bs = known.args.bytes.now in
   let i = known.args.i in
   let s = slot_at bs i in
   let r = slot-ok bs i known.requires.0 known.requires.1 in
-  let low = known.low.ensures.value.0 in
-  let high = known.high.ensures.value.0 in
-  let all : length known.deref.result.now ≡ 4096 = grind (known.deref.ensures.value, known.requires.0.0) in
+  let low = known.low_at.ensures.value.0 in
+  let high = known.high_at.ensures.value.0 in
+  let all : length bs ≡ 4096 = known.requires.0.0 in
   (omega only known.end.is, omega only (all, known.end.is, known.start.is, low, high, r.1, r.2, r.3, known.requires.0.0))
 
-pub page-value_in-returns {𝓁} : page-value_in-returns-goal {𝓁}
-page-value_in-returns known =
+pub page-value_at-returns {𝓁} : page-value_at-returns-goal {𝓁}
+page-value_at-returns known =
   let bs = known.args.bytes.now in
   let i = known.args.i in
   let s = slot_at bs i in
   let r = slot-ok bs i known.requires.0 known.requires.1 in
-  let a : known.start.result ≡ HDR + s.2 = known.start.is ∙ ap (λ n. HDR + n) known.low.ensures.value.0 in
-  let b : known.end.result ≡ HDR + s.2 + s.3 = known.end.is ∙ (λ k. a k + known.high.ensures.value.0 k) in
+  let a : known.start.result ≡ HDR + s.2 = known.start.is ∙ ap (λ n. HDR + n) known.low_at.ensures.value.0 in
+  let b : known.end.result ≡ HDR + s.2 + s.3 = known.end.is ∙ (λ k. a k + known.high_at.ensures.value.0 k) in
   let part : drop known.start.result (take known.end.result bs) ≡ value_at bs s =
         (λ d. drop (a d) (take (b d) bs)) ∙ between-bytes bs (HDR + s.2) s.3 r.3 in
-  grind (known.index.ensures.value, known.deref.ensures.value, part, value-cells bs (count_of bs) i known.requires.1)
+  grind (known.index.ensures.value, part, value-cells bs (count_of bs) i known.requires.1)
 
 -- ---- The goal of `used_in`
 
@@ -162,3 +163,21 @@ pub page-impl-Page-value-value_in-requires {𝓁} : page-impl-Page-value-value_i
 page-impl-Page-value-value_in-requires known =
   let bs = known.fields_of-self.bytes in
   (known.invariant_of-self.formed, grind (known.requires, known.fields_of-self.is, count-cells bs))
+
+-- ---- The goals of `Cells`
+
+pub page-impl-Cells-a-key-key_at-requires {𝓁} : page-impl-Cells-a-key-key_at-requires-goal {𝓁}
+page-impl-Cells-a-key-key_at-requires known =
+  let bs = known.fields_of-self.bytes.now in
+  (known.invariant_of-self.formed, grind (known.requires, known.fields_of-self.is, count-cells bs))
+
+pub page-impl-Cells-a-key-returns {𝓁} : page-impl-Cells-a-key-returns-goal {𝓁}
+page-impl-Cells-a-key-returns known = grind (known.key_at.ensures.value, known.fields_of-self.is)
+
+pub page-impl-Cells-a-value-value_at-requires {𝓁} : page-impl-Cells-a-value-value_at-requires-goal {𝓁}
+page-impl-Cells-a-value-value_at-requires known =
+  let bs = known.fields_of-self.bytes.now in
+  (known.invariant_of-self.formed, grind (known.requires, known.fields_of-self.is, count-cells bs))
+
+pub page-impl-Cells-a-value-returns {𝓁} : page-impl-Cells-a-value-returns-goal {𝓁}
+page-impl-Cells-a-value-returns known = grind (known.value_at.ensures.value, known.fields_of-self.is)

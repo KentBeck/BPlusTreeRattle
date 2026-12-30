@@ -252,6 +252,31 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
      - Leaving out levels past `hi` in `range`, as the `u64` map does: 2 to 4% faster with 8-byte keys, 5 to 6% slower for 100 entries of 72-byte keys, and `Seps::reached` would have to promise more.
    - So `range` still allocates the stack's 96-byte block when the tree has three levels: at 100,000 keys, 78% of ranges with 8-byte keys and nearly all with 72-byte ones. With two levels the one level is beside the stack, and it doesn't.
    - Refused mutations, 9: `push` that keeps an empty level or loses one with one child; `step` that pops with a child left, keeps the child it gives, gives the wrong one, says `whole` without asking, or asks the wrong separator; `clear` that leaves either part.
+- 10l (done). Long ranges over long keys again, proved, with the maps' contracts unchanged.
+   - Where the time went: in the processor, not in memory. With everything in cache (2000 keys of 72 bytes, sums of 1900) an entry took 2.4 ns against `BTreeMap`'s 0.86. `next` was one large function that wasn't inlined, so each entry cost a call, its result written to memory, and a key slice worked out for a caller that ignores it. There were no bounds checks: the proofs already remove those.
+   - `next` is now only the step within a leaf, `#[inline(always)]`, and `onward`, `#[inline(never)]`, is what `next` was, with the same contract. That alone took 10,000 long keys from 35,383 to 21,521 and 10,000 short ones from 22,072 to 9612.
+   - The cursor holds `Cells`, a page's bytes lent as a slice, with `WellFormed` as its invariant, in place of the leaf, so an entry takes one jump less: another 5 to 10%. `rd_at`, `low_at`, `high_at`, `key_at` and `value_at` read a slice; `rd`, `low`, `high`, `key_in` and `value_in` call them with the page's `Vec`. (Giving those five a slice directly put a `deref` in every writer's proof.)
+   - Proofs: in `proofs/Scan.antt` the answers for `next` became those for `onward`, and `gives` is the step that both use.
+   - Results, scans alone, ns, best / median, 13 interleaved runs at 100,000 keys, 8 and 6 at 1M, on a noisy machine:
+
+       | | before | now | `BTreeMap` |
+       |---|---|---|---|
+       | 100,000, 72-byte keys, 10 | 520 / 754 | 464 / 606 | 1004 / 1150 |
+       | 100 | 870 / 1308 | 918 / 1013 | 1571 / 2189 |
+       | 10,000 | 30,903 / 35,482 | 20,225 / 27,714 | 23,715 / 30,317 |
+       | 10,000, differing first | 28,165 / 32,876 | 17,789 / 24,641 | 24,539 / 34,464 |
+       | 100,000, 8-byte keys, 10 | 276 / 338 | 246 / 308 | 510 / 613 |
+       | 100 | 600 / 645 | 452 / 525 | 1039 / 1383 |
+       | 10,000 | 22,077 / 25,863 | 8984 / 13,823 | 31,696 / 38,297 |
+       | 1M, 72-byte keys, 10,000 | 74,746 / 101,438 | 74,402 / 85,485 | 74,875 / 99,349 |
+       | 1M, 8-byte keys, 10,000 | 38,929 / 45,307 | 17,872 / 19,030 | 90,599 / 121,698 |
+       | keys read too, 100,000, 72-byte, 10,000 | 47,865 / 54,573 | 39,511 / 40,644 | 59,862 / 66,391 |
+       | keys read too, 100,000, 8-byte, 10,000 | 24,563 / 40,690 | 15,072 / 15,639 | 45,892 / 54,970 |
+
+     - At 1M, long ranges of long keys wait for memory, so nothing is gained there. Other operations are as before.
+   - Tried and dropped: reading the length of the leaf after next, too or instead (no gain), and the next leaf's first value (up to 15% slower).
+   - The `u64` map's `next` is still one function; the same split wasn't tried there.
+   - Refused mutations, 8: `next` that goes past the cut, skips an entry, repeats one, or stops at the leaf's end; `onward` that keeps the old leaf; `Cells` with key and value swapped or one cell on; `high_at` a byte off.
 
 ### Fixed-size nodes, prototyped
 

@@ -63,15 +63,17 @@ Against Rattle's own `BTreeMap<Vec<u8>, Vec<u8>>`, with random keys and 8-byte v
 | range of 100 | 404 | 772 | 793 | 1300 |
 | range of 10,000 | 25,217 | 33,077 | 32,860 | 29,256 |
 
-Ranges timed by themselves since, at 100,000 keys (the best of 13 interleaved runs; `bazel run //bench -- 100000 strings 64 back now 100`, and `btree` for the other), for this map as it was, as it is, and `BTreeMap`:
+The tables above are from before ranges were last sped up. Ranges timed by themselves, at 100,000 keys (the best of 13 interleaved runs; `bazel run //bench -- 100000 strings 64 back now 100`, and `btree` for the other), for this map as it was, as it is, and `BTreeMap`:
 
 | 100,000 keys | 8-byte keys: before | now | `BTreeMap` | 72-byte keys: before | now | `BTreeMap` |
 |---|---|---|---|---|---|---|
-| range of 10 | 244 | 238 | 403 | 443 | 364 | 827 |
-| range of 100 | 539 | 536 | 872 | 875 | 849 | 1376 |
-| range of 10,000 | 22,085 | 21,715 | 30,347 | 33,394 | 31,269 | 22,251 |
+| range of 10 | 276 | 246 | 510 | 520 | 464 | 1004 |
+| range of 100 | 600 | 452 | 1039 | 870 | 918 | 1571 |
+| range of 10,000 | 22,077 | 8984 | 31,696 | 30,903 | 20,225 | 23,715 |
 
-The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys, where the two are about level. These ranges read only the values; for a caller that reads the keys too the two are also about level there. With long keys that differ at the front, this map's lead at `insert` is smaller (283 against 339 at 100,000 keys; `remove` is 238 against 299). `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
+At a million keys a range of 10,000 takes 17,872 with 8-byte keys, against 38,929 before and 90,599 for `BTreeMap`. With 72-byte keys all three take about 75,000: there the time goes into waiting for memory. The step from one entry to the next is inlined, so a caller that doesn't look at the keys doesn't pay for finding them, and it reads the leaf's bytes without going through the leaf.
+
+The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys at a million, where the two are about level. These ranges read only the values. For a caller that reads the keys too, ranges of 10,000 at 100,000 keys take 39,511 against 59,862 with 72-byte keys, and 15,072 against 45,892 with 8-byte ones. With long keys that differ at the front, this map's lead at `insert` is smaller (283 against 339 at 100,000 keys; `remove` is 238 against 299). `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
 With random `u64` keys and `u64` values, in nanoseconds (the best of 55 interleaved runs, 41 for the smaller size; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):
 
