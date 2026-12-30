@@ -316,6 +316,11 @@ CapOK = KCapOK bytes_keys
 abbrev pub Capped : Option Key → List (List Key × List Node) → Type 0
 Capped = KCapped bytes_keys
 
+-- The innermost `n` levels of a path have only keys below `hi`.
+abbrev pub Sure : Key → ℕ → List (List Key × List Node) → Type 0
+Sure _ _ [] = ⊤
+Sure hi n (l ∷ ls) = (length ls < n → AllUnder hi l.1) × Sure hi n ls
+
 -- The cap of the node the cursor is in.
 abbrev pub cap_of : Option Key → List (List Key × List Node) → Option Key
 cap_of = Kcap_of

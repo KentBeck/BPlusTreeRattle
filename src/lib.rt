@@ -240,13 +240,15 @@ impl<'a> Path<'a> {
         }
     }
 
-    /// Takes the next child, the first of the innermost level's, and tells whether the separator after it says that all
-    /// its keys are below `hi`.
+    /// Takes the next child, the first of the innermost level's, and tells whether all its keys are known to be below
+    /// `hi`. `sure` is how many levels, the innermost ones, are known to have only such keys, and the last part of the
+    /// answer how many are then. A separator is compared only if there are none: that is slow if keys are long.
     #[inline(always)]
-    fn step(&mut self, hi: &[u8]) -> Option<(&'a Node, bool)>
-        requires { specs.Capped None self.old }
+    fn step(&mut self, hi: &[u8], sure: usize) -> Option<(&'a Node, bool, usize)>
+        requires { specs.Capped None self.old × specs.Sure hi.now sure self.old }
         ensures steps { specs.Steps self.old (elim result [ Some it ↦ Some it.0.now | None ↦ None ]) self.new }
         ensures below { elim result [ Some it ↦ (it.1 ≡ true) → specs.Under hi.now it.0.now | None ↦ ⊤ ] }
+        ensures sure { elim result [ Some it ↦ specs.Sure hi.now it.2 self.new | None ↦ ⊤ ] }
     {
         let rung = match self.near {
             Some(Rung { seps, kids }) if kids.len() > 0 => Rung { seps, kids },
@@ -256,13 +258,13 @@ impl<'a> Path<'a> {
             },
         };
         let Rung { seps, kids } = rung;
-        let whole = seps.reached(kids.len() - 1, hi);
+        let whole = sure > 0 || seps.reached(kids.len() - 1, hi);
         let rest = &kids[1..];
         self.near = Some(Rung { seps, kids: rest });
         if whole {
             fetch(rest);
         }
-        Some((&kids[0], whole))
+        Some((&kids[0], whole, if sure > 0 && rest.len() == 0 { sure - 1 } else { sure }))
     }
 
     #[inline(always)]
@@ -283,15 +285,18 @@ pub struct Range<'a> {
     i: usize,
     end: usize,
     hi: &'a [u8],
+    /// How many of the path's levels, the innermost ones, are known to have only keys below `hi`.
+    sure: usize,
     ghost capped: { specs.Capped None path },
     ghost under: { specs.BelowCap (specs.cap_of None path) (specs.keys_of leaf) },
     ghost cut: { specs.Cut hi.now leaf end path },
+    ghost sured: { specs.Sure hi.now sure path },
 }
 
 /// Contracts see a cursor as the entries it has left.
 impl<'a> Model for Range<'a> {
     ghost Value = { List (List ℕ × List ℕ) };
-    ghost Range = { λ path leaf i end hi. specs.until hi.now (drop i leaf ++ specs.trail path) };
+    ghost Range = { λ path leaf i end hi sure. specs.until hi.now (drop i leaf ++ specs.trail path) };
 }
 
 impl<'a> Iterator for Range<'a> {
@@ -327,10 +332,11 @@ impl<'a> Range<'a> {
                 return Some((self.leaf.key(i), self.leaf.value(i)));
             }
             // With `whole`, the last key of the child's first leaf needn't be read.
-            let (mut node, whole): (&'a Node, bool) = match self.path.step(self.hi) {
+            let (mut node, whole, sure): (&'a Node, bool, usize) = match self.path.step(self.hi, self.sure) {
                 Some(next) => next,
                 None => return None,
             };
+            self.sure = sure;
             loop {
                 match node {
                     Node::Leaf(next) => {
@@ -345,6 +351,9 @@ impl<'a> Range<'a> {
                     }
                     Node::Branch(branch) => {
                         self.path.push(Rung { seps: &branch.seps, kids: &branch.children[1..] });
+                        if branch.children.len() > 1 {
+                            self.sure = if whole && self.sure < 64 { self.sure + 1 } else { 0 };
+                        }
                         node = &branch.children[0];
                     }
                 }
@@ -467,7 +476,7 @@ impl BPlusTreeMap {
                     if end < leaf.len() {
                         path.clear();
                     }
-                    return Range { path, leaf: leaf.cells(), i, end, hi };
+                    return Range { path, leaf: leaf.cells(), i, end, hi, sure: 0 };
                 }
                 Node::Branch(branch) => {
                     let j = branch.seps.route(lo);

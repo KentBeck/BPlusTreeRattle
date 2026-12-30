@@ -73,6 +73,16 @@ The tables above are from before ranges were last sped up. Ranges timed by thems
 
 At a million keys a range of 10,000 takes 17,872 with 8-byte keys, against 38,929 before and 90,599 for `BTreeMap`. With 72-byte keys all three take about 75,000: there the time goes into waiting for memory. The step from one entry to the next is inlined, so a caller that doesn't look at the keys doesn't pay for finding them, and it reads the leaf's bytes without going through the leaf.
 
+Keys that share a long start have long separators, and a range no longer compares one for each leaf. Ranges of 10,000 at 100,000 keys (the best of 5 to 7 interleaved runs):
+
+| keys | before | now | `BTreeMap` |
+|---|---|---|---|
+| 72 bytes | 20,043 | 16,806 | not timed in this run |
+| 208 bytes | 53,932 | 28,153 | 28,220 |
+| 508 bytes | 195,964 | 70,140 | 27,823 |
+
+Very long keys are still this map's weak spot: about five or six of 508 bytes fit in a page, so a range visits a page for every few entries, where `BTreeMap` never looks at the keys.
+
 The 72-byte keys all share their first 64 bytes, the worst case for separators, which then can't be cut short. This map is ahead except on long ranges of long keys at a million, where the two are about level. These ranges read only the values. For a caller that reads the keys too, ranges of 10,000 at 100,000 keys take 39,511 against 59,862 with 72-byte keys, and 15,072 against 45,892 with 8-byte ones. With long keys that differ at the front, this map's lead at `insert` is smaller (283 against 339 at 100,000 keys; `remove` is 238 against 299). `bazel run //bench -- 1000000 strings 64 back` runs the 72-byte case, and `strings 0 back` the other.
 
 With random `u64` keys and `u64` values, in nanoseconds (the best of 55 interleaved runs, 41 for the smaller size; `bazel run //bench -- 1000000 flat now`, and `btree` for the other):

@@ -15,7 +15,7 @@ from Rattle.bplustree.crate.given use
     impl-Range-a-onward-given, impl-BPlusTreeMap-range-given, page-shortest-given, page-impl-Page-lower-given, page-impl-Page-seek-given, page-note-given,
     heads-shared-given, heads-impl-Heads-below-given, page-copy_run-given, page-impl-Page-route-given, page-impl-Page-weigh-given, page-impl-Page-append-given, leaf-cut-given
 from Rattle.bplustree.contracts use Node-Value
-from Rattle.bplustree.specs use BelowCap, Capped, Cut, Under, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
+from Rattle.bplustree.specs use BelowCap, Capped, Cut, Sure, Under, UnderCap, cap_of, keys_of, trail, AtLeast, between, until
 from Rattle.bplustree.specs.Page use HDR, LARGEST, run, headed, weight, WellFormed, cells_of, count_of
 from Rattle.bplustree.specs.Bytes use bytes_keys, common
 from Rattle.bplustree.specs.Keyed use Below as KBelow, AtLeast as KAtLeast, AtMost as KAtMost, Above as KAbove, keys_of as Kkeys_of
@@ -46,13 +46,15 @@ impl-Range-a-onward = record {
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)
     × Capped None now.fields_of-self.path
     × BelowCap (cap_of None now.fields_of-self.path) (keys_of now.fields_of-self.leaf)
-    × Cut now.fields_of-self.hi.now now.fields_of-self.leaf now.fields_of-self.end now.fields_of-self.path;
+    × Cut now.fields_of-self.hi.now now.fields_of-self.leaf now.fields_of-self.end now.fields_of-self.path
+    × Sure now.fields_of-self.hi.now now.fields_of-self.sure now.fields_of-self.path;
   loop-node = λ now.
     (until now.fields_of-self.hi.now (now.node.now.all ++ trail now.fields_of-self.path) ≡ now.args.self.old)
     × (now.fields_of-self.hi.now ≡ now.fields_of-self-initial.hi.now)
     × Capped None now.fields_of-self.path
     × UnderCap (cap_of None now.fields_of-self.path) now.node.now
-    × ((now.whole ≡ true) → Under now.fields_of-self.hi.now now.node.now);
+    × ((now.whole ≡ true) → Under now.fields_of-self.hi.now now.node.now)
+    × Sure now.fields_of-self.hi.now now.fields_of-self.sure now.fields_of-self.path;
 }
 
 -- Each call goes to a smaller node.

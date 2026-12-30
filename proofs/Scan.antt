@@ -5,7 +5,7 @@ mod Scan ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from Rattle.bplustree.crate.proofs.BranchK use
-    atleast-join, between-append, between-below, fenced-length, fenced-rising, keys-append
+    atleast-join, between-append, between-below, fenced-length, fenced-rising, keys-append, under-branch
 from Rattle.bplustree.crate.proofs.Bytes use bytes_laws as laws
 from Rattle.bplustree.crate.proofs.Cells use cell-at
 from Rattle.bplustree.crate.proofs.CursorK use
@@ -14,7 +14,7 @@ from Rattle.bplustree.crate.proofs.CursorK use
     keys-drop, leaf-next, leaf-start, pop-split, rung-drop, rung-length, stop-above, trail-past, trail-snoc
 from Rattle.bplustree.crate.proofs.Page use keys-elem, length-keys
 from Rattle.bplustree.specs use
-    AtLeast, AtMostNext, Below, BelowCap, Capped, Cut, Kept, Key, Node, Steps, onto, Under, UnderCap, between, branch_node, cap_after, cap_of, entries_of, keys_of,
+    AllUnder, AtLeast, AtMostNext, Below, BelowCap, Capped, Cut, Kept, Key, Node, Steps, Sure, onto, Under, UnderCap, between, branch_node, cap_after, cap_of, entries_of, keys_of,
     last_rung, leaf_node, trail, until
 from Rattle.bplustree.specs.Bytes use bytes_keys
 from Rattle.bplustree.specs.Keyed use seps_in, AtMost as KAtMost, Ascending as KAscending, BelongsAt as KBelongsAt, StartsAtLeast as KStartsAtLeast
@@ -28,13 +28,15 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.crate.needs use
     impl-Path-a-push-invariant_of-self-goal,
-    impl-Path-a-step-overflow_sub-whole-goal,
-    impl-Path-a-step-reached-whole-requires-goal,
+    impl-Path-a-step-overflow_sub-len-goal,
+    impl-Path-a-step-reached-requires-goal,
     impl-Path-a-step-index-rest-requires-goal,
     impl-Path-a-step-in_bounds-kids-goal,
     impl-Path-a-step-invariant_of-self-2-goal,
     impl-Path-a-step-returns-clause-steps-goal,
     impl-Path-a-step-returns-clause-below-goal,
+    impl-Path-a-step-returns-clause-sure-goal,
+    impl-Range-a-onward-step-requires-goal,
     impl-BPlusTreeMap-range-route-j-requires-goal,
     impl-BPlusTreeMap-range-in_bounds-value-goal,
     impl-BPlusTreeMap-range-overflow_add-j-goal,
@@ -153,6 +155,45 @@ whole-leaf hi es c S r cut = elim cut.2 [
     snoc-some [] _ e = grind only e
     snoc-some (_ ∷ _) _ e = grind only e
 
+-- ---- Levels whose keys are known to be below `hi`
+
+sure-none : (hi : Key) (ls : List (List Key × List Node)) → Sure hi 0 ls
+sure-none _ [] = tt
+sure-none hi (_ ∷ ls) = (λ lt. absurd (omega only lt), sure-none hi ls)
+
+snoc-length : {A : Type 0} (ls : List A) (l : A) → length (ls ++ l ∷ []) ≡ suc (length ls)
+snoc-length [] _ = refl
+snoc-length (_ ∷ ls) l = ap suc (snoc-length ls l)
+
+-- One more such level.
+sure-snoc : (hi : Key) (n : ℕ) (ls : List (List Key × List Node)) (l : List Key × List Node) → Sure hi n ls
+    → AllUnder hi l.1 → Sure hi (n + 1) (ls ++ l ∷ [])
+sure-snoc _ _ [] _ _ all = (λ _. all, tt)
+sure-snoc hi n (x ∷ ls) l sure all =
+  (λ lt. sure.0 (omega only (lt, snoc-length ls l)), sure-snoc hi n ls l sure.1 all)
+
+-- If there are any, the innermost level is one.
+sure-unsnoc : (hi : Key) (n : ℕ) (ls : List (List Key × List Node)) (l : List Key × List Node) → 0 < n
+    → Sure hi n (ls ++ l ∷ []) → Sure hi (n - 1) ls × AllUnder hi l.1
+sure-unsnoc _ _ [] _ some sure = (tt, sure.0 some)
+sure-unsnoc hi n (x ∷ ls) l some sure =
+  let rest = sure-unsnoc hi n ls l some sure.1 in
+  ((λ lt. sure.0 (omega only (lt, snoc-length ls l)), rest.0), rest.1)
+
+first-under : (hi : Key) (cs : List Node) (c : Node) → AllUnder hi cs → get_elem? cs 0 ≡ Some c → Under hi c
+first-under _ [] _ _ found = absurd (grind only found)
+first-under hi (d ∷ _) c all found = let same : d ≡ c = grind found in subst (Under hi) same all.0
+
+rest-under : (hi : Key) (cs : List Node) → AllUnder hi cs → AllUnder hi (drop 1 cs)
+rest-under _ [] _ = tt
+rest-under _ (_ ∷ _) all = all.1
+
+-- A level left after its first child is taken, and still counted if it's not empty.
+sure-onto : (hi : Key) (n : ℕ) (ls : List (List Key × List Node)) (l : List Key × List Node) → Sure hi n ls
+    → AllUnder hi l.1 → 0 < length l.1 → Sure hi (n + 1) (onto ls l)
+sure-onto _ _ _ (_, []) _ _ some = absurd (omega only some)
+sure-onto hi n ls (ss, c ∷ cs) sure all _ = sure-snoc hi n ls (ss, c ∷ cs) sure all
+
 -- ---- A cursor's path
 
 -- The levels of a path: those of the stack, and the one beside it, if there is one.
@@ -171,8 +212,8 @@ impl-Path-a-push-invariant_of-self known =
     | inr way ↦ subst⁻¹ Kept way.self-far-is known.invariant_of-self.kept
   ] }
 
-pub impl-Path-a-step-overflow_sub-whole {𝓁} : impl-Path-a-step-overflow_sub-whole-goal {𝓁}
-impl-Path-a-step-overflow_sub-whole known =
+pub impl-Path-a-step-overflow_sub-len {𝓁} : impl-Path-a-step-overflow_sub-len-goal {𝓁}
+impl-Path-a-step-overflow_sub-len known =
   let far = known.fields_of-self.far in
   let far2 = known.after-match-near.self-far in
   let r = known.after-match-near.rung in
@@ -199,14 +240,14 @@ impl-Path-a-step-overflow_sub-whole known =
         ] in
   let rung = known.fields_of-rung in
   let same : r ≡ last_rung rung.seps.now rung.kids.now = rung.is in
-  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires) in
+  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires.0) in
   let some : 1 ≤ length rung.kids.now = subst (λ l. 1 ≤ length l.1) same held.2 in
   let lens : length rung.kids.now ≤ length rung.seps.now =
         rung-lens rung.seps.now rung.kids.now (subst (λ l. length l.0 ≡ length l.1) same (rung-length laws r.0 r.1 un.2)) in
-  omega only (some, known.len-2.ensures.value)
+  omega only (some, known.len-else-sure-gt0.ensures.value)
 
-pub impl-Path-a-step-reached-whole-requires {𝓁} : impl-Path-a-step-reached-whole-requires-goal {𝓁}
-impl-Path-a-step-reached-whole-requires known =
+pub impl-Path-a-step-reached-requires {𝓁} : impl-Path-a-step-reached-requires-goal {𝓁}
+impl-Path-a-step-reached-requires known =
   let far = known.fields_of-self.far in
   let far2 = known.after-match-near.self-far in
   let r = known.after-match-near.rung in
@@ -233,11 +274,11 @@ impl-Path-a-step-reached-whole-requires known =
         ] in
   let rung = known.fields_of-rung in
   let same : r ≡ last_rung rung.seps.now rung.kids.now = rung.is in
-  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires) in
+  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires.0) in
   let some : 1 ≤ length rung.kids.now = subst (λ l. 1 ≤ length l.1) same held.2 in
   let lens : length rung.kids.now ≤ length rung.seps.now =
         rung-lens rung.seps.now rung.kids.now (subst (λ l. length l.0 ≡ length l.1) same (rung-length laws r.0 r.1 un.2)) in
-  omega only (lens, known.len-2.ensures.value)
+  omega only (lens, known.len-else-sure-gt0.ensures.value)
 
 pub impl-Path-a-step-index-rest-requires {𝓁} : impl-Path-a-step-index-rest-requires-goal {𝓁}
 impl-Path-a-step-index-rest-requires known =
@@ -267,7 +308,7 @@ impl-Path-a-step-index-rest-requires known =
         ] in
   let rung = known.fields_of-rung in
   let same : r ≡ last_rung rung.seps.now rung.kids.now = rung.is in
-  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires) in
+  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires.0) in
   let some : 1 ≤ length rung.kids.now = subst (λ l. 1 ≤ length l.1) same held.2 in
   let lens : length rung.kids.now ≤ length rung.seps.now =
         rung-lens rung.seps.now rung.kids.now (subst (λ l. length l.0 ≡ length l.1) same (rung-length laws r.0 r.1 un.2)) in
@@ -301,7 +342,7 @@ impl-Path-a-step-in_bounds-kids known =
         ] in
   let rung = known.fields_of-rung in
   let same : r ≡ last_rung rung.seps.now rung.kids.now = rung.is in
-  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires) in
+  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires.0) in
   let some : 1 ≤ length rung.kids.now = subst (λ l. 1 ≤ length l.1) same held.2 in
   let lens : length rung.kids.now ≤ length rung.seps.now =
         rung-lens rung.seps.now rung.kids.now (subst (λ l. length l.0 ≡ length l.1) same (rung-length laws r.0 r.1 un.2)) in
@@ -363,7 +404,7 @@ impl-Path-a-step-returns-clause-steps known =
         ] in
   let rung = known.fields_of-rung in
   let same : r ≡ last_rung rung.seps.now rung.kids.now = rung.is in
-  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires) in
+  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires.0) in
   let some : 1 ≤ length rung.kids.now = subst (λ l. 1 ≤ length l.1) same held.2 in
   let lens : length rung.kids.now ≤ length rung.seps.now =
         rung-lens rung.seps.now rung.kids.now (subst (λ l. length l.0 ≡ length l.1) same (rung-length laws r.0 r.1 un.2)) in
@@ -402,7 +443,7 @@ impl-Path-a-step-returns-clause-below known =
         ] in
   let rung = known.fields_of-rung in
   let same : r ≡ last_rung rung.seps.now rung.kids.now = rung.is in
-  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires) in
+  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires.0) in
   let some : 1 ≤ length rung.kids.now = subst (λ l. 1 ≤ length l.1) same held.2 in
   let lens : length rung.kids.now ≤ length rung.seps.now =
         rung-lens rung.seps.now rung.kids.now (subst (λ l. length l.0 ≡ length l.1) same (rung-length laws r.0 r.1 un.2)) in
@@ -411,11 +452,83 @@ impl-Path-a-step-returns-clause-below known =
   let c = known.element-kids.value in
   let found : get_elem? r.1 0 ≡ Some c = grind (known.element-kids.is, same) in
   let enter = enter-level laws (cap_of None far2) r.0 r.1 c un.2 un.1 found in
-  let rest : drop (length rung.seps.now - (known.len-2.result - 1)) rung.seps.now ≡ drop 1 r.0 =
-        ap (λ n. drop (length rung.seps.now - n) rung.seps.now) {y = length (drop 1 rung.kids.now)}
-          (omega only (drop-length 1 rung.kids.now, known.len-2.ensures.value)) ∙ (λ k. (next k).0) in
-  λ on. under-next (cap_of None far2) known.args.hi.now (drop 1 r.0) c enter.2
-    (subst (AtMostNext known.args.hi.now) rest (known.reached-whole.ensures.value on))
+  let sure : Sure known.args.hi.now known.args.sure (far2 ++ r ∷ []) = subst (Sure known.args.hi.now known.args.sure) held.0 known.requires.1 in
+  elim known.after-if-sure-gt0.branch [
+    | inl way ↦ λ on. elim way.after-if-sure-gt0-2.branch [
+          | inl w ↦ first-under known.args.hi.now r.1 c
+              (sure-unsnoc known.args.hi.now known.args.sure far2 r w.if-sure-gt0.is sure).1 found
+          | inr w ↦
+              let rest : drop (length rung.seps.now - (w.len-else-sure-gt0.result - 1)) rung.seps.now ≡ drop 1 r.0 =
+                    ap (λ n. drop (length rung.seps.now - n) rung.seps.now) {y = length (drop 1 rung.kids.now)}
+                      (omega only (drop-length 1 rung.kids.now, w.len-else-sure-gt0.ensures.value)) ∙ (λ k. (next k).0) in
+              under-next (cap_of None far2) known.args.hi.now (drop 1 r.0) c enter.2
+                (subst (AtMostNext known.args.hi.now) rest (w.reached.ensures.value w.if-reached.is))
+        ]
+    | inr way ↦ λ on. absurd (grind (on, way.whole-is))
+  ]
+
+pub impl-Path-a-step-returns-clause-sure {𝓁} : impl-Path-a-step-returns-clause-sure-goal {𝓁}
+impl-Path-a-step-returns-clause-sure known =
+  let far = known.fields_of-self.far in
+  let far2 = known.after-match-near.self-far in
+  let r = known.after-match-near.rung in
+  let held : (known.args.self.old ≡ far2 ++ r ∷ []) × Kept far2 × (1 ≤ length r.1) =
+        elim known.after-match-near.branch [
+          | inl way ↦
+            let n = way.in-Some.field-0 in
+            let some : 1 ≤ length n.1 = grind (way.if-len-gt0.is, way.len.ensures.value, way.fields_of-self-near-field-0.is) in
+            let same : r ≡ n = way.rung-is ∙ sym way.fields_of-self-near-field-0.is in
+            let now = innermost laws far far2 n r known.invariant_of-self.kept (inr (some, same, way.self-far-is)) in
+            (known.fields_of-self.is ∙ ap (beside far) way.in-Some.is ∙ now.0, now.1, now.2)
+          | inr way ↦
+            let last : far ≡ far2 ++ r ∷ [] =
+                  pop-split laws far r (sym way.pop.ensures.last ∙ way.in-Some-pop.is ∙ ap Some (sym way.rung-is))
+                    ∙ ap (λ l. l ++ r ∷ []) (sym (way.self-far-is ∙ way.pop.ensures.rest)) in
+            let alone : beside far known.fields_of-self.near ≡ far = elim way.not-in-Some.branch [
+                  | inl none ↦ ap (beside far) none.in-None.is
+                  | inr none ↦ ap (beside far) none.in-Some.is
+                      ∙ onto-none laws far none.in-Some.field-0
+                          (grind (none.if-len-gt0.is, none.len.ensures.value, none.fields_of-self-near-field-0.is))
+                ] in
+            let un = kept-unsnoc laws far2 r (subst Kept last known.invariant_of-self.kept) in
+            (known.fields_of-self.is ∙ alone ∙ last, un.0, un.1)
+        ] in
+  let rung = known.fields_of-rung in
+  let same : r ≡ last_rung rung.seps.now rung.kids.now = rung.is in
+  let un = capped-unsnoc laws None far2 r (subst (Capped None) held.0 known.requires.0) in
+  let some : 1 ≤ length rung.kids.now = subst (λ l. 1 ≤ length l.1) same held.2 in
+  let lens : length rung.kids.now ≤ length rung.seps.now =
+        rung-lens rung.seps.now rung.kids.now (subst (λ l. length l.0 ≡ length l.1) same (rung-length laws r.0 r.1 un.2)) in
+  let next : last_rung rung.seps.now (drop 1 rung.kids.now) ≡ (drop 1 r.0, drop 1 r.1) =
+        rung-next rung.seps.now rung.kids.now some lens ∙ ap (λ l. (drop 1 l.0, drop 1 l.1)) (sym same) in
+  let c = known.element-kids.value in
+  let found : get_elem? r.1 0 ≡ Some c = grind (known.element-kids.is, same) in
+  let kids : known.index-rest.result.now ≡ drop 1 rung.kids.now = grind (known.index-rest.ensures.value) in
+  let sure : Sure known.args.hi.now known.args.sure (far2 ++ r ∷ []) = subst (Sure known.args.hi.now known.args.sure) held.0 known.requires.1 in
+  let hi = known.args.hi.now in
+  let new_is : known.args.self.new ≡ onto far2 (drop 1 r.0, drop 1 r.1) =
+        known.end-self ∙ ap (onto far2) (ap (last_rung rung.seps.now) kids ∙ next) in
+  subst⁻¹ (Sure hi known.after-if-sure-gt0-3.value) new_is
+    (elim known.after-if-sure-gt0-3.branch [
+      | inl way ↦
+          let out = sure-unsnoc hi known.args.sure far2 r way.if-sure-gt0-2.is sure in
+          let none : length (drop 1 r.1) ≡ 0 =
+                grind (way.if-len-eq0.is, way.len-then-sure-gt0.ensures.value, kids, same) in
+          subst⁻¹ (λ n. Sure hi n (onto far2 (drop 1 r.0, drop 1 r.1))) way.value-is
+            (subst⁻¹ (Sure hi (known.args.sure - 1)) (onto-none laws far2 (drop 1 r.0, drop 1 r.1) none) out.0)
+      | inr way ↦ subst⁻¹ (λ n. Sure hi n (onto far2 (drop 1 r.0, drop 1 r.1))) way.value-is
+          (elim way.not-then-sure-gt0-2.branch [
+            | inl w ↦ subst⁻¹ (λ n. Sure hi n (onto far2 (drop 1 r.0, drop 1 r.1))) {y = 0} (omega only w.if-sure-gt0-2.is)
+                (sure-none hi (onto far2 (drop 1 r.0, drop 1 r.1)))
+            | inr w ↦
+                let out = sure-unsnoc hi known.args.sure far2 r w.if-sure-gt0-2.is sure in
+                let more : 0 < length (drop 1 r.1) =
+                      grind (w.if-len-eq0.is, w.len-then-sure-gt0.ensures.value, kids, same) in
+                subst (λ n. Sure hi n (onto far2 (drop 1 r.0, drop 1 r.1)))
+                  {x = known.args.sure - 1 + 1} (omega only w.if-sure-gt0-2.is)
+                  (sure-onto hi (known.args.sure - 1) far2 (drop 1 r.0, drop 1 r.1) out.0 (rest-under hi r.1 out.1) more)
+          ])
+    ])
 
 -- ---- The goals of `range`
 
@@ -520,6 +633,8 @@ impl-Range-a-onward-loop-node-init known =
   let below : (known.in-Some.field-0.1 ≡ true) → Under hi c =
         subst (λ o. elim o [ Some it ↦ (it.1 ≡ true) → Under hi it.0.now | None ↦ ⊤ ]) known.in-Some.is
           known.step.ensures.below in
+  let sured : Sure hi known.in-Some.field-0.2 known.borrow-step.new =
+        subst (λ o. elim o [ Some it ↦ Sure hi it.2 known.borrow-step.new | None ↦ ⊤ ]) known.in-Some.is known.step.ensures.sure in
   let S2 = taken.0 in
   let r = taken.1 in
   let un = capped-unsnoc laws None S2 r (subst (Capped None) taken.2 inv.2) in
@@ -530,9 +645,11 @@ impl-Range-a-onward-loop-node-init known =
   let tr : c.all ++ trail (onto S2 rest) ≡ drop i es ++ trail S =
         grind (trail-onto laws S2 rest, append_assoc, enter.3, trail-snoc laws S2 r, taken.2, done) in
   subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
-      × (hi ≡ hi) × Capped None T × UnderCap (cap_of None T) c × ((known.in-Some.field-0.1 ≡ true) → Under hi c)) taken.4
+      × (hi ≡ hi) × Capped None T × UnderCap (cap_of None T) c × ((known.in-Some.field-0.1 ≡ true) → Under hi c)
+      × Sure hi known.in-Some.field-0.2 T) taken.4
     (ap (until hi) tr ∙ inv.0 ∙ sym known.fields_of-self.is, inv.1, capped-onto laws None S2 rest un.0 enter.0 enter.1,
-      subst⁻¹ (λ k. UnderCap k c) (cap-onto laws None S2 rest enter.1) enter.2, below)
+      subst⁻¹ (λ k. UnderCap k c) (cap-onto laws None S2 rest enter.1) enter.2, below,
+      subst (Sure hi known.in-Some.field-0.2) taken.4 sured)
 
 pub impl-Range-a-onward-loop-node-preserved {𝓁} : impl-Range-a-onward-loop-node-preserved-goal {𝓁}
 impl-Range-a-onward-loop-node-preserved known =
@@ -560,11 +677,27 @@ impl-Range-a-onward-loop-node-preserved known =
   let child = cap-child laws cap [] seps cs 0 c f (omega) found (cap-branch-child laws page_fill cap seps cs 0 c under found) in
   subst⁻¹ (λ T. (until hi (c.all ++ trail T) ≡ known.args.self.old)
       × (hi ≡ known.fields_of-self.hi.now) × Capped None T × UnderCap (cap_of None T) c
-      × ((known.in-Some.field-0.1 ≡ true) → Under hi c)) stack_is
+      × ((known.in-Some.field-0.1 ≡ true) → Under hi c) × Sure hi known.if-len-gt1.self-sure T) stack_is
     (ap (until hi) tr ∙ grind (node_is, inv.0), inv.1,
       capped-onto laws None S pushed inv.2 (cap-ok laws page_fill cap seps cs 0 under) (rung-drop laws [] seps cs 0 f (omega)),
       subst⁻¹ (λ k. UnderCap k c) (cap-onto laws None S pushed (rung-drop laws [] seps cs 0 f (omega))) child,
-      λ on. cap-branch-child laws page_fill (Some hi) seps cs 0 c (subst (Under hi) node_is (inv.4 on)) found)
+      λ on. cap-branch-child laws page_fill (Some hi) seps cs 0 c (subst (Under hi) node_is (inv.4 on)) found,
+      elim known.if-len-gt1.branch [
+        | inl way ↦ subst⁻¹ (λ n. Sure hi n (onto S pushed)) way.self-sure-is (elim way.after-if-whole.branch [
+            | inl w ↦
+                let more : 0 < length (drop 1 cs) =
+                      omega only (way.if-len-gt1.is, known.len-in-Branch.ensures.value, drop-length 1 cs) in
+                let all = (under-branch laws page_fill hi seps cs (subst (Under hi) node_is (inv.4 w.if-whole.is))).1 in
+                subst⁻¹ (λ n. Sure hi n (onto S pushed)) w.value-is
+                  (sure-onto hi known.loop-node.self-sure S pushed inv.5 (rest-under hi cs all) more)
+            | inr w ↦ subst⁻¹ (λ n. Sure hi n (onto S pushed)) w.value-is (sure-none hi (onto S pushed))
+          ])
+        | inr way ↦
+            let none : length (drop 1 cs) ≡ 0 =
+                  omega only (way.if-len-gt1.is, known.len-in-Branch.ensures.value, drop-length 1 cs) in
+            subst⁻¹ (λ n. Sure hi n (onto S pushed)) way.self-sure-is
+              (subst⁻¹ (Sure hi known.loop-node.self-sure) (onto-none laws S pushed none) inv.5)
+      ])
 
 pub impl-Range-a-onward-loop-i-preserved {𝓁} : impl-Range-a-onward-loop-i-preserved-goal {𝓁}
 impl-Range-a-onward-loop-i-preserved known =
@@ -583,8 +716,13 @@ impl-Range-a-onward-loop-i-preserved known =
         ] in
   let done = enter-cut hi l known.until-end.result S T inv.2 under e.sorted e.belongs way in
   subst⁻¹ (λ es. (until hi (es ++ trail T) ≡ until hi (drop known.fields_of-self.i known.fields_of-self.leaf ++ trail known.fields_of-self.path))
-      × (hi ≡ hi) × Capped None T × BelowCap (cap_of None T) (keys_of es) × Cut hi es known.until-end.result T) known.cells-leaf.ensures.value
-    (sym (done.0 l) ∙ grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, done.1, done.2, done.3)
+      × (hi ≡ hi) × Capped None T × BelowCap (cap_of None T) (keys_of es) × Cut hi es known.until-end.result T
+      × Sure hi known.loop-node.self-sure T) known.cells-leaf.ensures.value
+    (sym (done.0 l) ∙ grind (node_is, inv.0) ∙ known.fields_of-self.is, inv.1, done.1, done.2, done.3,
+      elim way [
+        | inl w ↦ subst⁻¹ (Sure hi known.loop-node.self-sure) w.1 tt
+        | inr w ↦ subst⁻¹ (Sure hi known.loop-node.self-sure) w.1 inv.5
+      ])
 
 pub impl-Range-a-onward-until-end-requires {𝓁} : impl-Range-a-onward-until-end-requires-goal {𝓁}
 impl-Range-a-onward-until-end-requires known on =
@@ -632,6 +770,7 @@ impl-BPlusTreeMap-range-invariant_of-result known =
     capped = done.1;
     under = subst⁻¹ (λ es. BelowCap (cap_of None T) (keys_of es)) known.cells.ensures.value done.2;
     cut = subst⁻¹ (λ es. Cut hi es known.until-end.result T) known.cells.ensures.value done.3;
+    sured = sure-none hi T;
   }
 
 -- ---- The cursor's next entry
@@ -685,3 +824,6 @@ impl-Iterator-for-Range-a-next-returns-then-i-end known =
   record { lower = known.fields_of-self.is ∙ gives known.fields_of-self.hi.now known.fields_of-self.leaf known.fields_of-self.end known.fields_of-self.i known.fields_of-self.path
       known.key.result.now known.value.result.now known.invariant_of-self.cut known.if-i-end.is known.key.ensures.value known.value.ensures.value
     ∙ ap (λ t. (known.key.result.now, known.value.result.now) ∷ t) (sym known.end-self) }
+
+pub impl-Range-a-onward-step-requires {𝓁} : impl-Range-a-onward-step-requires-goal {𝓁}
+impl-Range-a-onward-step-requires known = (known.loop-i.invariant.2, known.loop-i.invariant.5)

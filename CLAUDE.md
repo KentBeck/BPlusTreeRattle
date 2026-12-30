@@ -276,8 +276,28 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
 
      - At 1M, long ranges of long keys wait for memory, so nothing is gained there. Other operations are as before.
    - Tried and dropped: reading the length of the leaf after next, too or instead (no gain), and the next leaf's first value (up to 15% slower).
-   - The `u64` map's `next` is still one function; the same split wasn't tried there.
+   - The same split of the `u64` map's `next` was tried later, unproved, and dropped: sums of 100 were 22 to 30% slower, and sums of 10,000 nearly twice as slow.
    - Refused mutations, 8: `next` that goes past the cut, skips an entry, repeats one, or stops at the leaf's end; `onward` that keeps the old leaf; `Cells` with key and value swapped or one cell on; `high_at` a byte off.
+- 10m (done). Long ranges over very long keys, proved, with the maps' contracts unchanged.
+   - Where the time went: at 508-byte keys that differ last, separators are as long as keys, a branch has about five children, and the cursor compared a separator with `hi` for every leaf (46% of the time), and read the last key of each branch's last leaf.
+   - Once a branch is known to be under `hi`, so is all that's below it. The cursor keeps `sure`, how many of its levels, the innermost ones, have only such keys (`specs.Sure`), and `step` compares nothing while there are any. The path, its levels and their model are as before.
+   - Proofs: `sure-none`, `sure-snoc`, `sure-unsnoc` and `sure-onto` in `proofs/Scan.antt`. A count over 64 goes back to 0, which is always true, so there's no overflow to rule out.
+   - Results, scans alone, ns, best / median, 5 interleaved runs at 100,000 keys, 7 for the shorter keys, 3 at 1M:
+
+       | | before | now | `BTreeMap` |
+       |---|---|---|---|
+       | 508-byte keys, 10,000 | 195,964 / 219,289 | 70,140 / 70,413 | 27,823 / 30,886 |
+       | 100 | 4141 / 5108 | 3654 / 4138 | 3831 / 3938 |
+       | differing first, 10,000 | 47,104 / 48,755 | 40,955 / 42,503 | 24,714 / 28,315 |
+       | 208-byte keys, 10,000 | 53,932 / 55,147 | 28,153 / 28,496 | 28,220 / 28,969 |
+       | 100 | 1622 / 1677 | 1663 / 1684 | 2350 / 2383 |
+       | 72-byte keys, 10,000 | 20,043 / 20,340 | 16,806 / 17,464 | |
+       | 1M, 72-byte keys, 10,000 | 58,801 / 82,180 | 51,496 / 54,634 | |
+
+     - Shorter ranges, and 8-byte keys, are as before.
+   - Other ways, timed unproved: a flag in each level (as fast, but a level's model would have to change), and one flag for the innermost level only (118,000 where the count takes 73,000, at 508 bytes).
+   - What is left at 508 bytes is mostly the number of pages: five or six entries to a page. Not tried: keeping the start that a page's keys share only once.
+   - Refused mutations, 7: `step` that always says `whole`, keeps a level counted that is used up, or counts one it doesn't know; `onward` that counts two for one, counts without knowing, or counts an empty level; `range` that starts with one counted. Three of them ("always", "without knowing", "empty level") failed because the proof names a part of the code that was gone, which doesn't show that the claim was false.
 
 ### Fixed-size nodes, prototyped
 
