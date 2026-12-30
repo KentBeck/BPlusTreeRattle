@@ -206,24 +206,91 @@ impl<'a> Model for Rung<'a> {
     ghost Rung = { λ seps kids. specs.last_rung seps.now kids.now };
 }
 
+/// The levels a cursor has left, the innermost last: a stack that keeps its last level beside it, where a short scan can
+/// use it without allocating or going to memory. A level with no children left isn't kept.
+#[derive(Drop)]
+struct Path<'a> {
+    near: Option<Rung<'a>>,
+    far: Vec<Rung<'a>>,
+    ghost kept: { specs.Kept far },
+}
+
+impl<'a> Model for Path<'a> {
+    ghost Value = { List (List (List ℕ) × List specs.Node) };
+    ghost Path = { λ near far. elim near [ Some it ↦ specs.onto far it | None ↦ far ] };
+}
+
+impl<'a> Path<'a> {
+    #[inline(always)]
+    fn new() -> Path<'a>
+        ensures { result ≡ [] }
+    {
+        Path { near: None, far: Vec::new() }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, rung: Rung<'a>)
+        ensures { self.new ≡ specs.onto self.old rung }
+    {
+        if let Some(up) = core::mem::replace(&mut self.near, Some(rung)) {
+            if up.kids.len() > 0 {
+                self.far.push(up);
+            }
+        }
+    }
+
+    /// Takes the next child, the first of the innermost level's, and tells whether the separator after it says that all
+    /// its keys are below `hi`.
+    #[inline(always)]
+    fn step(&mut self, hi: &[u8]) -> Option<(&'a Node, bool)>
+        requires { specs.Capped None self.old }
+        ensures steps { specs.Steps self.old (elim result [ Some it ↦ Some it.0.now | None ↦ None ]) self.new }
+        ensures below { elim result [ Some it ↦ (it.1 ≡ true) → specs.Under hi.now it.0.now | None ↦ ⊤ ] }
+    {
+        let rung = match self.near {
+            Some(Rung { seps, kids }) if kids.len() > 0 => Rung { seps, kids },
+            _ => match self.far.pop() {
+                Some(rung) => rung,
+                None => return None,
+            },
+        };
+        let Rung { seps, kids } = rung;
+        let whole = seps.reached(kids.len() - 1, hi);
+        let rest = &kids[1..];
+        self.near = Some(Rung { seps, kids: rest });
+        if whole {
+            fetch(rest);
+        }
+        Some((&kids[0], whole))
+    }
+
+    #[inline(always)]
+    fn clear(&mut self)
+        ensures { self.new ≡ [] }
+    {
+        self.near = None;
+        self.far.clear();
+    }
+}
+
 /// A cursor over the entries whose keys are in a range, in key order. It keeps the path from the root to its leaf, and
 /// where the leaf's keys reach `hi`. If they do, nothing after the leaf is in range, and the path is empty.
 #[derive(Drop)]
 pub struct Range<'a> {
-    stack: Vec<Rung<'a>>,
+    path: Path<'a>,
     leaf: &'a Leaf,
     i: usize,
     end: usize,
     hi: &'a [u8],
-    ghost capped: { specs.Capped None stack },
-    ghost under: { specs.BelowCap (specs.cap_of None stack) (specs.keys_of leaf.now) },
-    ghost cut: { specs.Cut hi.now leaf.now end stack },
+    ghost capped: { specs.Capped None path },
+    ghost under: { specs.BelowCap (specs.cap_of None path) (specs.keys_of leaf.now) },
+    ghost cut: { specs.Cut hi.now leaf.now end path },
 }
 
 /// Contracts see a cursor as the entries it has left.
 impl<'a> Model for Range<'a> {
     ghost Value = { List (List ℕ × List ℕ) };
-    ghost Range = { λ stack leaf i end hi. specs.until hi.now (drop i leaf.now ++ specs.trail stack) };
+    ghost Range = { λ path leaf i end hi. specs.until hi.now (drop i leaf.now ++ specs.trail path) };
 }
 
 impl<'a> Iterator for Range<'a> {
@@ -241,23 +308,17 @@ impl<'a> Iterator for Range<'a> {
                 self.i = i + 1;
                 return Some((leaf.key(i), leaf.value(i)));
             }
-            let rung = match self.stack.pop() {
-                Some(rung) => rung,
+            // With `whole`, the last key of the child's first leaf needn't be read.
+            let (mut node, whole): (&'a Node, bool) = match self.path.step(self.hi) {
+                Some(next) => next,
                 None => return None,
             };
-            if rung.kids.len() == 0 {
-                continue;
-            }
-            // If the separator after the child is at most `hi`, the last key of its first leaf needn't be read.
-            let whole = rung.seps.reached(rung.kids.len() - 1, self.hi);
-            self.stack.push(Rung { seps: rung.seps, kids: &rung.kids[1..] });
-            let mut node: &'a Node = &rung.kids[0];
             loop {
                 match node {
                     Node::Leaf(next) => {
                         let end = next.until(self.hi, whole);
                         if end < next.len() {
-                            self.stack.clear();
+                            self.path.clear();
                         }
                         self.leaf = next;
                         self.i = 0;
@@ -265,12 +326,20 @@ impl<'a> Iterator for Range<'a> {
                         break;
                     }
                     Node::Branch(branch) => {
-                        self.stack.push(Rung { seps: &branch.seps, kids: &branch.children[1..] });
+                        self.path.push(Rung { seps: &branch.seps, kids: &branch.children[1..] });
                         node = &branch.children[0];
                     }
                 }
             }
         }
+    }
+}
+
+/// Reads the length of the first child, if it's a leaf, so that the processor fetches it early.
+#[inline(always)]
+fn fetch(kids: &[Node]) {
+    if let Some(Node::Leaf(leaf)) = kids.first() {
+        core::hint::black_box(leaf.len());
     }
 }
 
@@ -370,7 +439,7 @@ impl BPlusTreeMap {
     pub fn range<'a>(&'a self, lo: &[u8], hi: &'a [u8]) -> Range<'a>
         ensures { result ≡ specs.between lo.now hi.now self.now }
     {
-        let mut stack: Vec<Rung<'a>> = Vec::new();
+        let mut path: Path<'a> = Path::new();
         let mut node: &'a Node = &self.root;
         loop {
             match node {
@@ -378,13 +447,13 @@ impl BPlusTreeMap {
                     let i = leaf.lower(lo);
                     let end = leaf.until(hi, false);
                     if end < leaf.len() {
-                        stack.clear();
+                        path.clear();
                     }
-                    return Range { stack, leaf, i, end, hi };
+                    return Range { path, leaf, i, end, hi };
                 }
                 Node::Branch(branch) => {
                     let j = branch.seps.route(lo);
-                    stack.push(Rung { seps: &branch.seps, kids: &branch.children[j + 1..] });
+                    path.push(Rung { seps: &branch.seps, kids: &branch.children[j + 1..] });
                     node = &branch.children[j];
                 }
             }

@@ -108,6 +108,56 @@ fn once<M: Strings>(keys: &Vec<Vec<u8>>, sorted: &Vec<Vec<u8>>) -> ([u64; 5], u6
     (took, check)
 }
 
+/// Sums of `width` entries in random places, over and over: tenths of a nanosecond a sum, of the best of 12 rounds.
+#[unconfined]
+fn best_scan<M: Strings>(keys: &Vec<Vec<u8>>, sorted: &Vec<Vec<u8>>, width: usize) -> u64 {
+    let value: Vec<u8> = 77u64.to_be_bytes().to_vec();
+    let mut map = M::make();
+    for k in keys.iter() {
+        map.put(k, &value);
+    }
+    let sums = 2_000_000 / (width + 20);
+    let mut best = u64::MAX;
+    let mut check: u64 = 0;
+    let mut state: u64 = 88172645463325252;
+    for _ in 0..12 {
+        let start = Instant::now();
+        let mut i = 0;
+        while i < sums {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let lo = (state % (sorted.len() - width) as u64) as usize;
+            check = check.wrapping_add(map.sum(&sorted[lo], &sorted[lo + width]));
+            i += 1;
+        }
+        let took = start.elapsed().as_nanos() as u64 * 10 / sums as u64;
+        if took < best {
+            best = took;
+        }
+    }
+    assert!(check == (12 * sums * width) as u64 * 78);
+    best
+}
+
+/// `bench N strings PAD front|back KIND WIDTH`: only scans, for one map, `now` or `btree`.
+#[unconfined]
+pub fn scan(n: u64, pad: usize, front: bool, ours: bool, width: usize) {
+    assert!((width as u64) < n, "WIDTH must be less than N");
+    let mut sorted: Vec<Vec<u8>> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        sorted.push(key(i, pad, front));
+        i += 1;
+    }
+    let mut keys: Vec<Vec<u8>> = Vec::new();
+    for k in shuffled(n).iter() {
+        keys.push(sorted[*k as usize].clone());
+    }
+    let best = if ours { best_scan::<BPlusTreeMap>(&keys, &sorted, width) } else { best_scan::<BTreeMap<Vec<u8>, Vec<u8>>>(&keys, &sorted, width) };
+    println!("{best}");
+}
+
 /// Fills one map and stops, for measuring memory from outside.
 #[unconfined]
 pub fn fill(n: u64, pad: usize, front: bool, ours: bool) {

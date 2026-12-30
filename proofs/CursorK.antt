@@ -2,14 +2,14 @@
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    List, None, Option, Some, [], drop, ◌+◌, length, ◌-◌, refl, take, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+    List, None, Option, Some, [], drop, ◌+◌, length, ◌-◌, refl, take, ℕ, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
 from native.List use get_elem?, lengths
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.bplustree.specs.Keyed use
     Fill, Keys, Ascending, StartsAtLeast, BelongsAt, between, until, AllUnder, AtLeast, AtMost, Below, BelowCap,
     CapOK, Capped, Past, Fenced, Node, RoutesTo, Rung, Under, UnderCap, branch_node, leaf_node, cap_after, cap_of,
-    entries_of, keys_of, onto, trail, zip
+    entries_of, keys_of, Kept, onto, trail, zip
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.bplustree.crate.proofs.Keys use Laws, leb-of-lt, ltb-of-lt
 from Rattle.bplustree.crate.proofs.BranchK use
@@ -86,6 +86,36 @@ mod _ {K : Type 0} {O : Keys K} (L : Laws O) where
         → Capped O c ls → CapOK O (cap_of c ls) l → Rung O l.0 l.1 → Capped O c (onto ls l)
     capped-onto _ _ (_, []) h _ _ = h
     capped-onto c ls (ss, n ∷ ns) h ok r = capped-snoc c ls (ss, n ∷ ns) h ok r
+
+    -- What pushing the level beside a stack onto it, unless it's empty, leaves is what the two were.
+    pub onto-full : (ls : List (List K × List (Node K V))) (l : List K × List (Node K V)) → 1 ≤ length l.1
+        → onto ls l ≡ ls ++ l ∷ []
+    onto-full _ (_, []) full = absurd (omega only full)
+    onto-full _ (_, _ ∷ _) _ = refl
+
+    pub onto-none : (ls : List (List K × List (Node K V))) (l : List K × List (Node K V)) → length l.1 ≡ 0 → onto ls l ≡ ls
+    onto-none _ (_, []) _ = refl
+    onto-none _ (_, _ ∷ _) none = absurd (omega only none)
+
+    pub kept-snoc : (ls : List (List K × List (Node K V))) (l : List K × List (Node K V)) → Kept ls → 1 ≤ length l.1
+        → Kept (ls ++ l ∷ [])
+    kept-snoc [] _ _ full = (full, tt)
+    kept-snoc (_ ∷ ls) l k full = (k.0, kept-snoc ls l k.1 full)
+
+    pub kept-unsnoc : (ls : List (List K × List (Node K V))) (l : List K × List (Node K V)) → Kept (ls ++ l ∷ [])
+        → Kept ls × (1 ≤ length l.1)
+    kept-unsnoc [] _ k = (tt, k.0)
+    kept-unsnoc (_ ∷ ls) l k = let r = kept-unsnoc ls l k.1 in ((k.0, r.0), r.1)
+
+    -- What a stack holds, once its innermost level is the one beside it or, if that has no children, the last one before.
+    pub innermost : (far far2 : List (List K × List (Node K V))) (near near2 : List K × List (Node K V)) → Kept far
+        → ((length near.1 ≡ 0) × (far ≡ far2 ++ near2 ∷ [])) ⊎ ((1 ≤ length near.1) × (near2 ≡ near) × (far2 ≡ far))
+        → (onto far near ≡ far2 ++ near2 ∷ []) × Kept far2 × (1 ≤ length near2.1)
+    innermost far far2 near near2 kept (inl way) =
+      let un = kept-unsnoc far2 near2 (subst Kept way.1 kept) in
+      (onto-none far near way.0 ∙ way.1, un.0, un.1)
+    innermost far far2 near near2 kept (inr way) =
+      (onto-full far near way.0 ∙ sym (λ i. way.2 i ++ way.1 i ∷ []), subst⁻¹ Kept way.2 kept, subst⁻¹ (λ l. 1 ≤ length l.1) way.1 way.0)
 
     -- ---- Going down into child `j` of a branch
 

@@ -227,6 +227,31 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
      - At 1M with keys that differ first, in shuffled order, 12 runs each: insert 499 / 470, get 358 / 376, remove 464 / 468, range of 100 1054 / 1198 (first quartiles 1278 / 1348). An earlier build of the same algorithm had 479, 328, 441 and 977, so the differences there are between builds, and nothing is established.
      - Memory is as before. `numbers::BPlusTreeMap` shares none of this code and wasn't timed again.
    - Refused mutations, 27: `head` with two weights swapped, a byte off, or a short key's last byte left out; `below` with `<=`, half off by one, or its last step left out; `window` without its look at the next head, ending at `h`, or ending early at the largest head; `start` that skips too much; `insert` that keeps `skip`, keeps the old heads, or puts the head last; `shared` that compares nothing; `share` that compares half; `note` with a key as its own neighbour, a head missing, or its result ignored; `confirm` that doesn't check, checks only when nothing is skipped, or leaves out the last cell; `Page::remove` that leaves the head, `Page::insert` that adds none, `Page::append` that misses one or all; `seek` that takes the first cell in the window without comparing, or doesn't confirm.
+- 10k (done). The `u64` map's faster short scans (item 8 of the fixed-size nodes, below) for the byte-string map, proved, with the maps' contracts unchanged.
+   - `Path` as there: the innermost level beside the `Vec`, `step` in place, no empty level stored. `step` also says whether the child is known to be `Under` `hi`, and if it is, reads the length of the leaf after it in that branch (`fetch`), so that the processor fetches it early.
+   - `onto-full`, `onto-none`, `kept-snoc`, `kept-unsnoc` and `innermost` moved from `proofs/Numbers/Cursor.antt` to `proofs/CursorK.antt`, for any order; both maps use them. The byte map's `Path` goals are in `proofs/Scan.antt`.
+   - Results, scans alone (`bench N strings PAD back now WIDTH`), ns, best / median, 13 interleaved runs at 100,000 keys and 5 at 1M:
+
+       | | before | now | `BTreeMap` |
+       |---|---|---|---|
+       | 100,000, 8-byte keys, 10 | 244 / 260 | 238 / 261 | 403 / 435 |
+       | 100 | 539 / 582 | 536 / 576 | 872 / 985 |
+       | 10,000 | 22,085 / 22,372 | 21,715 / 21,804 | 30,347 / 31,843 |
+       | 100,000, 72-byte keys, 10 | 443 / 490 | 364 / 452 | 827 / 870 |
+       | 100 | 875 / 914 | 849 / 879 | 1376 / 1524 |
+       | 10,000 | 33,394 / 34,247 | 31,269 / 32,973 | 22,251 / 27,449 |
+       | 1M, 8-byte keys, 100 | 1112 / 1147 | 1092 / 1559 | 2212 / 2292 |
+       | 10,000 | 27,321 / 28,176 | 25,806 / 29,686 | 59,494 / 81,048 |
+       | 1M, 72-byte keys, 100 | 2456 / 2997 | 2448 / 2474 | 3800 / 4750 |
+       | 10,000 | 66,463 / 94,860 | 58,926 / 60,269 | 75,888 / 93,303 |
+
+     - So the gains are far smaller than the `u64` map's: 8 to 18% in best and median for 10 long keys, 4 to 11% for 10,000 long keys, 5% for 10 short keys at 10,000 keys, and mostly within the noise otherwise. The 1M rows are rough. Other operations are as before.
+   - Tried and dropped, each timed unproved:
+     - Reading more of the next leaf than its length (its first value, or its last key): long scans 20 to 45% slower.
+     - Fetching before the level is put back, in place of after: scans of 10 lose what `Path` gains.
+     - Leaving out levels past `hi` in `range`, as the `u64` map does: 2 to 4% faster with 8-byte keys, 5 to 6% slower for 100 entries of 72-byte keys, and `Seps::reached` would have to promise more.
+   - So `range` still allocates the stack's 96-byte block when the tree has three levels: at 100,000 keys, 78% of ranges with 8-byte keys and nearly all with 72-byte ones. With two levels the one level is beside the stack, and it doesn't.
+   - Refused mutations, 9: `push` that keeps an empty level or loses one with one child; `step` that pops with a child left, keeps the child it gives, gives the wrong one, says `whole` without asking, or asks the wrong separator; `clear` that leaves either part.
 
 ### Fixed-size nodes, prototyped
 
@@ -415,7 +440,7 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - Shape matters: the same `Path` with `pop` and then `push` took 187 at 100,000 keys, more than before, as the level went through an empty one and the running sum was pushed out of its register. Allocation was never the cost (1% of samples).
      - Tried and dropped: only dropping levels past `hi` (no gain at 100,000); no early fetch (slower there); skipping the look at a leaf's last key when the separator says it is whole (no gain); the lookups' three-round search for `lo`, for `hi`, or both (each slower).
      - Refused mutations, 10: a level dropped too soon (three ways), `clear` forgetting either part, `push` keeping an empty level or losing a last child, `step` taking the wrong child, keeping the child, or going up with a child left.
-     - The byte-string map's cursor still has the plain stack.
+     - The byte-string map's cursor has a `Path` too since 10k.
 
 ### Risks
 

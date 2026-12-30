@@ -66,22 +66,18 @@ mod _ {V : Type 0} where
   -- What pushing the level beside a stack onto it, unless it's empty, leaves is what the two were.
   pub onto-full : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → 1 ≤ length l.1
       → onto ls l ≡ ls ++ l ∷ []
-  onto-full _ (_, []) full = absurd (omega only full)
-  onto-full _ (_, _ ∷ _) _ = refl
+  onto-full = G.onto-full nat_laws
 
   pub onto-none : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → length l.1 ≡ 0 → onto ls l ≡ ls
-  onto-none _ (_, []) _ = refl
-  onto-none _ (_, _ ∷ _) none = absurd (omega only none)
+  onto-none = G.onto-none nat_laws
 
   pub kept-snoc : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → Kept ls → 1 ≤ length l.1
       → Kept (ls ++ l ∷ [])
-  kept-snoc [] _ _ full = (full, tt)
-  kept-snoc (_ ∷ ls) l k full = (k.0, kept-snoc ls l k.1 full)
+  kept-snoc = G.kept-snoc nat_laws
 
   pub kept-unsnoc : (ls : List (List ℕ × List (Node V))) (l : List ℕ × List (Node V)) → Kept (ls ++ l ∷ [])
       → Kept ls × (1 ≤ length l.1)
-  kept-unsnoc [] _ k = (tt, k.0)
-  kept-unsnoc (_ ∷ ls) l k = let r = kept-unsnoc ls l k.1 in ((k.0, r.0), r.1)
+  kept-unsnoc = G.kept-unsnoc nat_laws
 
   -- ---- Going down into child `j` of a branch
 
@@ -210,11 +206,7 @@ past-level hi s (x ∷ ss) kids ls found le rung capped =
 pub innermost : {V : Type 0} (far far2 : List (List ℕ × List (Node V))) (near near2 : List ℕ × List (Node V)) → Kept far
     → ((length near.1 ≡ 0) × (far ≡ far2 ++ near2 ∷ [])) ⊎ ((1 ≤ length near.1) × (near2 ≡ near) × (far2 ≡ far))
     → (onto far near ≡ far2 ++ near2 ∷ []) × Kept far2 × (1 ≤ length near2.1)
-innermost far far2 near near2 kept (inl way) =
-  let un = kept-unsnoc far2 near2 (subst Kept way.1 kept) in
-  (onto-none far near way.0 ∙ way.1, un.0, un.1)
-innermost far far2 near near2 kept (inr way) =
-  (onto-full far near way.0 ∙ sym (λ i. way.2 i ++ way.1 i ∷ []), subst⁻¹ Kept way.2 kept, subst⁻¹ (λ l. 1 ≤ length l.1) way.1 way.0)
+innermost = G.innermost nat_laws
 
 pub stop-above : (cap : Option ℕ) (k hi : ℕ) (xs : List ℕ) → BelowCap cap (k ∷ []) → hi ≤ k → Past cap xs → AtLeast hi xs
 stop-above = G.stop-above nat_laws

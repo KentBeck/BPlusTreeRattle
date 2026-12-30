@@ -348,7 +348,14 @@ fn main() {
         };
         let front = env::args().nth(4).is_some_and(|which| which == "front");
         if env::args().nth(2).is_some_and(|mode| mode == "strings") {
-            strings::run(n, pad, front);
+            match env::args().nth(6) {
+                // `bench N strings PAD front|back now|btree WIDTH`: only scans of so many entries, for one map.
+                Some(width) => {
+                    let ours = env::args().nth(5).is_some_and(|kind| kind == "now");
+                    strings::scan(n, pad, front, ours, width.parse::<usize>().unwrap());
+                }
+                None => strings::run(n, pad, front),
+            }
         } else {
             strings::fill(n, pad, front, env::args().nth(2).is_some_and(|mode| mode == "fill-ours"));
         }
