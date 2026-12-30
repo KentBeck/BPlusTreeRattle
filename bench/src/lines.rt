@@ -549,6 +549,19 @@ fn over<M: Summed>(name: &str, n: u64, phase: &str) {
             spent += start.elapsed().as_nanos() as u64;
             ops += 19 * n;
         }
+        if phase == "scan" {
+            // Sums of 100, in random places, with no gets before them.
+            let mut state: u64 = 88172645463325252;
+            let start = Instant::now();
+            let mut i = 0;
+            while i < 20 * n {
+                let lo = next(&mut state) % (n - 99);
+                sum = sum.wrapping_add(map.sum(lo, lo + 100));
+                i += 100;
+            }
+            spent += start.elapsed().as_nanos() as u64 * 100;
+            ops += 19 * n;
+        }
         if phase == "remove" {
             let start = Instant::now();
             for &k in keys.iter() {
@@ -557,7 +570,7 @@ fn over<M: Summed>(name: &str, n: u64, phase: &str) {
             spent += start.elapsed().as_nanos() as u64;
         }
     }
-    assert!(phase != "get" || sum > 0);
+    assert!((phase != "get" && phase != "scan") || sum > 0);
     println!("{name} {phase} {}", spent * 10 / ops);
 }
 

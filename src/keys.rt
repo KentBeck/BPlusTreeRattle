@@ -119,6 +119,37 @@ impl Keys {
         self.route(key - 1)
     }
 
+    /// As `route`, for a lookup, which most often nothing waits for: fewer probes, in one round more.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn route_lookup(&self, key: u64) -> usize
+        requires { specs.numbers.Rising self.now × (length self.now < 64) }
+        ensures { specs.numbers.RoutesTo key self.now result }
+    {
+        let all = values(&self.slots);
+        if key == u64::MAX {
+            return self.len;
+        }
+        let near = quarter(all, quarter(all, 0, 16, key), 4, key);
+        quarter(all, near, 1, key)
+    }
+
+    /// As `place`, for a lookup.
+    #[total]
+    #[inline(always)]
+    pub(crate) fn place_lookup(&self, key: u64) -> usize
+        requires { specs.numbers.Rising self.now }
+        ensures { specs.numbers.BelongsAt key self.now result }
+    {
+        let all = values(&self.slots);
+        if key == 0 {
+            return 0;
+        }
+        let before = key - 1;
+        let near = quarter(all, quarter(all, 0, 16, before), 4, before);
+        one_of_four(all, near, before)
+    }
+
     /// The keys below `hi`. Usually that's all of them, and only the last is read.
     #[total]
     #[inline(always)]
@@ -172,4 +203,50 @@ fn probe(all: &[u64], key: u64) -> usize
         i += 1;
     }
     place
+}
+
+/// Given that `key` goes no more than `4 * step` places after `low`, a place that it goes no more than `step` after. If it
+/// goes less than that after `low`, it goes less than `step` after the result.
+#[total]
+#[inline(always)]
+fn quarter(all: &[u64], low: usize, step: usize, key: u64) -> usize
+    requires {
+        specs.numbers.Rising all.now × (0 < step) × (low + 3 * step ≤ length all.now)
+            × (low ≤ specs.numbers.atmost_count key all.now)
+            × (specs.numbers.atmost_count key all.now ≤ low + 4 * step)
+    }
+    ensures {
+        (result ≤ low + 3 * step) × (result ≤ specs.numbers.atmost_count key all.now)
+            × (specs.numbers.atmost_count key all.now ≤ result + step)
+            × (specs.numbers.atmost_count key all.now < low + 4 * step → specs.numbers.atmost_count key all.now < result + step)
+    }
+{
+    let one = low + step;
+    let two = one + step;
+    let three = two + step;
+    let mut next = low;
+    if all[one - 1] <= key {
+        next = one;
+    }
+    if all[two - 1] <= key {
+        next = two;
+    }
+    if all[three - 1] <= key {
+        next = three;
+    }
+    next
+}
+
+/// Given that `key` goes no more than four places after `low`, where it goes. A row may be full, so the fourth key counts.
+#[total]
+#[inline(always)]
+fn one_of_four(all: &[u64], low: usize, key: u64) -> usize
+    requires {
+        specs.numbers.Rising all.now × (low + 4 ≤ length all.now) × (low ≤ specs.numbers.atmost_count key all.now)
+            × (specs.numbers.atmost_count key all.now ≤ low + 4)
+    }
+    ensures { result ≡ specs.numbers.atmost_count key all.now }
+{
+    let next = quarter(all, low, 1, key);
+    if all[low + 3] <= key { low + 4 } else { next }
 }

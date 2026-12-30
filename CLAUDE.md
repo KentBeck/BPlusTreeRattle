@@ -370,6 +370,28 @@ Kent didn't ask for byte strings of any length, and asked about fixed-size keys 
      - No gain from: reading two or three leaves ahead, or changing the top of the stack in place.
      - Proofs: `proofs/Numbers/Cut.antt`. `cut` says that what is left in range stays the same, and that nothing after a leaf that was cut is in range. `Range` has a new invariant, `below`.
      - Refused mutations, 8: a last key equal to `hi`, the last key but one, a cut after `hi`, going on past a cut leaf (in `next` and in `range`), stopping after a whole one, skipping a leaf's first entry, and not cutting.
+  7. (done) Gets that nothing waits for (Kent said "speed up u64 gets").
+     - **Kept: `get` has its own search**, `route_lookup` in a branch and `place_lookup` in a leaf: three rounds of three probes, each leaving a quarter (`quarter`). `insert`, `remove` and `range` keep `probe`, as they wait for the place.
+     - The three rounds of before item 5 needed a fourth step, since each probe was at the first key of a quarter. Probing the last key of each quarter leaves exactly 4 x 4 x 4 places. But a full row has 65, so the last round of a leaf has a fourth probe (`one_of_four`), beside the others and not after them. A branch has room to spare (`room`), so there it isn't needed.
+     - Before / now / `BTreeMap`, best and median ns of 41 interleaved runs, 21 at 1M:
+
+       | | insert | get | chained get | sum of 100 | sum of 10,000 | remove |
+       |---|---|---|---|---|---|---|
+       | 10,000: before | 44, 48 | 18, 18 | 37, 39 | 120, 124 | 5827, 5904 | 40, 42 |
+       | now | 44, 48 | 13, 13 | 38, 40 | 121, 127 | 4916, 5295 | 39, 42 |
+       | `BTreeMap` | 46, 51 | 14, 14 | 38, 39 | 134, 140 | 7719, 7801 | 38, 38 |
+       | 100,000: before | 62, 64 | 30, 33 | 61, 64 | 160, 177 | 6434, 6803 | 58, 60 |
+       | now | 59, 64 | 23, 25 | 62, 66 | 182, 203 | 5828, 6224 | 58, 60 |
+       | `BTreeMap` | 65, 70 | 29, 31 | 65, 68 | 163, 172 | 8117, 8385 | 57, 59 |
+       | 1M: before | 119, 125 | 73, 86 | 165, 186 | 382, 405 | 11,322, 12,876 | 121, 127 |
+       | now | 120, 125 | 65, 74 | 192, 201 | 409, 455 | 10,294, 13,003 | 121, 128 |
+       | `BTreeMap` | 129, 133 | 89, 102 | 212, 227 | 431, 473 | 15,153, 17,737 | 130, 138 |
+
+     - The price is a chained `get`: 1 to 2 ns more at 10,000 and 100,000 keys, and 8% more by median at 1M (16% by best run). It stays ahead of or level with `BTreeMap`.
+     - The code of `range` and of the sums is the same, byte for byte, so their columns say how much a run depends on what came before it and on where code lands. By themselves (`bench 100000 again now scan`, 5 runs) sums of 100 take 176 to 180 before, 177 to 191 now, and 160 in `BTreeMap`, so there this map trails, as it did.
+     - Tried and dropped: halving in six steps (get 21, but insert, remove and chained gets 5 to 14 slower); three rounds everywhere (insert and remove about 2 slower); a leaner search in the leaf alone (26); seven probes and then halving (22, chained gets 5 slower); comparing with `<` instead of looking for `key - 1` (no gain); `probe` written with one sum (no gain once it covers a full row).
+     - The sitting that said 187 against 164 at 1M was a bad one: in quiet ones the old search led there too.
+     - Refused mutations, 12: a first round of eights, a round left out, no fourth key in a leaf, `key` for `key - 1`, no case for the largest key, `<` for `<=` in each function, a probe one late, a wrong answer from each function, and the two searches swapped.
 
 ### Risks
 

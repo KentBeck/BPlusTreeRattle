@@ -8,6 +8,7 @@ from RattleGenerated.Prelude use List, Option, Some, inl, inr, length, ℕ, ◌+
 from native.List use get_elem?, length-set, lengths, replicate, set, take-replicate, take_of_length-le
 from std.Path use ap, subst, subst⁻¹, sym, ◌∙◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Lemmas.Unsafe.Holes use filled_at
 from Rattle.core.specs.Unsafe.Slot use filled
 from Rattle.bplustree.specs.Numbers use AtMost, BelongsAt, Rising, RoutesTo, atmost_count, below_count
 from Rattle.bplustree.specs.Row use IsFullTo, IsPadded, items
@@ -50,7 +51,20 @@ from Rattle.bplustree.crate.needs use
     keys-probe-loop-i-init-goal,
     keys-probe-loop-i-preserved-goal,
     keys-probe-loop-k-preserved-goal,
-    keys-probe-returns-goal
+    keys-probe-returns-goal,
+    keys-quarter-returns-goal,
+    keys-one_of_four-returns-goal,
+    keys-impl-Keys-route_lookup-returns-then-key-eq18446744073709551615-goal,
+    keys-impl-Keys-route_lookup-values-all-requires-goal,
+    keys-impl-Keys-route_lookup-quarter-requires-goal,
+    keys-impl-Keys-route_lookup-quarter-near-requires-goal,
+    keys-impl-Keys-route_lookup-quarter-2-requires-goal,
+    keys-impl-Keys-route_lookup-returns-goal,
+    keys-impl-Keys-place_lookup-values-all-requires-goal,
+    keys-impl-Keys-place_lookup-quarter-requires-goal,
+    keys-impl-Keys-place_lookup-quarter-near-requires-goal,
+    keys-impl-Keys-place_lookup-one_of_four-requires-goal,
+    keys-impl-Keys-place_lookup-returns-goal
 
 pub keys-impl-Keys-len-returns {𝓁} : keys-impl-Keys-len-returns-goal {𝓁}
 keys-impl-Keys-len-returns known =
@@ -412,3 +426,174 @@ keys-probe-returns known =
   let inv = known.loop-i.invariant in
   let same : known.loop-i.place ≡ atmost_count key xs = omega only (inv, known.loop-i-test.is) in
   subst⁻¹ (RoutesTo key xs) same (routes-count key xs known.requires.0)
+
+filled-elem : (all : List ℕ) (i x : ℕ) → get_elem? (filled all) i ≡ Some (Some x) → get_elem? all i ≡ Some x
+filled-elem all i x there = let at = filled_at all i there in grind only (at.1, at.2, there)
+
+-- ---- Finding a place for a lookup
+
+pub keys-quarter-returns {𝓁} : keys-quarter-returns-goal {𝓁}
+keys-quarter-returns known =
+  let xs = known.args.all.now in
+  let key = known.args.key in
+  let q = known.requires in
+  let rising = q.0 in
+  let at_1 : get_elem? xs (known.one.result - 1) ≡ Some known.element-all.value = known.element-all.is in
+  let at_2 : get_elem? xs (known.two.result - 1) ≡ Some known.element-all-2.value = known.element-all-2.is in
+  let at_3 : get_elem? xs (known.three.result - 1) ≡ Some known.element-all-3.value = known.element-all-3.is in
+  elim known.if-all-key-3.branch [
+    | inl w3 ↦
+        let low = probe-low key _ _ xs rising at_3 w3.if-all-key-3.is in
+        (omega only (known.one.is, known.two.is, known.three.is, w3.next-is),
+          omega only (known.one.is, known.two.is, known.three.is, w3.next-is, low, q.1),
+          omega only (known.one.is, known.two.is, known.three.is, w3.next-is, q.4),
+          λ less. omega only (known.one.is, known.two.is, known.three.is, w3.next-is, less))
+    | inr w3 ↦
+        let up_3 = probe-high key _ _ xs rising at_3 w3.if-all-key-3.is in
+        elim known.if-all-key-2.branch [
+          | inl w2 ↦
+              let low = probe-low key _ _ xs rising at_2 w2.if-all-key-2.is in
+              let is = w3.next-is ∙ w2.next-is in
+              let under : atmost_count key xs < known.if-all-key-3.next + known.args.step =
+                    omega only (known.two.is, known.three.is, is, up_3, q.1) in
+              (omega only (known.one.is, known.two.is, is), omega only (known.one.is, known.two.is, is, low, q.1),
+                omega only under, λ _. under)
+          | inr w2 ↦
+              let up_2 = probe-high key _ _ xs rising at_2 w2.if-all-key-2.is in
+              elim known.if-all-key.branch [
+                | inl w1 ↦
+                    let low = probe-low key _ _ xs rising at_1 w1.if-all-key.is in
+                    let is = w3.next-is ∙ w2.next-is ∙ w1.next-is in
+                    let under : atmost_count key xs < known.if-all-key-3.next + known.args.step =
+                          omega only (known.two.is, is, up_2, q.1) in
+                    (omega only (known.one.is, is), omega only (known.one.is, is, low, q.1), omega only under, λ _. under)
+                | inr w1 ↦
+                    let up_1 = probe-high key _ _ xs rising at_1 w1.if-all-key.is in
+                    let is = w3.next-is ∙ w2.next-is ∙ w1.next-is in
+                    let under : atmost_count key xs < known.if-all-key-3.next + known.args.step =
+                          omega only (known.one.is, is, up_1, q.1) in
+                    (omega only is, omega only (is, q.3), omega only under, λ _. under)
+              ]
+        ]
+  ]
+
+pub keys-one_of_four-returns {𝓁} : keys-one_of_four-returns-goal {𝓁}
+keys-one_of_four-returns known =
+  let xs = known.args.all.now in
+  let key = known.args.key in
+  let q = known.requires in
+  let next = known.quarter-next.ensures.value in
+  elim known.if-all-key.branch [
+    | inl way ↦ omega only (way.value-is, q.3, probe-low key _ _ xs q.0 known.element-all.is way.if-all-key.is)
+    | inr way ↦
+        let high = probe-high key _ _ xs q.0 known.element-all.is way.if-all-key.is in
+        omega only (way.value-is, next.1, next.3 (omega only high))
+  ]
+
+pub keys-impl-Keys-route_lookup-returns-then-key-eq18446744073709551615 {𝓁} :
+    keys-impl-Keys-route_lookup-returns-then-key-eq18446744073709551615-goal {𝓁}
+keys-impl-Keys-route_lookup-returns-then-key-eq18446744073709551615 known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  let small = no-larger f.slots f.len known.values-all.result.now inv.full inv.padded known.values-all.ensures.value
+        (each-small _ known.values-all.range-items) in
+  subst⁻¹ (λ ks. RoutesTo known.args.key ks f.len) f.is
+    (subst (RoutesTo known.args.key (items f.slots f.len)) (items-length f.slots f.len inv.full)
+      (routes-last known.args.key (items f.slots f.len) known.if-key-eq18446744073709551615.is small))
+
+pub keys-impl-Keys-route_lookup-values-all-requires {𝓁} : keys-impl-Keys-route_lookup-values-all-requires-goal {𝓁}
+keys-impl-Keys-route_lookup-values-all-requires known =
+  are-full known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full known.invariant_of-self.padded
+
+pub keys-impl-Keys-route_lookup-quarter-requires {𝓁} : keys-impl-Keys-route_lookup-quarter-requires-goal {𝓁}
+keys-impl-Keys-route_lookup-quarter-requires known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  let long : length known.values-all.result.now ≡ 64 = grind lengths in
+  (all-rising f.slots f.len known.values-all.result.now inv.full inv.padded known.values-all.ensures.value
+    (each-small _ known.values-all.range-items) (subst Rising f.is known.requires.0), omega, omega only long, omega,
+    omega only (long, atmost-count-length _ known.values-all.result.now))
+
+pub keys-impl-Keys-route_lookup-quarter-near-requires {𝓁} : keys-impl-Keys-route_lookup-quarter-near-requires-goal {𝓁}
+keys-impl-Keys-route_lookup-quarter-near-requires known =
+  let long : length known.values-all.result.now ≡ 64 = grind lengths in
+  let q = keys-impl-Keys-route_lookup-quarter-requires known.at-quarter-requires in
+  let one = known.quarter.ensures.value in
+  (q.0, omega, omega only (one.0, long), one.1, omega only one.2)
+
+pub keys-impl-Keys-route_lookup-quarter-2-requires {𝓁} : keys-impl-Keys-route_lookup-quarter-2-requires-goal {𝓁}
+keys-impl-Keys-route_lookup-quarter-2-requires known =
+  let long : length known.values-all.result.now ≡ 64 = grind lengths in
+  let q = keys-impl-Keys-route_lookup-quarter-requires known.at-quarter-requires in
+  let one = known.quarter.ensures.value in
+  let two = known.quarter-near.ensures.value in
+  (q.0, omega, omega only (one.0, two.0, long), two.1, omega only two.2)
+
+-- The last slot of a row that isn't full holds the largest number, so fewer than all are at most `key`.
+pub keys-impl-Keys-route_lookup-returns {𝓁} : keys-impl-Keys-route_lookup-returns-goal {𝓁}
+keys-impl-Keys-route_lookup-returns known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  let key = known.args.key in
+  let all = known.values-all.result.now in
+  let q = keys-impl-Keys-route_lookup-quarter-requires known.at-quarter-requires in
+  let less : key < largest = grind (known.if-key-eq18446744073709551615.is) in
+  let short : f.len ≤ 63 = omega only (known.requires.1, ap length f.is, items-length f.slots f.len inv.full) in
+  let end : get_elem? all 63 ≡ Some largest =
+        filled-elem all 63 largest (subst (λ s. get_elem? s 63 ≡ Some (Some largest)) known.values-all.ensures.value
+          (inv.padded 63 short (grind lengths))) in
+  let under = probe-high key 63 largest all q.0 end less in
+  let one = known.quarter.ensures.value in
+  let two = known.quarter-near.ensures.value in
+  let three = known.quarter-2.ensures.value in
+  let same : known.quarter-2.result ≡ atmost_count key all =
+        omega only (three.1, three.3 (two.3 (one.3 (omega only under)))) in
+  subst⁻¹ (λ ks. RoutesTo key ks known.quarter-2.result) f.is
+    (among-items f.slots f.len all inv.full inv.padded known.values-all.ensures.value
+      (each-small _ known.values-all.range-items) key known.quarter-2.result less
+      (subst⁻¹ (RoutesTo key all) same (routes-count key all q.0)))
+
+pub keys-impl-Keys-place_lookup-values-all-requires {𝓁} : keys-impl-Keys-place_lookup-values-all-requires-goal {𝓁}
+keys-impl-Keys-place_lookup-values-all-requires known =
+  are-full known.fields_of-self.slots known.fields_of-self.len known.invariant_of-self.full known.invariant_of-self.padded
+
+pub keys-impl-Keys-place_lookup-quarter-requires {𝓁} : keys-impl-Keys-place_lookup-quarter-requires-goal {𝓁}
+keys-impl-Keys-place_lookup-quarter-requires known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  let long : length known.values-all.result.now ≡ 64 = grind lengths in
+  (all-rising f.slots f.len known.values-all.result.now inv.full inv.padded known.values-all.ensures.value
+    (each-small _ known.values-all.range-items) (subst Rising f.is known.requires), omega, omega only long, omega,
+    omega only (long, atmost-count-length _ known.values-all.result.now))
+
+pub keys-impl-Keys-place_lookup-quarter-near-requires {𝓁} : keys-impl-Keys-place_lookup-quarter-near-requires-goal {𝓁}
+keys-impl-Keys-place_lookup-quarter-near-requires known =
+  let long : length known.values-all.result.now ≡ 64 = grind lengths in
+  let q = keys-impl-Keys-place_lookup-quarter-requires known.at-quarter-requires in
+  let one = known.quarter.ensures.value in
+  (q.0, omega, omega only (one.0, long), one.1, omega only one.2)
+
+pub keys-impl-Keys-place_lookup-one_of_four-requires {𝓁} : keys-impl-Keys-place_lookup-one_of_four-requires-goal {𝓁}
+keys-impl-Keys-place_lookup-one_of_four-requires known =
+  let long : length known.values-all.result.now ≡ 64 = grind lengths in
+  let q = keys-impl-Keys-place_lookup-quarter-requires known.at-quarter-requires in
+  let one = known.quarter.ensures.value in
+  let two = known.quarter-near.ensures.value in
+  (q.0, omega only (one.0, two.0, long), two.1, omega only two.2)
+
+pub keys-impl-Keys-place_lookup-returns {𝓁} : keys-impl-Keys-place_lookup-returns-goal {𝓁}
+keys-impl-Keys-place_lookup-returns known =
+  let f = known.fields_of-self in
+  let inv = known.invariant_of-self in
+  let key = known.args.key in
+  let all = known.values-all.result.now in
+  let i = known.one_of_four.result in
+  let q = keys-impl-Keys-place_lookup-quarter-requires known.at-quarter-requires in
+  let less = known.before-2.result in
+  let back : key ≡ less + 1 = grind (known.before-2.is) in
+  let route : RoutesTo less (items f.slots f.len) i =
+        among-items f.slots f.len all inv.full inv.padded known.values-all.ensures.value
+          (each-small _ known.values-all.range-items) less i (grind (known.ranges))
+          (subst⁻¹ (RoutesTo less all) known.one_of_four.ensures.value (routes-count less all q.0)) in
+  subst⁻¹ (λ ks. BelongsAt key ks i) f.is
+    (subst⁻¹ (λ k. BelongsAt k (items f.slots f.len) i) back (belongs-over less i (items f.slots f.len) route))

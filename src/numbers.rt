@@ -49,7 +49,7 @@ impl<V: Drop> Leaf<V> {
     fn get(&self, key: u64) -> Option<&V>
         ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.numbers.find self.now key }
     {
-        let i = self.keys.place(key);
+        let i = self.keys.place_lookup(key);
         if i < self.keys.len() && self.keys.items()[i] == key {
             return Some(&self.values.items()[i]);
         }
@@ -221,7 +221,7 @@ impl<V: Drop> Node<V> {
             Node::Leaf(leaf) => leaf.get(key),
             Node::Branch(branch) => {
                 let branch = &**branch;
-                let j = branch.seps.route(key);
+                let j = branch.seps.route_lookup(key);
                 branch.children.items()[j].get(key)
             }
         }
