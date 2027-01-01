@@ -301,7 +301,7 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
 
 ### Shared starts, prototyped
 
-A page keeps the start that its keys share once (its stem), and only the rest of each key. Unproved, not in the library: `bench/shared-starts.patch` has it, and building it needs `proved = False` in `BUILD.bazel`. Kent said "prototype shared starts".
+A page keeps the start that its keys share once (its stem), and only the rest of each key. Unproved, not in the library: `bench/shared-starts.patch` has the second version, below, and building it needs `proved = False` in `BUILD.bazel`. Kent said "prototype shared starts".
 
 - Two forms: in branches only, and in leaves too.
   - Branches never lend a separator, so that form changes no public contract.
@@ -325,6 +325,36 @@ A page keeps the start that its keys share once (its stem), and only the rest of
 - Why groups lose: a key that doesn't share a page's start makes all its keys grow, and they may fill many pages. Such a key is always the first or last, so the page can be split there, but that leaves a light node, which each later change below the same branch tries to merge again. The prototype also copies every cell for each try, and looks for the split point one by one, so how much is the idea's and how much its own isn't known.
 - What a proof would need: a model that puts the stem before each key; and, for groups, either light nodes at such borders (`Full` would be weaker) or cells that say how much of the stem they share, so that a page never grows. The second isn't tried.
 - Checked only by the benchmark: every key is found and removed, and the scans' sums agree with `BTreeMap`'s, but all values are the same. Not timed: a caller that reads the keys.
+
+- **Second version.** Kent said yes to `range` lending each key in two parts, the shared start and the rest. Leaves and branches both use it (`src/packed.rt` in the patch).
+  - Keys ascend, so the ones that share a page's start are next to each other. The page keeps the start and where that run begins and ends. Keys outside the run stay whole. So the start never has to get shorter, and a page never grows.
+  - A node is light by what its cells would weigh with whole keys, which is what `weight` means now. So the rule for merging, and `Full`, should stay as they are.
+  - A full page looks for the start that saves most, out of a few likely ones. If the page is then at most 3400 bytes it stays one page, and otherwise it splits at half of what the cells take. Keys under 16 bytes never have a start.
+  - Checked against `BTreeMap` on 1,000,000 random operations over ten seeds, whole keys and values compared (`bench STEPS check SEED`): keys of up to 900 bytes made of a few repeated runs, and growing and shrinking by turns.
+  - ns, best of 3 runs (508 and 208 bytes) or 5, at 100,000 keys, now / second version / `BTreeMap`:
+
+    | | insert | get | range of 100 | remove |
+    |---|---|---|---|---|
+    | 508 bytes, one start | 1191 / 404 / 1296 | 702 / 204 / 1098 | 3666 / 670 / 3065 | 939 / 247 / 1063 |
+    | 508, groups | 1296 / 874 / 1070 | 825 / 389 / 975 | 3747 / 1222 / 2324 | 1126 / 494 / 868 |
+    | 208, groups | 667 / 658 / 675 | 512 / 291 / 597 | 1549 / 1093 / 1561 | 569 / 390 / 596 |
+    | 72, one start | 272 / 203 / 414 | 167 / 104 / 410 | 577 / 439 / 1230 | 211 / 154 / 369 |
+    | 72, groups | 340 / 401 / 383 | 219 / 172 / 396 | 622 / 705 / 1129 | 258 / 254 / 382 |
+    | 72, differing first | 224 / 221 / 290 | 127 / 130 / 305 | 494 / 463 / 970 | 185 / 197 / 286 |
+    | 8 | 151 / 151 / 256 | 76 / 76 / 209 | 251 / 267 / 713 | 128 / 147 / 210 |
+
+  - Scans of 10,000 by themselves, best of 3, values only and then with each key copied out (WIDTH + 1,000,000):
+
+    | | values only | keys copied |
+    |---|---|---|
+    | 508, one start | | 286,684 / 60,390 / 262,039 |
+    | 508, groups | 62,972 / 18,373 / 22,772 | 297,211 / 79,113 / 267,721 |
+    | 72, one start | 16,703 / 7345 / 21,314 | 47,506 / 33,493 / 82,306 |
+    | 8 | 8540 / 8879 / 26,264 | 22,864 / 30,018 / 44,852 |
+
+  - Memory of the whole process, 200,000 keys, MB: 508 one start 197 / 12 or less / 117; 508 groups 197 / 33 / 117; 72 one start 29 / 12 or less / 43; 72 groups 29 / 17 / 43. (12 is the least that this way of measuring shows.)
+  - What it costs: 8-byte keys lose 15% at remove, 4 to 11% at scans, and 31% at scans that copy keys; 72-byte keys in groups lose 18% at insert and 13% at ranges of 100.
+  - Not tried: 1M keys; long values.
 
 ### Fixed-size nodes, prototyped
 

@@ -1,8 +1,77 @@
+diff --git a/bench/src/main.rt b/bench/src/main.rt
+index 0a0bd22..e7021fe 100644
+--- a/bench/src/main.rt
++++ b/bench/src/main.rt
+@@ -48,7 +48,7 @@ impl Timed for BPlusTreeMap {
+     fn find(&self, key: u64) -> Option<u64> { self.get(&key.to_be_bytes()).map(|value| number(value)) }
+     fn between(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+         let hi = hi.to_be_bytes();
+-        self.range(&lo.to_be_bytes(), &hi).map(|(k, v)| (number(k), number(v))).collect()
++        self.range(&lo.to_be_bytes(), &hi).map(|(k, v)| (number(k.1), number(v))).collect()
+     }
+     fn take(&mut self, key: u64) -> Option<u64> { self.remove(&key.to_be_bytes()).map(|was| number(&was)) }
+     fn size(&self) -> usize { self.len() }
+@@ -326,6 +326,10 @@ fn main() {
+         walk::<Inline>("arena-inl", &keys, n);
+         return;
+     }
++    if env::args().nth(2).is_some_and(|mode| mode == "check") {
++        strings::check(env::args().nth(3).unwrap().parse::<u64>().unwrap(), n);
++        return;
++    }
+     if env::args().nth(2).is_some_and(|mode| mode == "bytes") {
+         // `bench N bytes`: byte-string keys, kept as `Vec<u8>`s or in pages of bytes, against BTreeMap.
+         bytes::run(n);
 diff --git a/bench/src/strings.rt b/bench/src/strings.rt
-index 141b767..ce31a17 100644
+index 141b767..4782dc4 100644
 --- a/bench/src/strings.rt
 +++ b/bench/src/strings.rt
-@@ -54,6 +54,17 @@ impl Strings for BTreeMap<Vec<u8>, Vec<u8>> {
+@@ -13,6 +13,8 @@ trait Strings: Drop {
+     fn find(&self, key: &Vec<u8>) -> u64;
+     /// The sum of the last bytes of the values in range, and how many there are.
+     fn sum(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> u64;
++    /// The same, with each key copied out.
++    fn copied(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> u64;
+     fn take(&mut self, key: &Vec<u8>) -> bool;
+     fn size(&self) -> usize;
+ }
+@@ -31,6 +33,18 @@ impl Strings for BPlusTreeMap {
+         }
+         sum
+     }
++    fn copied(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> u64 {
++        let mut sum: u64 = 0;
++        let mut out: Vec<u8> = Vec::new();
++        let mut it = self.range(lo.as_slice(), hi.as_slice());
++        while let Some((k, v)) = it.next() {
++            out.clear();
++            out.extend_from_slice(k.0);
++            out.extend_from_slice(k.1);
++            sum = sum.wrapping_add(last(v) + out[out.len() - 1] as u64);
++        }
++        sum
++    }
+     fn take(&mut self, key: &Vec<u8>) -> bool { self.remove(key.as_slice()).is_some() }
+     fn size(&self) -> usize { self.len() }
+ }
+@@ -46,6 +60,16 @@ impl Strings for BTreeMap<Vec<u8>, Vec<u8>> {
+         }
+         sum
+     }
++    fn copied(&self, lo: &Vec<u8>, hi: &Vec<u8>) -> u64 {
++        let mut sum: u64 = 0;
++        let mut out: Vec<u8> = Vec::new();
++        for (k, v) in self.range(lo.clone()..hi.clone()) {
++            out.clear();
++            out.extend_from_slice(k.as_slice());
++            sum = sum.wrapping_add(last(v.as_slice()) + out[out.len() - 1] as u64);
++        }
++        sum
++    }
+     fn take(&mut self, key: &Vec<u8>) -> bool { self.remove(key).is_some() }
+     fn size(&self) -> usize { self.len() }
+ }
+@@ -54,6 +78,17 @@ impl Strings for BTreeMap<Vec<u8>, Vec<u8>> {
  #[unconfined]
  fn key(n: u64, pad: usize, front: bool) -> Vec<u8> {
      let mut key: Vec<u8> = Vec::new();
@@ -20,53 +89,177 @@ index 141b767..ce31a17 100644
      if front {
          key.extend_from_slice(&n.to_be_bytes());
      }
+@@ -111,6 +146,8 @@ fn once<M: Strings>(keys: &Vec<Vec<u8>>, sorted: &Vec<Vec<u8>>) -> ([u64; 5], u6
+ /// Sums of `width` entries in random places, over and over: tenths of a nanosecond a sum, of the best of 12 rounds.
+ #[unconfined]
+ fn best_scan<M: Strings>(keys: &Vec<Vec<u8>>, sorted: &Vec<Vec<u8>>, width: usize) -> u64 {
++    let copy = width >= 1_000_000;
++    let width = width % 1_000_000;
+     let value: Vec<u8> = 77u64.to_be_bytes().to_vec();
+     let mut map = M::make();
+     for k in keys.iter() {
+@@ -128,7 +165,7 @@ fn best_scan<M: Strings>(keys: &Vec<Vec<u8>>, sorted: &Vec<Vec<u8>>, width: usiz
+             state ^= state >> 7;
+             state ^= state << 17;
+             let lo = (state % (sorted.len() - width) as u64) as usize;
+-            check = check.wrapping_add(map.sum(&sorted[lo], &sorted[lo + width]));
++            check = check.wrapping_add(if copy { map.copied(&sorted[lo], &sorted[lo + width]) } else { map.sum(&sorted[lo], &sorted[lo + width]) });
+             i += 1;
+         }
+         let took = start.elapsed().as_nanos() as u64 * 10 / sums as u64;
+@@ -136,14 +173,14 @@ fn best_scan<M: Strings>(keys: &Vec<Vec<u8>>, sorted: &Vec<Vec<u8>>, width: usiz
+             best = took;
+         }
+     }
+-    assert!(check == (12 * sums * width) as u64 * 78);
++    assert!(copy || check == (12 * sums * width) as u64 * 78);
+     best
+ }
+ 
+ /// `bench N strings PAD front|back KIND WIDTH`: only scans, for one map, `now` or `btree`.
+ #[unconfined]
+ pub fn scan(n: u64, pad: usize, front: bool, ours: bool, width: usize) {
+-    assert!((width as u64) < n, "WIDTH must be less than N");
++    assert!((width as u64) % 1_000_000 < n, "WIDTH must be less than N");
+     let mut sorted: Vec<Vec<u8>> = Vec::new();
+     let mut i = 0;
+     while i < n {
+@@ -200,3 +237,69 @@ pub fn run(n: u64, pad: usize, front: bool) {
+         which += 1;
+     }
+ }
++
++/// Random operations on few keys with many shared starts, against `BTreeMap`, whole keys and values compared.
++#[unconfined]
++pub fn check(seed: u64, steps: u64) {
++    let mut ours = BPlusTreeMap::new();
++    let mut theirs: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
++    let mut state = seed;
++    let mut next = || -> u64 {
++        state ^= state << 13;
++        state ^= state >> 7;
++        state ^= state << 17;
++        state
++    };
++    let long = [12usize, 30, 150, 480, 900][(seed % 5) as usize];
++    for step in 0..steps {
++        let mut make = || -> Vec<u8> {
++            let mut k: Vec<u8> = Vec::new();
++            let groups = next() % 7;
++            let mut g = 0;
++            while g < groups {
++                let b = b'a' + (next() % 3) as u8;
++                let n = (next() % 4) as usize * long / 12 + 1;
++                for _ in 0..n { k.push(b); }
++                g += 1;
++            }
++            k.truncate(long);
++            let m = next() % 3000;
++            if next() % 20 != 0 { k.extend_from_slice(&(m as u16).to_be_bytes()); }
++            k
++        };
++        let k = make();
++        let hi = make();
++        let what = next() % 100;
++        let grow = (step / 20_000) % 2 == 0;
++        if what < (if grow { 60 } else { 25 }) {
++            let n = (next() % 30) as usize;
++            let b = next() as u8;
++            let mut v: Vec<u8> = Vec::new();
++            for _ in 0..n { v.push(b); }
++            assert!(ours.insert(k.as_slice(), v.as_slice()) == theirs.insert(k.clone(), v.clone()), "insert");
++        } else if what < 85 {
++            // A key that is there, often.
++            let it = if next() % 4 != 0 { theirs.range(k.clone()..).next().map(|e| e.0.clone()).unwrap_or(k.clone()) } else { k.clone() };
++            assert!(ours.remove(it.as_slice()) == theirs.remove(&it), "remove");
++        } else {
++            assert!(ours.get(k.as_slice()).map(|v| v.to_vec()) == theirs.get(&k).cloned(), "get");
++            if what > 98 && k < hi {
++                let mut a = ours.range(k.as_slice(), hi.as_slice());
++                let mut b = theirs.range(k.clone()..hi.clone());
++                loop {
++                    match (a.next(), b.next()) {
++                        (None, None) => break,
++                        (Some((x, v)), Some((y, w))) => {
++                            let mut whole = x.0.to_vec();
++                            whole.extend_from_slice(x.1);
++                            assert!(&whole == y && v == w.as_slice(), "range");
++                        }
++                        _ => assert!(false, "range length"),
++                    }
++                }
++            }
++        }
++        assert!(ours.len() == theirs.len());
++    }
++    println!("seed {seed}: agrees, {} left", theirs.len());
++}
 diff --git a/src/heads.rt b/src/heads.rt
-index 252c441..7f5d722 100644
+index 252c441..91ce216 100644
 --- a/src/heads.rt
 +++ b/src/heads.rt
-@@ -153,7 +153,7 @@ impl Heads {
- 
- /// How many bytes two strings share at the start, of the first `most`.
- #[total]
--fn shared(a: &[u8], b: &[u8], most: usize) -> usize
-+pub(crate) fn shared(a: &[u8], b: &[u8], most: usize) -> usize
-     ensures {
-         (result ≤ most) × (result ≤ length a.now) × (result ≤ length b.now) × (take result a.now ≡ take result b.now)
+@@ -101,6 +101,24 @@ impl Heads {
+         (lo, self.below(h + 1))
      }
+ 
++    pub(crate) fn window_in(&self, key: &[u8], a: usize, b: usize) -> (usize, usize) {
++        let h = head(key, self.skip);
++        let heads = self.heads.as_slice();
++        let mut lo = a;
++        let mut n = b;
++        while lo < n {
++            let mid = lo + (n - lo) / 2;
++            if heads[mid] < h { lo = mid + 1; } else { n = mid; }
++        }
++        let mut hi = lo;
++        n = b;
++        while hi < n {
++            let mid = hi + (n - hi) / 2;
++            if heads[mid] <= h { hi = mid + 1; } else { n = mid; }
++        }
++        (lo, hi)
++    }
++
+     /// Forgets the heads, to start again with `key`'s alone.
+     #[total]
+     pub(crate) fn start(&mut self, key: &[u8])
 diff --git a/src/leaf.rt b/src/leaf.rt
-index da63df9..409b0db 100644
+index da63df9..f619002 100644
 --- a/src/leaf.rt
 +++ b/src/leaf.rt
-@@ -3,10 +3,11 @@
- 
+@@ -1,188 +1,96 @@
+-//! A leaf whose entries are byte strings in one page. Contracts see it as the list of its entries, (key, value),
+-//! whose keys ascend.
+-
++//! A leaf: entries in one packed page (prototype).
  use core::cmp::Ordering;
- use core::marker::Model;
--use crate::page::{Cells, HDR, PAGE, Page, shortest};
-+use crate::page::{HDR, Page, compare, shortest};
+-use core::marker::Model;
++use crate::packed::{Cell, Pack, Packed, pack};
+ use crate::page::{Cells, HDR, PAGE, Page, shortest};
++use core::marker::Model;
  
  #[derive(Drop)]
- pub(crate) struct Leaf {
-+    stem: Vec<u8>,
-     page: Page,
-     ghost ascending: { specs.bytes.Ascending (specs.bytes.keys page) },
-     ghost modest: { specs.page.Modest page },
-@@ -14,386 +15,156 @@ pub(crate) struct Leaf {
+-pub(crate) struct Leaf {
+-    page: Page,
+-    ghost ascending: { specs.bytes.Ascending (specs.bytes.keys page) },
+-    ghost modest: { specs.page.Modest page },
+-}
++pub(crate) struct Leaf { pack: Pack }
  
  impl Model for Leaf {
      ghost Value = { List (List ℕ × List ℕ) };
 -    ghost Leaf = { λ page. page };
-+    ghost Leaf = { λ stem page. page };
++    ghost Leaf = { λ pack. [] };
  }
  
--impl Leaf {
+ impl Leaf {
 -    #[total]
 -    pub(crate) fn new() -> Leaf
 -        ensures { result ≡ [] }
 -    {
 -        Leaf { page: Page::new() }
 -    }
-+const LEAST: usize = 16;
- 
+-
 -    #[total]
 -    pub(crate) fn len(&self) -> usize
 -        ensures { result ≡ length self.now }
@@ -81,29 +274,17 @@ index da63df9..409b0db 100644
 -    {
 -        self.page.used() - HDR
 -    }
-+impl Leaf {
-+    pub(crate) fn new() -> Leaf { Leaf { stem: Vec::new(), page: Page::new() } }
-+    pub(crate) fn len(&self) -> usize { self.page.len() }
-+    pub(crate) fn weight(&self) -> usize { self.page.used() - HDR }
-+    #[inline(always)]
-+    pub(crate) fn cells(&self) -> crate::page::Cells<'_> { self.page.cells() }
- 
+-
 -    /// All its entries, lent.
 -    #[total]
-+    /// How `key` compares with the stem, on the bytes they have in common.
++    pub(crate) fn new() -> Leaf { Leaf { pack: Pack::new() } }
      #[inline(always)]
 -    pub(crate) fn cells(&self) -> Cells<'_>
 -        ensures { result ≡ self.now }
 -    {
 -        self.page.cells()
-+    fn side(&self, key: &[u8]) -> Ordering {
-+        let n = self.stem.len();
-+        if n == 0 {
-+            return Ordering::Equal;
-+        }
-+        if key.len() < n { compare(key, self.stem.as_slice()) } else { compare(&key[..n], self.stem.as_slice()) }
-     }
- 
+-    }
+-
 -    /// Where `key` belongs among the keys.
 -    #[total]
 -    pub(crate) fn lower(&self, key: &[u8]) -> usize
@@ -111,13 +292,14 @@ index da63df9..409b0db 100644
 -        ensures sorted { specs.bytes.Ascending (specs.bytes.keys self.now) }
 -    {
 -        self.page.lower(key)
-+    pub(crate) fn lower(&self, lo: &[u8]) -> usize {
-+        match self.side(lo) {
-+            Ordering::Less => 0,
-+            Ordering::Greater => self.page.len(),
-+            Ordering::Equal => self.page.lower(&lo[self.stem.len()..]),
-+        }
-     }
+-    }
++    pub(crate) fn len(&self) -> usize { self.pack.len() }
++    pub(crate) fn weight(&self) -> usize { self.pack.weight() }
++    #[inline(always)]
++    pub(crate) fn cells(&self) -> Cells<'_> { self.pack.cells() }
++    #[inline(always)]
++    pub(crate) fn stem(&self) -> (&[u8], usize, usize) { self.pack.stem() }
++    pub(crate) fn lower(&self, lo: &[u8]) -> usize { self.pack.lower(lo) }
  
 -    /// Where the keys below `hi` end. With `whole`, they all are, and none is read. Otherwise that's usually after the
 -    /// last, and only that one is.
@@ -134,7 +316,9 @@ index da63df9..409b0db 100644
 -        }
 -        self.page.lower(hi)
 +    pub(crate) fn until(&self, hi: &[u8], whole: bool) -> usize {
-+        if whole { self.page.len() } else { self.lower(hi) }
++        let len = self.pack.len();
++        if whole || len == 0 || self.pack.cmp_key(len - 1, hi) == Ordering::Less { return len; }
++        self.pack.lower(hi)
      }
  
 -    /// The value of `key`, lent from the page.
@@ -143,15 +327,13 @@ index da63df9..409b0db 100644
 -        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.leaf.find self.now key.now }
 -    {
 -        let (i, found) = seek(&self.page, key);
+-        if found {
+-            return Some(self.page.value(i));
+-        }
+-        None
 +    pub(crate) fn get(&self, key: &[u8]) -> Option<&[u8]> {
-+        if self.side(key) != Ordering::Equal {
-+            return None;
-+        }
-+        let (i, found) = self.page.seek(&key[self.stem.len()..]);
-         if found {
-             return Some(self.page.value(i));
-         }
-         None
++        let (i, found) = self.pack.seek(key);
++        if found { Some(self.pack.value(i)) } else { None }
      }
  
 -    /// Returns the value that `key` had, and, if the page had no room, the leaf split off with a separator.
@@ -175,13 +357,13 @@ index da63df9..409b0db 100644
 -        match place(&mut self.page, i, key, value) {
 -            Some((sep, page)) => (was, Some((sep, Leaf { page }))),
 -            None => (was, None),
-+    fn all(&self, out: &mut Vec<(Vec<u8>, Vec<u8>)>, lo: usize, hi: usize) {
-+        let mut i = lo;
-+        while i < hi {
-+            let mut key = self.stem.clone();
-+            key.extend_from_slice(self.page.key(i));
-+            out.push((key, self.page.value(i).to_vec()));
-+            i += 1;
++    fn take(&mut self, packed: Packed, seps: Option<Vec<u8>>) -> Option<(Vec<u8>, Leaf)> {
++        match packed {
++            Packed::One(one) => { self.pack = one; None }
++            Packed::Two(lower, _, upper) => {
++                self.pack = lower;
++                Some((seps.unwrap(), Leaf { pack: upper }))
++            }
          }
      }
  
@@ -194,37 +376,17 @@ index da63df9..409b0db 100644
 -        ensures loses { specs.page.weight self.old ≤ specs.page.weight self.new + specs.page.LARGEST }
 -    {
 -        let (i, found) = seek(&self.page, key);
--        if found {
++    pub(crate) fn insert(&mut self, key: &[u8], value: &[u8]) -> (Option<Vec<u8>>, Option<(Vec<u8>, Leaf)>) {
++        let (i, found) = self.pack.seek(key);
++        let mut was = None;
+         if found {
 -            let was = self.page.value(i).to_vec();
 -            self.page.remove(i);
 -            return Some(was);
-+    pub(crate) fn insert(&mut self, key: &[u8], value: &[u8]) -> (Option<Vec<u8>>, Option<(Vec<u8>, Leaf)>) {
-+        let n = self.stem.len();
-+        let mut was = None;
-+        let i;
-+        match self.side(key) {
-+            Ordering::Less => { i = 0; }
-+            Ordering::Greater => { i = self.page.len(); }
-+            Ordering::Equal => {
-+                let (at, found) = self.page.seek(&key[n..]);
-+                i = at;
-+                if found {
-+                    was = Some(self.page.value(i).to_vec());
-+                    self.page.remove(i);
-+                }
-+                if self.page.insert(i, &key[n..], value) {
-+                    return (was, None);
-+                }
-+            }
-         }
+-        }
 -        None
-+        let mut cells: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-+        self.all(&mut cells, 0, i);
-+        cells.push((key.to_vec(), value.to_vec()));
-+        self.all(&mut cells, i, self.page.len());
-+        (was, self.refill(cells))
-     }
- 
+-    }
+-
 -    /// Takes the entries of `right`, which come after its own; one of the two must be light. If one page can't hold
 -    /// them all, splits them again, and returns the second leaf with a separator.
 -    #[total]
@@ -232,7 +394,9 @@ index da63df9..409b0db 100644
 -        requires {
 -            specs.bytes.AllBelow (specs.bytes.keys self.old) (specs.bytes.keys right)
 -              × specs.OneLight (specs.page.weight self.old) (specs.page.weight right)
--        }
++            was = Some(self.pack.value(i).to_vec());
++            self.pack.remove(i);
+         }
 -        ensures all { specs.leaf.both self.new result ≡ self.old ++ right }
 -        ensures halves { specs.leaf.Halved self.new result }
 -        ensures small { specs.leaf.SmallSep result }
@@ -243,10 +407,9 @@ index da63df9..409b0db 100644
 -        let total = self.page.used() - HDR + (right.page.used() - HDR);
 -        if HDR + total <= PAGE {
 -            self.page.append(&right.page, 0, more);
-+    fn refill(&mut self, cells: Vec<(Vec<u8>, Vec<u8>)>) -> Option<(Vec<u8>, Leaf)> {
-+        if let Some(one) = build(&cells, 0, cells.len()) {
-+            *self = one;
-             return None;
+-            return None;
++        if self.pack.insert(i, key, value) {
++            return (was, None);
          }
 -        let mut lower = Page::new();
 -        let mut upper = Page::new();
@@ -255,9 +418,33 @@ index da63df9..409b0db 100644
 -        let sep = divider(&lower, &upper);
 -        self.page = lower;
 -        Some((sep, Leaf { page: upper }))
--    }
--}
--
++        let packed = self.pack.overflow(i, key, value, false);
++        let sep = divide(&packed);
++        (was, self.take(packed, sep))
++    }
++
++    pub(crate) fn remove(&mut self, key: &[u8]) -> Option<Vec<u8>> {
++        let (i, found) = self.pack.seek(key);
++        if !found { return None; }
++        let was = self.pack.value(i).to_vec();
++        self.pack.remove(i);
++        Some(was)
++    }
++
++    pub(crate) fn absorb(&mut self, right: Leaf) -> Option<(Vec<u8>, Leaf)> {
++        if self.len() + right.len() == 0 { return None; }
++        let mut cells: Vec<Cell<'_>> = Vec::with_capacity(self.len() + right.len());
++        self.pack.push_all(&mut cells, 0, self.len());
++        right.pack.push_all(&mut cells, 0, right.len());
++        let a = self.stem();
++        let b = right.stem();
++        let old = if (a.2 - a.1) * a.0.len() >= (b.2 - b.1) * b.0.len() { a.0 } else { b.0 };
++        let packed = pack(cells.as_slice(), old, false);
++        let sep = divide(&packed);
++        self.take(packed, sep)
+     }
+ }
+ 
 -/// Where `key` is among the page's keys, which ascend, or where it belongs, and whether it is there.
 -#[total]
 -fn seek(page: &Page, key: &[u8]) -> (usize, bool)
@@ -278,35 +465,27 @@ index da63df9..409b0db 100644
 -{
 -    if page.insert(i, key, value) {
 -        return None;
--    }
++fn divide(packed: &Packed) -> Option<Vec<u8>> {
++    match packed {
++        Packed::One(_) => None,
++        Packed::Two(lower, _, upper) => {
++            let a = lower.cell(lower.len() - 1).whole();
++            let b = upper.cell(0).whole();
++            Some(shortest(a.as_slice(), b.as_slice()).to_vec())
++        }
+     }
 -    let goal = (page.used() - HDR + 6 + key.len() + value.len()) / 2;
 -    let (lower, upper) = share(page, i, key, value, page, i, goal);
 -    let sep = divider(&lower, &upper);
 -    *page = lower;
 -    Some((sep, upper))
--}
--
--/// Deals the first `i` cells of `a`, the cell `(key, value)` and the cells of `b` from `j` on to two pages, in order.
--/// They are too heavy for one page, and `goal` is half their weight.
--#[total]
--pub(crate) fn share(a: &Page, i: usize, key: &[u8], value: &[u8], b: &Page, j: usize, goal: usize) -> (Page, Page)
--    requires {
--        (i ≤ length a.now) × (j ≤ length b.now) × specs.page.Modest a.now × specs.page.Modest b.now
--          × specs.leaf.Small key.now value.now
--          × (goal ≡ specs.page.weight (specs.leaf.around a.now i (key.now, value.now) b.now j) / 2)
--          × specs.leaf.TwoPages (specs.leaf.around a.now i (key.now, value.now) b.now j)
--    }
--    ensures all { result.0 ++ result.1 ≡ specs.leaf.around a.now i (key.now, value.now) b.now j }
--    ensures heavy { specs.leaf.Heavy result.0 result.1 }
--{
--    let mut lower = Page::new();
--    let mut upper = Page::new();
--    deal(&mut lower, &mut upper, goal, a, 0, i);
--    deal_one(&mut lower, &mut upper, goal, key, value);
--    deal(&mut lower, &mut upper, goal, b, j, b.len());
--    (lower, upper)
--}
--
+ }
+ 
+ /// Deals the first `i` cells of `a`, the cell `(key, value)` and the cells of `b` from `j` on to two pages, in order.
+@@ -206,16 +114,6 @@ pub(crate) fn share(a: &Page, i: usize, key: &[u8], value: &[u8], b: &Page, j: u
+     (lower, upper)
+ }
+ 
 -/// A separator for two pages, one after the other: the shortest string above the first one's last key and at most the
 -/// second one's first key.
 -#[total]
@@ -317,66 +496,13 @@ index da63df9..409b0db 100644
 -    shortest(lower.key(lower.len() - 1), upper.key(0)).to_vec()
 -}
 -
--/// Puts the cells of `from` from `lo` up to `hi` after those of the two pages, in order: in the left page until it
--/// weighs `goal`, then in the right one.
--#[total]
--fn deal(left: &mut Page, right: &mut Page, goal: usize, from: &Page, lo: usize, hi: usize)
--    requires {
--        (lo ≤ hi) × (hi ≤ length from.now) × specs.page.Modest from.now × specs.leaf.Dealt goal left.old right.old
--          × (specs.page.HDR + goal + specs.page.LARGEST ≤ specs.page.PAGE)
--          × (specs.page.HDR + specs.page.weight left.old + specs.page.weight right.old
--               + specs.page.weight (specs.page.run from.now lo hi) ≤ specs.page.PAGE + goal)
--    }
--    ensures all { left.new ++ right.new ≡ (left.old ++ right.old) ++ specs.page.run from.now lo hi }
--    ensures dealt { specs.leaf.Dealt goal left.new right.new }
--{
--    let k = cut(left, right, goal, from, lo, hi);
--    left.append(from, lo, k);
--    right.append(from, k, hi);
--}
--
--/// Where `deal` cuts the cells of `from` from `lo` up to `hi`: those below the result go left.
--#[total]
--fn cut(left: &Page, right: &Page, goal: usize, from: &Page, lo: usize, hi: usize) -> usize
--    requires {
--        (lo ≤ hi) × (hi ≤ length from.now) × specs.page.Modest from.now × specs.leaf.Dealt goal left.now right.now
--          × (specs.page.HDR + goal + specs.page.LARGEST ≤ specs.page.PAGE)
--    }
--    ensures { specs.leaf.CutAt left.now right.now from.now lo result hi goal }
--{
--    if right.len() != 0 {
--        return lo;
--    }
--    let mut used = left.used();
--    let mut k = lo;
--    while k < hi && used < HDR + goal {
--        used += from.size(k);
--        k += 1;
--    }
--    k
--}
--
--/// Puts one more cell after those of the two pages: in the left page until it weighs `goal`, then in the right one.
--#[total]
--fn deal_one(left: &mut Page, right: &mut Page, goal: usize, key: &[u8], value: &[u8])
--    requires {
--        specs.leaf.Small key.now value.now × specs.leaf.Dealt goal left.old right.old
--          × (specs.page.HDR + goal + specs.page.LARGEST ≤ specs.page.PAGE)
--          × (specs.page.HDR + specs.page.weight left.old + specs.page.weight right.old
--               + (6 + length key.now + length value.now) ≤ specs.page.PAGE + goal)
--    }
--    ensures all { left.new ++ right.new ≡ (left.old ++ right.old) ++ (key.now, value.now) ∷ [] }
--    ensures dealt { specs.leaf.Dealt goal left.new right.new }
--{
--    if right.len() == 0 && left.used() < HDR + goal {
--        let end = left.len();
--        left.insert(end, key, value);
--    } else {
--        let end = right.len();
--        right.insert(end, key, value);
--    }
--}
--
+ /// Puts the cells of `from` from `lo` up to `hi` after those of the two pages, in order: in the left page until it
+ /// weighs `goal`, then in the right one.
+ #[total]
+@@ -276,124 +174,3 @@ fn deal_one(left: &mut Page, right: &mut Page, goal: usize, key: &[u8], value: &
+     }
+ }
+ 
 -#[cfg(test)]
 -mod tests {
 -    use super::*;
@@ -391,10 +517,7 @@ index da63df9..409b0db 100644
 -        match leaf.get(key) {
 -            Some(it) => it == value,
 -            None => false,
-+        let mut total = 0;
-+        for c in cells.iter() {
-+            total += 6 + c.0.len() + c.1.len();
-         }
+-        }
 -    }
 -
 -    #[test]
@@ -442,31 +565,13 @@ index da63df9..409b0db 100644
 -                    let k = key(m * 37 % 200);
 -                    assert!(gives(&leaf, &k, &value) != gives(&right, &k, &value));
 -                    m += 1;
-+        let mut mid = 0;
-+        let mut sum = 0;
-+        while sum < total / 2 {
-+            sum += 6 + cells[mid].0.len() + cells[mid].1.len();
-+            mid += 1;
-+        }
-+        let mut d = 0;
-+        loop {
-+            for m in [mid + d, if d <= mid { mid - d } else { 0 }] {
-+                if m > 0 && m < cells.len() {
-+                    if let Some(lower) = build(&cells, 0, m) {
-+                        if let Some(upper) = build(&cells, m, cells.len()) {
-+                            *self = lower;
-+                            return Some((shortest(cells[m - 1].0.as_slice(), cells[m].0.as_slice()).to_vec(), upper));
-+                        }
-+                    }
-                 }
+-                }
 -                return;
-             }
-+            d += 1;
-+            assert!(d <= cells.len(), "leaf: no split fits");
-         }
+-            }
+-        }
 -        assert!(false);
-     }
- 
+-    }
+-
 -    #[test]
 -    fn the_largest_entries_split_too() {
 -        let value = [1u8; 1012];
@@ -475,10 +580,7 @@ index da63df9..409b0db 100644
 -        while n < 4 {
 -            assert!(leaf.insert(&key(n), &value).1.is_none());
 -            n += 1;
-+    pub(crate) fn remove(&mut self, key: &[u8]) -> Option<Vec<u8>> {
-+        if self.side(key) != Ordering::Equal {
-+            return None;
-         }
+-        }
 -        assert!(leaf.weight() == 4080);
 -        let split = leaf.insert(&key(4), &value).1;
 -        assert!(split.is_some());
@@ -498,15 +600,8 @@ index da63df9..409b0db 100644
 -        assert!(split.is_some_and(|(sep, right)| sep.as_slice() == b"ci" && right.len() == 2));
 -        assert!(shortest(b"ab", b"abcd") == b"abc");
 -        assert!(shortest(b"", b"x") == b"x");
-+        let (i, found) = self.page.seek(&key[self.stem.len()..]);
-+        if found {
-+            let was = self.page.value(i).to_vec();
-+            self.page.remove(i);
-+            return Some(was);
-+        }
-+        None
-     }
- 
+-    }
+-
 -    #[test]
 -    fn equal_heads_still_find_the_place() {
 -        let mut leaf = Leaf::new();
@@ -518,13 +613,7 @@ index da63df9..409b0db 100644
 -            let k = [b'a' + (i / 50) as u8, 0, 0, 0, 0, two[0], two[1]];
 -            assert!(leaf.insert(&k, b"v").1.is_none());
 -            i += 1;
-+    pub(crate) fn absorb(&mut self, right: Leaf) -> Option<(Vec<u8>, Leaf)> {
-+        let mut cells: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-+        self.all(&mut cells, 0, self.page.len());
-+        right.all(&mut cells, 0, right.page.len());
-+        if cells.len() == 0 {
-+            return None;
-         }
+-        }
 -        let mut i = 0;
 -        while i < 200 {
 -            let two = key(i);
@@ -532,55 +621,523 @@ index da63df9..409b0db 100644
 -            assert!(leaf.lower(&k) == i / 2 + i % 2);
 -            assert!(leaf.get(&k).is_some() == (i % 2 == 0));
 -            i += 1;
-+        self.refill(cells)
+-        }
+-    }
+-}
+diff --git a/src/lib.rt b/src/lib.rt
+index 073ae0d..bdec779 100644
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -8,6 +8,7 @@ mod heads;
+ mod keys;
+ mod leaf;
+ pub mod numbers;
++mod packed;
+ mod page;
+ mod row;
+ mod seps;
+@@ -282,6 +283,9 @@ impl<'a> Path<'a> {
+ pub struct Range<'a> {
+     path: Path<'a>,
+     leaf: Cells<'a>,
++    stem: &'a [u8],
++    from: usize,
++    to: usize,
+     i: usize,
+     end: usize,
+     hi: &'a [u8],
+@@ -296,11 +300,11 @@ pub struct Range<'a> {
+ /// Contracts see a cursor as the entries it has left.
+ impl<'a> Model for Range<'a> {
+     ghost Value = { List (List ℕ × List ℕ) };
+-    ghost Range = { λ path leaf i end hi sure. specs.until hi.now (drop i leaf ++ specs.trail path) };
++    ghost Range = { λ path leaf stem from to i end hi sure. specs.until hi.now (drop i leaf ++ specs.trail path) };
+ }
+ 
+ impl<'a> Iterator for Range<'a> {
+-    type Item = (&'a [u8], &'a [u8]);
++    type Item = ((&'a [u8], &'a [u8]), &'a [u8]);
+ 
+     ghost next_gives = { specs.iter.Lifted (specs.iter.YieldsFirstBy specs.both_now) };
+     ghost remaining = { specs.remaining.from_first specs.both_now };
+@@ -309,27 +313,33 @@ impl<'a> Iterator for Range<'a> {
+     ///
+     /// Inlined, so that a caller that ignores the keys doesn't pay for finding them. The way to the next leaf isn't.
+     #[inline(always)]
+-    fn next(&mut self) -> Option<(&'a [u8], &'a [u8])> {
++    fn next(&mut self) -> Option<((&'a [u8], &'a [u8]), &'a [u8])> {
+         let i = self.i;
+         if i < self.end {
+             self.i = i + 1;
+-            return Some((self.leaf.key(i), self.leaf.value(i)));
++            return Some((self.key(i), self.leaf.value(i)));
+         }
+         self.onward()
+     }
+ }
+ 
+ impl<'a> Range<'a> {
++    #[inline(always)]
++    fn key(&self, i: usize) -> (&'a [u8], &'a [u8]) {
++        let start: &'a [u8] = if self.from <= i && i < self.to { self.stem } else { &[] };
++        (start, self.leaf.key(i))
++    }
++
+     /// The same, for when the leaf is done.
+     #[inline(never)]
+-    fn onward(&mut self) -> Option<(&'a [u8], &'a [u8])>
++    fn onward(&mut self) -> Option<((&'a [u8], &'a [u8]), &'a [u8])>
+         ensures { specs.iter.YieldsFirstBy specs.both_now self.old result self.new }
+     {
+         loop {
+             let i = self.i;
+             if i < self.end {
+                 self.i = i + 1;
+-                return Some((self.leaf.key(i), self.leaf.value(i)));
++                return Some((self.key(i), self.leaf.value(i)));
+             }
+             // With `whole`, the last key of the child's first leaf needn't be read.
+             let (mut node, whole, sure): (&'a Node, bool, usize) = match self.path.step(self.hi, self.sure) {
+@@ -345,6 +355,10 @@ impl<'a> Range<'a> {
+                             self.path.clear();
+                         }
+                         self.leaf = next.cells();
++                        let (stem, from, to) = next.stem();
++                        self.stem = stem;
++                        self.from = from;
++                        self.to = to;
+                         self.i = 0;
+                         self.end = end;
+                         break;
+@@ -476,7 +490,8 @@ impl BPlusTreeMap {
+                     if end < leaf.len() {
+                         path.clear();
+                     }
+-                    return Range { path, leaf: leaf.cells(), i, end, hi, sure: 0 };
++                    let (stem, from, to) = leaf.stem();
++                    return Range { path, leaf: leaf.cells(), stem, from, to, i, end, hi, sure: 0 };
+                 }
+                 Node::Branch(branch) => {
+                     let j = branch.seps.route(lo);
+diff --git a/src/packed.rt b/src/packed.rt
+new file mode 100644
+index 0000000..f2929df
+--- /dev/null
++++ b/src/packed.rt
+@@ -0,0 +1,352 @@
++//! A page whose keys may share a start that is kept once, beside it. The keys that share it are next to each other,
++//! since keys ascend: the cells from `from` up to `to`. Those keep the rest of their key; the others keep all of it.
++
++use core::cmp::Ordering;
++use crate::leaf::share;
++use crate::page::{HDR, PAGE, Page, compare};
++
++#[derive(Drop)]
++pub(crate) struct Start {
++    stem: Vec<u8>,
++    from: usize,
++    to: usize,
++}
++
++#[derive(Drop)]
++pub(crate) struct Pack {
++    start: Option<Box<Start>>,
++    page: Page,
++}
++
++/// A cell, lent: its key is `start` and then `rest`.
++#[derive(Drop, Clone, Copy)]
++pub(crate) struct Cell<'a> {
++    start: &'a [u8],
++    rest: &'a [u8],
++    value: &'a [u8],
++}
++
++/// A shared start shorter than this isn't kept apart.
++const LEAST: usize = 16;
++/// A page packed anew must be at most this full, or it splits.
++const ROOMY: usize = 3400;
++
++impl<'a> Cell<'a> {
++    pub(crate) fn of(key: &'a [u8], value: &'a [u8]) -> Cell<'a> { Cell { start: &[], rest: key, value } }
++    fn len(&self) -> usize { self.start.len() + self.rest.len() }
++    fn byte(&self, i: usize) -> u8 { if i < self.start.len() { self.start[i] } else { self.rest[i - self.start.len()] } }
++    fn common(&self, other: &Cell<'_>) -> usize {
++        let mut n = 0;
++        if self.start.len() == other.start.len() && self.start == other.start {
++            n = self.start.len();
++        }
++        while n < self.len() && n < other.len() && self.byte(n) == other.byte(n) {
++            n += 1;
++        }
++        n
++    }
++    fn shares(&self, stem: &[u8]) -> bool {
++        let n = stem.len();
++        let s = self.start.len();
++        if self.len() < n {
++            return false;
++        }
++        if n <= s {
++            return &self.start[..n] == stem;
++        }
++        self.start == &stem[..s] && &self.rest[..n - s] == &stem[s..]
++    }
++    pub(crate) fn whole(&self) -> Vec<u8> {
++        let mut key = self.start.to_vec();
++        key.extend_from_slice(self.rest);
++        key
++    }
++    /// The key without its first `n` bytes, in `out`.
++    fn without(&self, n: usize, out: &mut Vec<u8>) {
++        out.clear();
++        if n < self.start.len() {
++            out.extend_from_slice(&self.start[n..]);
++            out.extend_from_slice(self.rest);
++        } else {
++            out.extend_from_slice(&self.rest[n - self.start.len()..]);
++        }
 +    }
 +}
 +
-+fn build(cells: &Vec<(Vec<u8>, Vec<u8>)>, lo: usize, hi: usize) -> Option<Leaf> {
-+    let first = cells[lo].0.as_slice();
-+    let last = cells[hi - 1].0.as_slice();
-+    let n = crate::heads::shared(first, last, first.len()) / 8 * 8;
-+    let n = if n < LEAST { 0 } else { n };
++/// A start to keep, for the cells from `from` up to `to`, and the bytes it saves.
++#[derive(Drop)]
++struct Plan {
++    stem: Vec<u8>,
++    from: usize,
++    to: usize,
++    saves: usize,
++}
++
++fn plan(cells: &[Cell<'_>], stem: Vec<u8>) -> Plan {
++    let n = stem.len();
++    let mut from = 0;
++    let mut to = cells.len();
++    if n < LEAST {
++        return Plan { stem: Vec::new(), from: 0, to: 0, saves: 0 };
++    }
++    while from < to && !cells[from].shares(stem.as_slice()) {
++        from += 1;
++    }
++    while to > from && !cells[to - 1].shares(stem.as_slice()) {
++        to -= 1;
++    }
++    let saves = if to > from { (to - from - 1) * n } else { 0 };
++    Plan { stem, from, to, saves }
++}
++
++/// The best start found, of some likely ones and `old`.
++fn best(cells: &[Cell<'_>], old: &[u8]) -> Plan {
++    let len = cells.len();
++    let mut top = plan(cells, old.to_vec());
++    let n = cells[0].common(&cells[len - 1]);
++    if n >= LEAST && n > old.len() {
++        let p = plan(cells, prefix(&cells[0], n));
++        if p.saves > top.saves { top = p; }
++    }
++    if len > 2 {
++        for i in [0, len / 4, len / 2, 3 * len / 4, len - 2] {
++            if i + 1 < len {
++                let c = cells[i].common(&cells[i + 1]);
++                // Short of the last few bytes, in which neighbours differ less than the rest of their group.
++                for m in [c, c / 8 * 8, if c > 8 { (c - 8) / 8 * 8 } else { 0 }] {
++                    if m >= LEAST && m * len > top.saves {
++                        let p = plan(cells, prefix(&cells[i], m));
++                        if p.saves > top.saves { top = p; }
++                    }
++                }
++            }
++        }
++    }
++    top
++}
++
++fn prefix(cell: &Cell<'_>, n: usize) -> Vec<u8> {
++    let mut key = cell.whole();
++    key.truncate(n);
++    key
++}
++
++fn size(cells: &[Cell<'_>], plan: &Plan, i: usize) -> usize {
++    let all = 6 + cells[i].len() + cells[i].value.len();
++    if plan.from <= i && i < plan.to { all - plan.stem.len() } else { all }
++}
++
++fn build(cells: &[Cell<'_>], plan: Plan) -> Pack {
++    let Plan { stem, from, to, .. } = plan;
 +    let mut page = Page::new();
-+    let mut i = lo;
-+    while i < hi {
-+        if !page.insert(i - lo, &cells[i].0[n..], cells[i].1.as_slice()) {
-+            return None;
-         }
++    let mut key: Vec<u8> = Vec::new();
++    let mut i = 0;
++    while i < cells.len() {
++        let n = if from <= i && i < to { stem.len() } else { 0 };
++        let fits = if n == cells[i].start.len() { page.insert(i, cells[i].rest, cells[i].value) } else {
++            cells[i].without(n, &mut key);
++            page.insert(i, key.as_slice(), cells[i].value)
++        };
++        assert!(fits, "packed: a half doesn't fit");
 +        i += 1;
++    }
++    if from == to {
++        return Pack { start: None, page };
++    }
++    Pack { start: Some(Box::new(Start { stem, from, to })), page }
++}
++
++/// One page, or two and, with `middle`, a cell taken out between them.
++#[derive(Drop)]
++pub(crate) enum Packed {
++    One(Pack),
++    Two(Pack, usize, Pack),
++}
++
++/// Packs cells that come from one page and a cell, or from two pages of which one is light.
++pub(crate) fn pack(cells: &[Cell<'_>], old: &[u8], middle: bool) -> Packed {
++    let all = best(cells, old);
++    let mut total = 0;
++    let mut i = 0;
++    while i < cells.len() {
++        total += size(cells, &all, i);
++        i += 1;
++    }
++    if total <= ROOMY {
++        return Packed::One(build(cells, all));
++    }
++    let mut mid = 0;
++    let mut sum = 0;
++    while sum < total / 2 {
++        sum += size(cells, &all, mid);
++        mid += 1;
++    }
++    if middle {
++        mid -= 1;
++    }
++    let after = if middle { mid + 1 } else { mid };
++    let stem = all.stem.as_slice();
++    let lower = build(&cells[..mid], best(&cells[..mid], stem));
++    let upper = build(&cells[after..], best(&cells[after..], stem));
++    Packed::Two(lower, mid, upper)
++}
++
++impl Pack {
++    pub(crate) fn new() -> Pack { Pack { start: None, page: Page::new() } }
++
++    #[inline(always)]
++    pub(crate) fn len(&self) -> usize { self.page.len() }
++
++    /// What the cells would weigh with their keys whole.
++    pub(crate) fn weight(&self) -> usize {
++        let own = self.page.used() - HDR;
++        match &self.start {
++            None => own,
++            Some(s) => own + (s.to - s.from) * s.stem.len(),
++        }
++    }
++
++    /// The cells to search for `key`, and the part of it to search with.
++    #[inline(always)]
++    fn among<'k>(&self, key: &'k [u8]) -> (usize, usize, &'k [u8]) {
++        match &self.start {
++            None => (0, self.page.len(), key),
++            Some(s) => {
++                let n = s.stem.len();
++                let c = if key.len() < n { compare(key, s.stem.as_slice()) } else { compare(&key[..n], s.stem.as_slice()) };
++                match c {
++                    Ordering::Less => (0, s.from, key),
++                    Ordering::Equal => (s.from, s.to, &key[n..]),
++                    Ordering::Greater => (s.to, self.page.len(), key),
++                }
++            }
++        }
++    }
++
++    #[inline(always)]
++    pub(crate) fn seek(&self, key: &[u8]) -> (usize, bool) {
++        let (a, b, k) = self.among(key);
++        if a == 0 && b == self.page.len() { return self.page.seek(k); }
++        self.page.seek_in(k, a, b)
++    }
++
++    #[inline(always)]
++    pub(crate) fn lower(&self, key: &[u8]) -> usize { self.seek(key).0 }
++
++    #[inline(always)]
++    pub(crate) fn route(&self, key: &[u8]) -> usize {
++        let (a, b, k) = self.among(key);
++        if a == 0 && b == self.page.len() { return self.page.route(k); }
++        let (i, found) = self.page.seek_in(k, a, b);
++        if found { i + 1 } else { i }
++    }
++
++    #[inline(always)]
++    pub(crate) fn stem(&self) -> (&[u8], usize, usize) {
++        match &self.start {
++            None => (&[], 0, 0),
++            Some(s) => (s.stem.as_slice(), s.from, s.to),
++        }
++    }
++
++    #[inline(always)]
++    pub(crate) fn cell(&self, i: usize) -> Cell<'_> {
++        let (stem, from, to) = self.stem();
++        let start: &[u8] = if from <= i && i < to { stem } else { &[] };
++        Cell { start, rest: self.page.key(i), value: self.page.value(i) }
++    }
++
++    #[inline(always)]
++    pub(crate) fn value(&self, i: usize) -> &[u8] { self.page.value(i) }
++
++    /// How the key of cell `i` compares with `key`.
++    #[inline(always)]
++    pub(crate) fn cmp_key(&self, i: usize, key: &[u8]) -> Ordering {
++        if let Some(s) = &self.start {
++            if s.from <= i && i < s.to {
++                let n = s.stem.len();
++                if key.len() < n {
++                    return compare(s.stem.as_slice(), key);
++                }
++                let c = compare(s.stem.as_slice(), &key[..n]);
++                return if c == Ordering::Equal { self.page.cmp_key(i, &key[n..]) } else { c };
++            }
++        }
++        self.page.cmp_key(i, key)
++    }
++
++    #[inline(always)]
++    pub(crate) fn cells(&self) -> crate::page::Cells<'_> { self.page.cells() }
++
++    pub(crate) fn push_all<'a>(&'a self, out: &mut Vec<Cell<'a>>, lo: usize, hi: usize) {
++        let mut i = lo;
++        while i < hi {
++            out.push(self.cell(i));
++            i += 1;
++        }
++    }
++
++    pub(crate) fn remove(&mut self, i: usize) {
++        self.page.remove(i);
++        let mut none = false;
++        if let Some(s) = &mut self.start {
++            if i < s.from { s.from -= 1; }
++            if i < s.to { s.to -= 1; }
++            none = s.from == s.to;
++        }
++        if none {
++            self.start = None;
++        }
++    }
++
++    /// Puts a cell at `i`, where its key belongs, if there's room.
++    pub(crate) fn insert(&mut self, i: usize, key: &[u8], value: &[u8]) -> bool {
++        match &mut self.start {
++            None => self.page.insert(i, key, value),
++            Some(s) => {
++                let n = s.stem.len();
++                if key.len() >= n && &key[..n] == s.stem.as_slice() {
++                    let fits = self.page.insert(i, &key[n..], value);
++                    if fits { s.to += 1; }
++                    return fits;
++                }
++                let fits = self.page.insert(i, key, value);
++                if fits && i <= s.from && compare(key, s.stem.as_slice()) == Ordering::Less {
++                    s.from += 1;
++                    s.to += 1;
++                }
++                fits
++            }
++        }
++    }
++
++    /// Whether a full page is to be split as it is: it has no start, and its keys share little.
++    fn plain(&self) -> bool {
++        let len = self.page.len();
++        if self.start.is_some() || len < 2 {
++            return self.start.is_none();
++        }
++        let a = self.page.key(len / 2);
++        let b = self.page.key(len / 2 - 1);
++        a.len() < LEAST || b.len() < LEAST || &a[..LEAST] != &b[..LEAST]
++    }
++
++    /// Puts a cell at `i` in a page that has no room for it.
++    pub(crate) fn overflow(&self, i: usize, key: &[u8], value: &[u8], middle: bool) -> Packed {
++        if self.plain() {
++            let goal = (self.page.used() - HDR + 6 + key.len() + value.len()) / 2;
++            let (mut lower, upper) = share(&self.page, i, key, value, &self.page, i, goal);
++            let mut mid = lower.len();
++            if middle {
++                mid -= 1;
++                lower.remove(mid);
++            }
++            return Packed::Two(Pack { start: None, page: lower }, mid, Pack { start: None, page: upper });
++        }
++        let mut cells: Vec<Cell<'_>> = Vec::with_capacity(self.len() + 1);
++        self.push_all(&mut cells, 0, i);
++        cells.push(Cell::of(key, value));
++        self.push_all(&mut cells, i, self.len());
++        pack(cells.as_slice(), self.stem().0, middle)
++    }
++}
+diff --git a/src/page.rt b/src/page.rt
+index 4cea756..58aad4f 100644
+--- a/src/page.rt
++++ b/src/page.rt
+@@ -627,6 +627,25 @@ impl Page {
+         (lo, false)
      }
-+    Some(Leaf { stem: first[..n].to_vec(), page })
- }
+ 
++    /// `seek` among the cells from `a` up to `b` only.
++    pub(crate) fn seek_in(&self, key: &[u8], a: usize, b: usize) -> (usize, bool) {
++        let (mut lo, mut hi) = self.heads.window_in(key, a, b);
++        let skip = self.heads.skip();
++        if a < b && skip > 0 && !share(key_in(&self.bytes, a), key, skip) {
++            lo = a;
++            hi = b;
++        }
++        while lo < hi {
++            let mid = lo + (hi - lo) / 2;
++            match self.cmp_key(mid, key) {
++                Ordering::Less => { lo = mid + 1; }
++                Ordering::Equal => return (mid, true),
++                Ordering::Greater => { hi = mid; }
++            }
++        }
++        (lo, false)
++    }
++
+     /// In a branch's page, the child where `key` goes: how many keys are at or below it.
+     #[total]
+     pub(crate) fn route(&self, key: &[u8]) -> usize
 diff --git a/src/seps.rt b/src/seps.rt
-index 7167343..3ccef9e 100644
+index 7167343..e3148e8 100644
 --- a/src/seps.rt
 +++ b/src/seps.rt
-@@ -1,9 +1,9 @@
- //! A branch's separators in one page. Each is a cell with an empty value. Contracts see the list of separators.
- 
- use core::marker::Model;
+@@ -1,189 +1,62 @@
+-//! A branch's separators in one page. Each is a cell with an empty value. Contracts see the list of separators.
+-
+-use core::marker::Model;
 -use crate::leaf::share;
-+use crate::heads::shared;
++//! A branch's separators in one packed page (prototype).
  use core::cmp::Ordering;
 -use crate::page::{HDR, PAGE, Page};
-+use crate::page::{HDR, PAGE, Page, compare};
- 
- ghost {
-     from native.List use get_elem?
-@@ -11,6 +11,7 @@ ghost {
+-
+-ghost {
+-    from native.List use get_elem?
+-};
++use core::marker::Model;
++use crate::packed::{Cell, Pack, Packed, pack};
  
  #[derive(Drop)]
- pub(crate) struct Seps {
-+    stem: Vec<u8>,
-     page: Page,
-     ghost plain: { specs.seps.Plain page },
-     ghost modest: { specs.page.Modest page },
-@@ -18,172 +19,142 @@ pub(crate) struct Seps {
+-pub(crate) struct Seps {
+-    page: Page,
+-    ghost plain: { specs.seps.Plain page },
+-    ghost modest: { specs.page.Modest page },
+-}
++pub(crate) struct Seps { pack: Pack }
  
  impl Model for Seps {
      ghost Value = { List (List ℕ) };
 -    ghost Seps = { λ page. specs.bytes.keys page };
-+    ghost Seps = { λ stem page. specs.bytes.keys page };
++    ghost Seps = { λ pack. [] };
  }
  
  impl Seps {
@@ -590,76 +1147,40 @@ index 7167343..3ccef9e 100644
 -        requires { specs.leaf.Small sep.now [] }
 -        ensures { result ≡ sep.now ∷ [] }
 -    {
-+    pub(crate) fn of(sep: &[u8]) -> Seps {
-         let mut page = Page::new();
+-        let mut page = Page::new();
 -        page.insert(0, sep, &[]);
 -        Seps { page }
-+        if sep.len() < LEAST {
-+            page.insert(0, sep, &[]);
-+            return Seps { stem: Vec::new(), page };
-+        }
-+        page.insert(0, &[], &[]);
-+        Seps { stem: sep.to_vec(), page }
-     }
- 
+-    }
+-
 -    #[total]
 -    pub(crate) fn len(&self) -> usize
 -        ensures { result ≡ length self.now }
 -    {
 -        self.page.len()
-+    pub(crate) fn len(&self) -> usize { self.page.len() }
-+
-+    pub(crate) fn weight(&self) -> usize { self.page.used() - HDR }
-+
-+    #[inline(always)]
-+    pub(crate) fn reached(&self, left: usize, hi: &[u8]) -> bool {
-+        if left == 0 {
-+            return false;
-+        }
-+        let n = self.stem.len();
-+        if n > 0 {
-+            if hi.len() < n {
-+                return compare(self.stem.as_slice(), hi) == Ordering::Less;
-+            }
-+            let c = compare(self.stem.as_slice(), &hi[..n]);
-+            if c != Ordering::Equal {
-+                return c == Ordering::Less;
-+            }
-+        }
-+        self.page.cmp_key(self.page.len() - left, &hi[n..]) != Ordering::Greater
++    pub(crate) fn of(sep: &[u8]) -> Seps {
++        let mut pack = Pack::new();
++        pack.insert(0, sep, &[]);
++        Seps { pack }
      }
- 
+-
 -    /// The bytes the separators take.
 -    #[total]
 -    pub(crate) fn weight(&self) -> usize
 -        ensures { result ≡ specs.seps.weight self.now }
 -    {
 -        self.page.used() - HDR
-+    pub(crate) fn route(&self, key: &[u8]) -> usize {
-+        let n = self.stem.len();
-+        if n > 0 {
-+            let c = if key.len() < n { compare(self.stem.as_slice(), key) } else { compare(self.stem.as_slice(), &key[..n]) };
-+            if c != Ordering::Equal {
-+                return if c == Ordering::Less { self.page.len() } else { 0 };
-+            }
-+        }
-+        self.page.route(&key[n..])
-     }
- 
+-    }
+-
 -    /// Whether `hi` is at or above the first of the last `left` separators: then every key before it is below `hi`.
 -    #[total]
--    #[inline(always)]
+     #[inline(always)]
 -    pub(crate) fn reached(&self, left: usize, hi: &[u8]) -> bool
 -        requires { left ≤ length self.now }
 -        ensures { (result ≡ true) → specs.AtMostNext hi.now (drop (length self.now - left) self.now) }
 -    {
 -        left > 0 && self.page.cmp_key(self.page.len() - left, hi) != Ordering::Greater
-+    fn whole(&self, i: usize) -> Vec<u8> {
-+        let mut sep = self.stem.clone();
-+        sep.extend_from_slice(self.page.key(i));
-+        sep
-     }
- 
+-    }
+-
 -    /// The child where `key` goes: how many separators are at or below it.
 -    #[total]
 -    pub(crate) fn route(&self, key: &[u8]) -> usize
@@ -667,14 +1188,13 @@ index 7167343..3ccef9e 100644
 -        ensures { specs.RoutesTo key.now self.now result }
 -    {
 -        self.page.route(key)
-+    fn all(&self, out: &mut Vec<Vec<u8>>, lo: usize, hi: usize) {
-+        let mut i = lo;
-+        while i < hi {
-+            out.push(self.whole(i));
-+            i += 1;
-+        }
++    pub(crate) fn len(&self) -> usize { self.pack.len() }
++    pub(crate) fn weight(&self) -> usize { self.pack.weight() }
++    #[inline(always)]
++    pub(crate) fn reached(&self, left: usize, hi: &[u8]) -> bool {
++        left > 0 && self.pack.cmp_key(self.pack.len() - left, hi) != Ordering::Greater
      }
- 
+-
 -    /// Takes out separator `i`.
 -    #[total]
 -    pub(crate) fn remove(&mut self, i: usize) -> Vec<u8>
@@ -684,12 +1204,14 @@ index 7167343..3ccef9e 100644
 -        ensures small { specs.leaf.Small result [] }
 -    {
 -        let sep = self.page.key(i).to_vec();
+-        self.page.remove(i);
++    pub(crate) fn route(&self, key: &[u8]) -> usize { self.pack.route(key) }
 +    pub(crate) fn remove(&mut self, i: usize) -> Vec<u8> {
-+        let sep = self.whole(i);
-         self.page.remove(i);
++        let sep = self.pack.cell(i).whole();
++        self.pack.remove(i);
          sep
      }
- 
+-
 -    /// Puts `sep` at position `i`. If the page can't hold it, splits the separators at half their weight, and returns
 -    /// the one in the middle and those after it.
 -    #[total]
@@ -699,23 +1221,19 @@ index 7167343..3ccef9e 100644
 -        ensures halves { specs.seps.Halved self.new result }
 -    {
 -        if self.page.insert(i, sep, &[]) {
-+    pub(crate) fn insert(&mut self, i: usize, sep: &[u8]) -> Option<(Vec<u8>, Seps)> {
-+        let n = self.stem.len();
-+        if shared(sep, self.stem.as_slice(), n) == n && self.page.insert(i, &sep[n..], &[]) {
-             return None;
+-            return None;
++    fn take(&mut self, packed: Packed, middle: Vec<u8>) -> Option<(Vec<u8>, Seps)> {
++        match packed {
++            Packed::One(one) => { self.pack = one; None }
++            Packed::Two(lower, _, upper) => { self.pack = lower; Some((middle, Seps { pack: upper })) }
          }
 -        let goal = (self.page.used() - HDR + 6 + sep.len()) / 2;
 -        let (mut lower, upper) = share(&self.page, i, sep, &[], &self.page, i, goal);
 -        let middle = pop(&mut lower);
 -        self.page = lower;
 -        Some((middle, Seps { page: upper }))
-+        let mut keys: Vec<Vec<u8>> = Vec::new();
-+        self.all(&mut keys, 0, i);
-+        keys.push(sep.to_vec());
-+        self.all(&mut keys, i, self.page.len());
-+        self.refill(keys)
      }
- 
+-
 -    /// Puts `sep` and `right`'s separators after its own; one of the two must be light. If one page can't hold them all,
 -    /// splits them as `insert` does.
 -    #[total]
@@ -731,11 +1249,8 @@ index 7167343..3ccef9e 100644
 -        if HDR + total <= PAGE {
 -            self.page.insert(end, sep, &[]);
 -            self.page.append(&right.page, 0, right.page.len());
-+    fn refill(&mut self, keys: Vec<Vec<u8>>) -> Option<(Vec<u8>, Seps)> {
-+        if let Some(one) = build(&keys, 0, keys.len()) {
-+            *self = one;
-             return None;
-         }
+-            return None;
+-        }
 -        let (mut lower, upper) = share(&self.page, end, sep, &[], &right.page, 0, total / 2);
 -        let middle = pop(&mut lower);
 -        self.page = lower;
@@ -771,34 +1286,8 @@ index 7167343..3ccef9e 100644
 -        assert!(seps.route(b"z") == 3);
 -        assert!(seps.remove(1).as_slice() == b"d");
 -        assert!(seps.route(b"e") == 1);
-+        let mut total = 0;
-+        for k in keys.iter() {
-+            total += 6 + k.len();
-+        }
-+        let mut mid = 0;
-+        let mut sum = 0;
-+        while sum < total / 2 {
-+            sum += 6 + keys[mid].len();
-+            mid += 1;
-+        }
-+        mid -= 1;
-+        let mut d = 0;
-+        loop {
-+            for m in [mid + d, if d <= mid { mid - d } else { 0 }] {
-+                if m > 0 && m + 1 < keys.len() {
-+                    if let Some(lower) = build(&keys, 0, m) {
-+                        if let Some(upper) = build(&keys, m + 1, keys.len()) {
-+                            *self = lower;
-+                            return Some((keys[m].clone(), upper));
-+                        }
-+                    }
-+                }
-+            }
-+            d += 1;
-+            assert!(d <= keys.len(), "seps: no split fits");
-+        }
-     }
- 
+-    }
+-
 -    #[test]
 -    fn a_full_page_splits_around_the_middle() {
 -        let mut seps = Seps::of(b"a");
@@ -815,15 +1304,8 @@ index 7167343..3ccef9e 100644
 -        let split = seps.insert(end, &long);
 -        assert!(split.is_some_and(|(middle, upper)| middle.as_slice() == &[b'd'; 900] && upper.len() == 2));
 -        assert!(seps.len() == 3 && seps.weight() == 1819);
-+    pub(crate) fn merge(&mut self, sep: &[u8], right: &Seps) -> Option<(Vec<u8>, Seps)> {
-+        let mut keys: Vec<Vec<u8>> = Vec::new();
-+        self.all(&mut keys, 0, self.page.len());
-+        keys.push(sep.to_vec());
-+        right.all(&mut keys, 0, right.page.len());
-+        self.refill(keys)
-     }
-+}
- 
+-    }
+-
 -    #[test]
 -    fn merging_joins_or_splits_again() {
 -        let mut left = Seps::of(b"a");
@@ -836,23 +1318,29 @@ index 7167343..3ccef9e 100644
 -            assert!(right.len() == n + 1);
 -            assert!(right.insert(1, &long).is_none());
 -            n += 1;
-+/// A shared start shorter than this isn't worth keeping apart.
-+const LEAST: usize = 16;
-+
-+fn build(keys: &Vec<Vec<u8>>, lo: usize, hi: usize) -> Option<Seps> {
-+    let first = keys[lo].as_slice();
-+    let last = keys[hi - 1].as_slice();
-+    let n = shared(first, last, first.len()) / 8 * 8;
-+    let n = if n < LEAST { 0 } else { n };
-+    let mut page = Page::new();
-+    let mut i = lo;
-+    while i < hi {
-+        if !page.insert(i - lo, &keys[i][n..], &[]) {
-+            return None;
++    pub(crate) fn insert(&mut self, i: usize, sep: &[u8]) -> Option<(Vec<u8>, Seps)> {
++        if self.pack.insert(i, sep, &[]) { return None; }
++        let packed = self.pack.overflow(i, sep, &[], true);
++        let mut middle: Vec<u8> = Vec::new();
++        if let Packed::Two(_, m, _) = &packed {
++            let m = *m;
++            middle = if m == i { sep.to_vec() } else { self.pack.cell(if m < i { m } else { m - 1 }).whole() };
          }
 -        let split = left.merge(&[b'h'; 1000], &right);
 -        assert!(left.weight() >= 1024 && split.is_some_and(|(_, upper)| upper.weight() >= 1024));
-+        i += 1;
++        self.take(packed, middle)
++    }
++    pub(crate) fn merge(&mut self, sep: &[u8], right: &Seps) -> Option<(Vec<u8>, Seps)> {
++        let mut cells: Vec<Cell<'_>> = Vec::with_capacity(self.len() + right.len() + 1);
++        self.pack.push_all(&mut cells, 0, self.len());
++        cells.push(Cell::of(sep, &[]));
++        right.pack.push_all(&mut cells, 0, right.len());
++        let a = self.pack.stem();
++        let b = right.pack.stem();
++        let old = if (a.2 - a.1) * a.0.len() >= (b.2 - b.1) * b.0.len() { a.0 } else { b.0 };
++        let packed = pack(cells.as_slice(), old, true);
++        let mut middle: Vec<u8> = Vec::new();
++        if let Packed::Two(_, m, _) = &packed { middle = cells[*m].whole(); }
++        self.take(packed, middle)
      }
-+    Some(Seps { stem: first[..n].to_vec(), page })
  }
