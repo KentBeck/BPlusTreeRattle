@@ -299,6 +299,33 @@ Goal: every node is a page of bytes, opaque from outside, with no pointers insid
    - What is left at 508 bytes is mostly the number of pages: five or six entries to a page. Not tried: keeping the start that a page's keys share only once.
    - Refused mutations, 7: `step` that always says `whole`, keeps a level counted that is used up, or counts one it doesn't know; `onward` that counts two for one, counts without knowing, or counts an empty level; `range` that starts with one counted. Three of them ("always", "without knowing", "empty level") failed because the proof names a part of the code that was gone, which doesn't show that the claim was false.
 
+### Shared starts, prototyped
+
+A page keeps the start that its keys share once (its stem), and only the rest of each key. Unproved, not in the library: `bench/shared-starts.patch` has it, and building it needs `proved = False` in `BUILD.bazel`. Kent said "prototype shared starts".
+
+- Two forms: in branches only, and in leaves too.
+  - Branches never lend a separator, so that form changes no public contract.
+  - **Leaves lend whole keys through `range`, as one slice each. With stems a leaf has no such slice, so the item type and the contract of `range` would have to change**, for instance to lend a key in two parts. In the prototype `range` lends only the rest of the key, which is wrong; the benchmark doesn't look at it.
+- ns, best of 3 or 4 interleaved runs at 100,000 keys; the scans by themselves. Keys are a long start and then 8 bytes that differ. "Groups": each 100 keys in a row have a start of their own (PAD + 1000 in the patched benchmark).
+
+  | | get: now | branches | leaves too | `BTreeMap` | scan of 10,000: now | branches | leaves too | `BTreeMap` |
+  |---|---|---|---|---|---|---|---|---|
+  | 508 bytes, one start | 711 | 460 | 208 | 1164 | 67,183 | 48,736 | 8692 | 27,823 |
+  | 508, groups | 934 | 693 | 406 | 1051 | 64,607 | 55,333 | 16,005 | 27,143 |
+  | 208, one start | 329 | 281 | 174 | 710 | 26,922 | 35,540 | 10,228 | 28,220 |
+  | 208, groups | 530 | 423 | 277 | 672 | 26,306 | 25,949 | 14,522 | 27,208 |
+  | 72, one start | 165 | 158 | 124 | 424 | 16,807 | 19,544 | 9308 | |
+  | 72, groups | 245 | 211 | 229 | 396 | 16,680 | 16,907 | 14,461 | 25,996 |
+  | 8 | 77 | 79 | 79 | 207 | | | | |
+
+  (`BTreeMap`'s long scans of one start are from 10m's runs.)
+
+- Memory of the whole process, 508-byte keys: 98 MB now, 83 with branches, 12 with leaves too, 60 for `BTreeMap`. In groups: 98, 94, 14, 60.
+- Insert and remove gain with one start (508 bytes, leaves too: 1261 to 308, 1019 to 281) and lose badly in groups (1448 to 7871, 1086 to 8790). With 8-byte keys, insert goes from 153 to 212 with leaves too.
+- Why groups lose: a key that doesn't share a page's start makes all its keys grow, and they may fill many pages. Such a key is always the first or last, so the page can be split there, but that leaves a light node, which each later change below the same branch tries to merge again. The prototype also copies every cell for each try, and looks for the split point one by one, so how much is the idea's and how much its own isn't known.
+- What a proof would need: a model that puts the stem before each key; and, for groups, either light nodes at such borders (`Full` would be weaker) or cells that say how much of the stem they share, so that a page never grows. The second isn't tried.
+- Checked only by the benchmark: every key is found and removed, and the scans' sums agree with `BTreeMap`'s, but all values are the same. Not timed: a caller that reads the keys.
+
 ### Fixed-size nodes, prototyped
 
 Kent didn't ask for byte strings of any length, and asked about fixed-size keys and values, a fixed number to a node, sized for the L1 and L2 caches. Tried as an unproved prototype, `bench/src/fixed.rt`, timed by `bench/src/lines.rt` (`bench N fixed [LEAF BRANCH [count|halve|both]]`; `bench 0 fixed LEAF BRANCH` checks against `BTreeMap` on 400,000 random operations, which every size passes).
